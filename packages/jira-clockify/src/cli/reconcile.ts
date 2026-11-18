@@ -107,7 +107,12 @@ export class ReconcileUsageError extends Data.TaggedError("ReconcileUsageError")
  */
 export type AgentModeResolution =
   | { readonly _tag: "Directions" }
-  | { readonly _tag: "Agent"; readonly agent: string }
+  | {
+    readonly _tag: "Agent"
+    readonly agent: string
+    /** The Issue Keys `--ticket` keeps, or `null` when no `--ticket` was given (every key). */
+    readonly tickets: ReadonlySet<string> | null
+  }
   | { readonly _tag: "UsageError"; readonly message: string }
 
 /** Flags that only mean something in agent mode, so passing one without `--agent` is an error. */
@@ -165,6 +170,17 @@ export const resolveAgentMode = (options: AgentModeInput): AgentModeResolution =
         "as evidence for both sides at once. Use: jcf sync reconcile --agent claude"
     }
   }
+  // An empty `--ticket` must never read as "no filter": `null` means every key, so a caller whose own
+  // key list came out empty would write every ticket's time. Only an absent flag means every key.
+  const requested = options.tickets ?? []
+  const tickets = ticketFilter(requested)
+  if (requested.length > 0 && tickets === null) {
+    return {
+      _tag: "UsageError",
+      message: "--ticket was given no Issue Key. Pass at least one key (--ticket RPS-1,RPS-2), " +
+        "or leave --ticket out to keep every key."
+    }
+  }
   if (options.yes === true && options.json) {
     return {
       _tag: "UsageError",
@@ -178,7 +194,7 @@ export const resolveAgentMode = (options: AgentModeInput): AgentModeResolution =
       message: `Unsupported agent "${options.agent}". Supported: ${SUPPORTED_AGENTS.join(", ")}.`
     }
   }
-  return { _tag: "Agent", agent: options.agent }
+  return { _tag: "Agent", agent: options.agent, tickets }
 }
 
 /** How a row's evidence reads on screen, with the Coding Agent's confidence when there is one. */
@@ -911,7 +927,7 @@ export const reconcile = Command.make(
           calendar,
           sides: { clockify: Option.getOrUndefined(only) !== "jira", jira: Option.getOrUndefined(only) !== "clockify" },
           yes,
-          tickets: ticketFilter(ticket)
+          tickets: mode.tickets
         })
       }
 

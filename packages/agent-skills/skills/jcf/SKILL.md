@@ -113,6 +113,8 @@ jcf sync reconcile --agent claude --day
 jcf sync reconcile --agent claude --week
 jcf sync reconcile --agent claude --json
 jcf sync reconcile --agent claude --day --calendar
+jcf sync reconcile --agent claude --since 2026-11-04 --until 2026-11-18 --ticket RPS-1,RPS-2 --json
+jcf sync reconcile --agent claude --since 2026-11-04 --until 2026-11-18 --ticket RPS-1,RPS-2 --yes
 ```
 
 - `--agent` is a mode switch, not a direction. Passing both is a usage error.
@@ -121,8 +123,19 @@ jcf sync reconcile --agent claude --day --calendar
 - `--agent claude --json` is the read-only form: it writes exactly one JSON value to stdout, sends
   everything human-facing to stderr, and creates no Clockify entry or Jira worklog. Use it to
   inspect proposals before asking the user which to accept.
-- Without `--json`, every row needs an interactive confirmation, so this form is unsuitable for
-  unattended use.
+- Without `--json`, every row needs an interactive confirmation in the picker. With no terminal the
+  picker reads no input and nothing is written.
+- `--yes` writes every offered row without the picker, for a caller with no terminal. It still
+  re-tallies inside the writer guard, skips rows already logged and rows not assigned to you, and
+  prints each entry text before writing it. `--yes` with `--json` is a usage error. Ownership is
+  not a hard gate: a ticket whose assignee jcf could not look up is admitted, so pass only keys you
+  checked.
+- `--ticket <KEY>` keeps only the rows for those Issue Keys, in the report and in writes. Repeat it or
+  pass a comma list. Sessions no signal could place stay reported as unattributed. A `--ticket`
+  with no key in it (`""`, `,`) is a usage error, never "every key": when your list comes out
+  empty, don't run jcf.
+- Each confirmed Jira write prints `✓ posted <duration> to Jira (<seconds>s)`. The `+<d>` line above
+  it is the plan; sum the `(<seconds>s)` of the posted lines to prove what Jira gained.
 - Nothing is proposed for a directory outside the configured session roots, and a day with a timer
   still running is reported but never proposed. Stop the timer and re-run to log that day.
 - Every picker row names the issue summary and assignee; `--json` carries both as `summary` and
@@ -142,7 +155,7 @@ jcf sync reconcile --agent claude --day --calendar
   connected. `--json` names what was read in `sides` (`{ "clockify": true, "jira": false }`); a side
   that was not read reports zero deltas, which does not mean it holds the time. Without `--only`, a
   system that is not connected stops the run before anything is proposed.
-- `--json`, `--calendar` and `--only` are agent-mode flags; passing any without `--agent` is a usage
+- `--json`, `--calendar`, `--only`, `--yes` and `--ticket` are agent-mode flags; passing any without `--agent` is a usage
   error.
 - Only messages the user typed count towards time; the agent's own output, its tool results, and
   prompts it sends its own subagents do not, so an unattended agent run credits at most the idle cap
@@ -189,4 +202,6 @@ jcf watch claude --interval 60
 4. Prefer explicit flags for non-interactive work: issue key, duration, date, time, project id, billable flag, and comment.
 5. If no timer is running, `jcf timer stop` may offer an interactive correction interval; use `jcf timer log` for deterministic manual logging.
 6. To find unlogged work, read `jcf sync reconcile --agent claude --json` first and report the
-   proposals to the user; only they should decide which rows to write.
+   proposals to the user; only they should decide which rows to write. When the user has already
+   named the tickets to log (a sprint, a release), write that window with `--ticket <keys> --yes`.
+   There is no attribution cache, so a `--json` preview first pays every Coding Agent call twice.

@@ -63,12 +63,18 @@ describe("entryDescription", () => {
 describe("writeOutcomeLines", () => {
   it("reports each side that acted", () => {
     expect(writeOutcomeLines(outcome({ _tag: "Written", seconds: 600 }, { _tag: "Written", seconds: 600 })))
-      .toEqual(["✓ created Clockify entry", "✓ posted to Jira"])
+      .toEqual(["✓ created Clockify entry", "✓ posted 10m 0s to Jira (600s)"])
   })
 
   it("says nothing about a side that owed nothing", () => {
     expect(writeOutcomeLines(outcome({ _tag: "NothingOwed" }, { _tag: "Written", seconds: 600 })))
-      .toEqual(["✓ posted to Jira"])
+      .toEqual(["✓ posted 10m 0s to Jira (600s)"])
+  })
+
+  // Past an hour the readable duration drops seconds, so the exact count is what a sum can trust.
+  it("names the exact seconds Jira confirmed, even past an hour", () => {
+    expect(writeOutcomeLines(outcome({ _tag: "NothingOwed" }, { _tag: "Written", seconds: 3725 })))
+      .toEqual(["✓ posted 1h 2m to Jira (3725s)"])
   })
 
   it("names the reason a side refused", () => {
@@ -159,7 +165,7 @@ describe("segmented writes", () => {
       expect(keepGoing(result)).toBe(false)
       expect(writeOutcomeLines(result)).toEqual([
         "· Clockify not asked for",
-        "✓ posted 1m 0s to Jira",
+        "✓ posted 1m 0s to Jira (60s)",
         expect.stringContaining("jcf auth jira token")
       ])
       expect(descriptions).toEqual(["note", "note"])
@@ -416,7 +422,7 @@ describe("applyProposal targets", () => {
       expect(fake.calls).toEqual(["jira PROJ-1 3600"])
       // Not `NothingOwed`: the Clockify gap is still there, and next time it may be asked for.
       expect(outcome.clockify).toEqual({ _tag: "Skipped" })
-      expect(writeOutcomeLines(outcome)).toEqual(["· Clockify not asked for", "✓ posted to Jira"])
+      expect(writeOutcomeLines(outcome)).toEqual(["· Clockify not asked for", "✓ posted 1h 0m to Jira (3600s)"])
     }))
 
   it.effect("starts after a source block already consumed under a corrected ticket", () =>

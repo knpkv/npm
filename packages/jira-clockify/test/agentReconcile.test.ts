@@ -378,6 +378,21 @@ describe("jcf sync reconcile --agent: --yes and --ticket", () => {
       expect(world.createdClockifyEntries).toEqual([])
     }))
 
+  // `null` means every key, so an empty list that collapsed to it would turn a filtered --yes run
+  // into an unfiltered one. Each spelling of "no key" fails before anything is read or written.
+  it.effect("rejects an empty --ticket rather than writing every ticket", () =>
+    Effect.gen(function*() {
+      for (const value of ["", ",", " , "]) {
+        const { exit, world } = yield* run(
+          agent(["--yes", "--ticket", value]),
+          baseOptions({ transcripts: twoBranches() })
+        )
+        expect(exit._tag).toBe("Failure")
+        expect(world.jiraWorklogs).toEqual([])
+        expect(world.createdClockifyEntries).toEqual([])
+      }
+    }))
+
   it.effect("rejects --yes and --ticket without --agent", () =>
     Effect.gen(function*() {
       const yes = yield* run(["sync", "reconcile", "--yes"], baseOptions())

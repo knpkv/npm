@@ -22,6 +22,7 @@ import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import * as Layer from "effect/Layer"
+import * as Redacted from "effect/Redacted"
 import { TestClock } from "effect/testing"
 import { makeAtlassianCliAuth, NodeCliAuthLive } from "../src/cli-auth/index.js"
 import { loadActiveProfileToken, saveProfileToken } from "../src/config/AuthProfiles.js"
@@ -129,7 +130,51 @@ const seedExpiredToken = Effect.gen(function*() {
   yield* saveProfileToken(TOOL, expiredToken)
 }).pipe(Effect.provide(storage))
 
+// Another process sharing the store wins the rotation while this one's request is in flight: the
+// winner's token lands on disk, then Atlassian answers this process's spent refresh token.
+const rotatedToken = {
+  ...expiredToken,
+  access_token: "rotated-elsewhere-access",
+  refresh_token: "rotated-elsewhere-refresh",
+  expires_at: 4_102_444_800_000
+}
+
+const losingRaceClient = (status: number, body: string) =>
+  Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request) =>
+      saveProfileToken(TOOL, rotatedToken).pipe(
+        Effect.provide(storage),
+        Effect.orDie,
+        Effect.as(HttpClientResponse.fromWeb(request, new Response(body, { status })))
+      )
+    )
+  )
+
 describe("Atlassian CLI token refresh", () => {
+  // jcf turns a failed token read into an empty credential, so losing this race used to surface as
+  // a 401 at the end of a three-hour `jcf sync reconcile --agent` run, discarding all of it.
+  it.effect("uses the token another process rotated when this refresh loses the race", () =>
+    withHome(Effect.gen(function*() {
+      yield* seedExpiredToken
+
+      const token = yield* getAccessTokenWith(losingRaceClient(400, JSON.stringify({ error: "invalid_grant" })))
+
+      expect(Redacted.value(token)).toBe("rotated-elsewhere-access")
+      // The winner's credential is the session now; `invalid_grant` on the spent one must not delete it.
+      const after = yield* storedToken
+      expect(after?.refresh_token).toBe("rotated-elsewhere-refresh")
+    })))
+
+  it.effect("uses the token another process rotated when this refresh is rate-limited", () =>
+    withHome(Effect.gen(function*() {
+      yield* seedExpiredToken
+
+      const token = yield* getAccessTokenWith(losingRaceClient(429, "Too Many Requests"))
+
+      expect(Redacted.value(token)).toBe("rotated-elsewhere-access")
+    })))
+
   it.effect("keeps the stored credential when the refresh never answers", () =>
     withHome(Effect.gen(function*() {
       yield* seedExpiredToken

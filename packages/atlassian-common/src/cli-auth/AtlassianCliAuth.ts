@@ -448,6 +448,19 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(<MissingE
           yield* Console.error("Token expired, refreshing...")
           return yield* refreshAndPersist(token, config)
         }).pipe(
+          // Another process sharing this store (`jira`, `jcf`, a second `jcf watch`) may have rotated
+          // the token while this one was refreshing: Atlassian then answers this process's spent
+          // refresh token with an error, often `invalid_grant`. The rotated token on disk is good, so
+          // take it, and never treat the loss of that race as a verdict on the session.
+          Effect.catch((error) =>
+            Effect.gen(function*() {
+              const stored = yield* loadToken()
+              const nowMs = yield* Clock.currentTimeMillis
+              const rotatedElsewhere = stored !== null && stored.refresh_token !== token.refresh_token &&
+                !isTokenExpiredAt(stored, nowMs)
+              return rotatedElsewhere ? stored : yield* error
+            })
+          ),
           Effect.catchTag("OAuthError", (error) => {
             // Discard the stored credential only when Atlassian actually rejected
             // it. A refresh can fail without saying anything about the token —
