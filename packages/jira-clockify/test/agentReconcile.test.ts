@@ -319,6 +319,75 @@ describe("jcf sync reconcile --agent: usage", () => {
 })
 
 // ---------------------------------------------------------------------------
+// Headless writes: --yes and --ticket
+// ---------------------------------------------------------------------------
+
+describe("jcf sync reconcile --agent: --yes and --ticket", () => {
+  const twoBranches = () => ({
+    "work-repo/s1.jsonl": transcript({
+      sessionId: "s1",
+      cwd: `${WORK_ROOT}/repo`,
+      gitBranch: "feat/PROJ-5662-otel",
+      events: steady(at(DAY.year, DAY.month, DAY.day, 10, 0), 30)
+    }),
+    "work-repo/s2.jsonl": transcript({
+      sessionId: "s2",
+      cwd: `${WORK_ROOT}/repo`,
+      gitBranch: "feat/PROJ-7001-docs",
+      events: steady(at(DAY.year, DAY.month, DAY.day, 14, 0), 30)
+    })
+  })
+
+  // An agent has no TTY: without --yes the picker reads no input and nothing is written.
+  it.effect("--yes writes every offered row with no terminal input", () =>
+    Effect.gen(function*() {
+      const { exit, world } = yield* run(agent(["--yes"]), baseOptions({ transcripts: twoBranches() }))
+      expect(exit._tag).toBe("Success")
+      expect(world.jiraWorklogs.map((log) => log.issueKey).sort()).toEqual(["PROJ-5662", "PROJ-7001"])
+      expect(world.createdClockifyEntries).toHaveLength(2)
+    }))
+
+  it.effect("--ticket keeps only the named keys, case-insensitive and comma-separated", () =>
+    Effect.gen(function*() {
+      const { exit, world } = yield* run(
+        agent(["--yes", "--ticket", "proj-5662,PROJ-9999"]),
+        baseOptions({ transcripts: twoBranches() })
+      )
+      expect(exit._tag).toBe("Success")
+      expect(world.jiraWorklogs.map((log) => log.issueKey)).toEqual(["PROJ-5662"])
+      expect(world.createdClockifyEntries).toHaveLength(1)
+      expect(world.createdClockifyEntries[0]!.description).toContain("PROJ-5662")
+    }))
+
+  it.effect("--ticket narrows the --json report too", () =>
+    Effect.gen(function*() {
+      const { exit, world } = yield* run(
+        agent(["--json", "--ticket", "PROJ-7001"]),
+        baseOptions({ transcripts: twoBranches() })
+      )
+      expect(exit._tag).toBe("Success")
+      expect(jsonProposals(world.stdout).map((row) => row.ticketKey)).toEqual(["PROJ-7001"])
+      expect(world.jiraWorklogs).toEqual([])
+    }))
+
+  it.effect("rejects --yes with --json: one writes, the other promises not to", () =>
+    Effect.gen(function*() {
+      const { exit, world } = yield* run(agent(["--yes", "--json"]), baseOptions({ transcripts: twoBranches() }))
+      expect(exit._tag).toBe("Failure")
+      expect(world.jiraWorklogs).toEqual([])
+      expect(world.createdClockifyEntries).toEqual([])
+    }))
+
+  it.effect("rejects --yes and --ticket without --agent", () =>
+    Effect.gen(function*() {
+      const yes = yield* run(["sync", "reconcile", "--yes"], baseOptions())
+      const ticket = yield* run(["sync", "reconcile", "--ticket", "PROJ-1"], baseOptions())
+      expect(yes.exit._tag).toBe("Failure")
+      expect(ticket.exit._tag).toBe("Failure")
+    }))
+})
+
+// ---------------------------------------------------------------------------
 // Scope
 // ---------------------------------------------------------------------------
 

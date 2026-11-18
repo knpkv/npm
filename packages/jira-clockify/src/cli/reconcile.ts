@@ -114,7 +114,9 @@ export type AgentModeResolution =
 const AGENT_ONLY_FLAGS: ReadonlyArray<{ readonly flag: string; readonly read: (o: AgentModeInput) => boolean }> = [
   { flag: "--json", read: (o) => o.json },
   { flag: "--calendar", read: (o) => o.calendar },
-  { flag: "--only", read: (o) => o.only !== undefined }
+  { flag: "--only", read: (o) => o.only !== undefined },
+  { flag: "--yes", read: (o) => o.yes === true },
+  { flag: "--ticket", read: (o) => (o.tickets?.length ?? 0) > 0 }
 ]
 
 export interface AgentModeInput {
@@ -124,6 +126,23 @@ export interface AgentModeInput {
   readonly calendar: boolean
   /** With --agent: the one system to read and write. */
   readonly only?: "clockify" | "jira" | undefined
+  /** With --agent: write every offered row without the picker. */
+  readonly yes?: boolean | undefined
+  /** With --agent: the Issue Keys to keep; empty keeps every key. */
+  readonly tickets?: ReadonlyArray<string> | undefined
+}
+
+/**
+ * The Issue Keys a `--ticket` run keeps, or `null` for "every key".
+ *
+ * Each flag value may itself be a comma-separated list, so a caller holding a long list (a sprint,
+ * a release) can pass it as one value instead of one flag per key.
+ */
+export const ticketFilter = (values: ReadonlyArray<string>): ReadonlySet<string> | null => {
+  const keys = values.flatMap((value) => value.split(",")).map((key) => key.trim().toUpperCase()).filter((key) =>
+    key.length > 0
+  )
+  return keys.length === 0 ? null : new Set(keys)
 }
 
 export const resolveAgentMode = (options: AgentModeInput): AgentModeResolution => {
@@ -144,6 +163,13 @@ export const resolveAgentMode = (options: AgentModeInput): AgentModeResolution =
       _tag: "UsageError",
       message: `--agent cannot be combined with a direction ("${options.direction}"). --agent reads Agent Sessions ` +
         "as evidence for both sides at once. Use: jcf sync reconcile --agent claude"
+    }
+  }
+  if (options.yes === true && options.json) {
+    return {
+      _tag: "UsageError",
+      message: "--yes writes rows and --json writes nothing; pick one. " +
+        "Use --json to read the proposals, then --yes to write them."
     }
   }
   if (!SUPPORTED_AGENTS.includes(options.agent)) {
@@ -474,6 +500,10 @@ const runAgentMode = (options: {
   readonly calendar: boolean
   /** Which systems are read and written; `--only` narrows it to one. */
   readonly sides: ReconcileSides
+  /** Write every offered row without the picker, for a caller with no terminal. */
+  readonly yes: boolean
+  /** The Issue Keys to keep, or `null` for every key. */
+  readonly tickets: ReadonlySet<string> | null
 }) =>
   Effect.gen(function*() {
     const svc = yield* ReconcileService
@@ -509,7 +539,7 @@ const runAgentMode = (options: {
     }
     // Progress goes to stderr in both modes: it is not part of the JSON value, and reading
     // transcripts then waking a Coding Agent takes long enough that silence reads as a hang.
-    const report = yield* svc.proposeFromSessions(options.period, {
+    const proposed = yield* svc.proposeFromSessions(options.period, {
       sides: options.sides,
       onProgress: (progress) => reportProgress(options.agent, progress)
     }).pipe(
@@ -518,8 +548,16 @@ const runAgentMode = (options: {
     // A failed run must not look like an empty one. Under `--json` that distinction is the whole
     // contract: silence on stdout with a zero exit reads as "no unlogged work", and the skill tells
     // an agent to act on exactly that. So the message goes to stderr and the command fails.
-    if (report === null) {
+    if (proposed === null) {
       return yield* new ReconcileUsageError({ message: "Could not read Agent Sessions." })
+    }
+    // `--ticket` narrows the rows that name a key. Sessions no signal could place name none, so they
+    // stay reported: they may still hold time for one of the kept keys.
+    const keep = options.tickets
+    const report = keep === null ? proposed : {
+      ...proposed,
+      proposals: proposed.proposals.filter((proposal) => keep.has(proposal.ticketKey)),
+      withheld: proposed.withheld.filter((entry) => keep.has(entry.ticketKey))
     }
 
     const ownershipSettings = yield* config.get
@@ -672,7 +710,7 @@ const runAgentMode = (options: {
     // One picker rather than a row-by-row interrogation: these rows are one reconstruction of one
     // period, and seeing them together is what lets a wrong attribution stand out against the
     // others. Everything starts checked, so the common "all of it" case is a single Enter.
-    const chosen = yield* Prompt.MultiSelect({
+    const chosen = options.yes ? proposals : yield* Prompt.MultiSelect({
       message: "  Space toggles a row, Enter writes the checked ones:",
       maxPerPage: CHOICES_PER_PAGE,
       choices: choiceRows.map((row) => ({
@@ -824,16 +862,26 @@ export const reconcile = Command.make(
     only: Options.Literals("only", ["clockify", "jira"]).pipe(
       Options.withDescription("With --agent: read and write only this system, e.g. while Jira is not connected"),
       Options.optional
+    ),
+    yes: Options.Boolean("yes").pipe(
+      Options.withDescription("With --agent: write every offered row without the picker (no terminal needed)"),
+      Options.withDefault(false)
+    ),
+    ticket: Options.String("ticket").pipe(
+      Options.withDescription("With --agent: keep only these Issue Keys; repeat it or pass a comma list"),
+      Options.atLeast(0)
     )
   },
-  ({ agent, calendar, direction, json, only, since, until, week }) =>
+  ({ agent, calendar, direction, json, only, since, ticket, until, week, yes }) =>
     Effect.gen(function*() {
       const mode = resolveAgentMode({
         agent: Option.isSome(agent) ? agent.value : undefined,
         direction: Option.isSome(direction) ? direction.value : undefined,
         json,
         calendar,
-        only: Option.getOrUndefined(only)
+        only: Option.getOrUndefined(only),
+        yes,
+        tickets: ticket
       })
       if (mode._tag === "UsageError") {
         // Printed here rather than left to the runtime: a usage mistake should read as advice, not
@@ -861,7 +909,9 @@ export const reconcile = Command.make(
           period,
           json,
           calendar,
-          sides: { clockify: Option.getOrUndefined(only) !== "jira", jira: Option.getOrUndefined(only) !== "clockify" }
+          sides: { clockify: Option.getOrUndefined(only) !== "jira", jira: Option.getOrUndefined(only) !== "clockify" },
+          yes,
+          tickets: ticketFilter(ticket)
         })
       }
 
