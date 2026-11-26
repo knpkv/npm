@@ -553,6 +553,15 @@ export interface ReconcileServiceContract {
        */
       readonly attribution?: AttributionMode
       /**
+       * The only Issue Keys the caller will act on (`--ticket`), or every key when absent.
+       *
+       * A Coding Agent can only choose among a session's own candidate keys, so a session that
+       * mentions none of these can never be placed on one: it skips the call and is reported
+       * unplaced. A session that mentions one keeps its full candidate list, so the agent can still
+       * place it on the other ticket it was really about.
+       */
+      readonly onlyTickets?: ReadonlySet<string> | undefined
+      /**
        * Which systems this run is about. Both by default.
        *
        * A side that is out is not read, proposed for, or written to. For someone who tracks in one
@@ -1863,6 +1872,8 @@ export const layer = Layer.effect(
         readonly onProgress: (progress: SessionProposalProgress) => Effect.Effect<void>
         /** Ranking facts shown beside each candidate; absent when Jira could not answer. */
         readonly candidateFact?: ((ticketKey: string) => CandidateFact | undefined) | undefined
+        /** See `proposeFromSessions`' `onlyTickets`: a session mentioning none of them is not asked about. */
+        readonly onlyTickets?: ReadonlySet<string> | undefined
       }
     ) =>
       Effect.gen(function*() {
@@ -1872,7 +1883,8 @@ export const layer = Layer.effect(
           [] :
           sessions.filter((session) =>
             deterministicAttribution(session, options) === null &&
-            session.candidateKeys.length > 0
+            session.candidateKeys.length > 0 &&
+            (options.onlyTickets === undefined || session.candidateKeys.some((key) => options.onlyTickets?.has(key)))
           )
 
         const batches = batchRequests(needsAgent)
@@ -2301,6 +2313,7 @@ export const layer = Layer.effect(
         readonly onProgress?: (progress: SessionProposalProgress) => Effect.Effect<void>
         readonly attribution?: AttributionMode
         readonly sides?: ReconcileSides | undefined
+        readonly onlyTickets?: ReadonlySet<string> | undefined
       }
     ) =>
       Effect.gen(function*() {
@@ -2377,7 +2390,8 @@ export const layer = Layer.effect(
             confidenceFloor: cfg.sessionConfidenceFloor,
             mode: options?.attribution ?? "full",
             onProgress,
-            candidateFact: candidateFact(ranking)
+            candidateFact: candidateFact(ranking),
+            onlyTickets: options?.onlyTickets
           }
         )
         // A split is a guess from mention counts: a deterministic read reports the session unplaced

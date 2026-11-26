@@ -2648,6 +2648,36 @@ describe("jcf sync reconcile --agent: attribution", () => {
       expect(report.unattributed.reduce((sum, row) => sum + row.seconds, 0)).toBe(3600)
     }).pipe(Effect.provide(fake.layer))
   })
+  // The slow part of a `--ticket` run is one Coding Agent call per unplaced session. The agent can
+  // only choose a key the session mentions, so a session naming none of the requested keys is not
+  // worth a call; one that names a requested key keeps every candidate so it can still go elsewhere.
+  it.effect("--ticket asks the agent only about sessions that mention a requested key", () =>
+    Effect.gen(function*() {
+      const unbranched = (sessionId: string, hour: number, text: string) =>
+        transcript({
+          sessionId,
+          cwd: `${WORK_ROOT}/orchestrator`,
+          gitBranch: null,
+          events: steady(at(DAY.year, DAY.month, DAY.day, hour, 0), 30, text)
+        })
+      const transcripts = {
+        "work/s-other.jsonl": unbranched("other", 9, "routing PROJ-2 and PROJ-3"),
+        "work/s-mixed.jsonl": unbranched("mixed", 11, "PROJ-1 is blocked on PROJ-2"),
+        "work/s-kept.jsonl": unbranched("kept", 14, "shipping PROJ-1")
+      }
+      const options = () =>
+        baseOptions({ transcripts, attributor: () => ({ _tag: "Chosen", ticketKey: "PROJ-1", confidence: 0.9 }) })
+      const filtered = yield* run(agent(["--json", "--ticket", "PROJ-1"]), options())
+      const unfiltered = yield* run(agent(["--json"]), options())
+
+      expect(filtered.exit._tag).toBe("Success")
+      expect(filtered.world.attributorRequests.map((request) => [...request.candidateKeys].sort())).toEqual([
+        ["PROJ-1", "PROJ-2"],
+        ["PROJ-1"]
+      ])
+      expect(unfiltered.world.attributorRequests).toHaveLength(3)
+    }))
+
   it.effect("filters an ignored branch key from the agent candidates and accepts a different evidenced ticket", () =>
     Effect.gen(function*() {
       const { exit, world } = yield* run(

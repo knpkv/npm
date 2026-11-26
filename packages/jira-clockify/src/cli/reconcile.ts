@@ -557,6 +557,7 @@ const runAgentMode = (options: {
     // transcripts then waking a Coding Agent takes long enough that silence reads as a hang.
     const proposed = yield* svc.proposeFromSessions(options.period, {
       sides: options.sides,
+      onlyTickets: options.tickets ?? undefined,
       onProgress: (progress) => reportProgress(options.agent, progress)
     }).pipe(
       Effect.catch((error) => Console.error(`Agent reconcile failed: ${error.message}`).pipe(Effect.as(null)))
