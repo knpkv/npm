@@ -115,35 +115,49 @@ export const unlinkedClockifyOverlaps = (
   )
 }
 
+/** One provider entry's wall-clock span. */
+export interface CoveredInterval {
+  readonly source: Source
+  readonly startMs: number
+  readonly endMs: number
+}
+
 /**
- * Seconds of each credited block that ordinary entries on other tickets already cover, per side.
+ * Ordinary entries on other tickets, as provider intervals.
  *
  * An entry someone logged by hand on another ticket during a session says that wall-clock time went
  * there, so the session must not log it again. Entries jcf wrote (bound in the private ledger) are
- * accounted elsewhere and never hold here; an entry that only carries a source marker is ordinary time
- * and holds. Overlapping entries are unioned per block, so one entry repeated across day slices counts
- * once.
+ * accounted by their binding and never count here; an entry that only carries a source marker is
+ * ordinary time and does. Callers union these with the ticket's own entries, so time two entries
+ * cover counts once and a write lands only in what neither covers.
  */
-export const otherTicketOverlaps = (
-  blocks: ReadonlyArray<{ readonly startMs: number; readonly endMs: number; readonly seconds: number }>,
+export const otherTicketIntervals = (
   recorded: ReadonlyArray<RecordedRow>,
   ticketKey: string,
   resolved: ReadonlyArray<ResolvedEntry> = []
-): ReadonlyArray<ConsumedSeconds> => {
+): ReadonlyArray<CoveredInterval> => {
   const bound = new Set(resolved.map((entry) => `${entry.source}\u0000${entry.id}`))
-  // A repeated entry needs no dedupe: recordedSecondsInBlock unions overlapping time.
-  const foreign = recorded.flatMap((row) =>
+  const seen = new Set<string>()
+  return recorded.flatMap((row) =>
     row.ticketKey === undefined || row.ticketKey === ticketKey ?
       [] :
-      row.intervals.flatMap(({ entry }) =>
-        entry === undefined || bound.has(`${entry.source}\u0000${entry.id}`) ? [] : [entry]
-      )
+      row.intervals.flatMap(({ entry }) => {
+        if (entry === undefined) return []
+        const key = `${entry.source}\u0000${entry.id}`
+        if (bound.has(key) || seen.has(key)) return []
+        seen.add(key)
+        return [{ source: entry.source, startMs: entry.startMs, endMs: entry.endMs }]
+      })
   )
-  return blocks.map((block) => ({
-    clockify: recordedSecondsInBlock(block, foreign, "clockify"),
-    jira: recordedSecondsInBlock(block, foreign, "jira")
-  }))
 }
+
+/** Seconds of a block that entries elsewhere cover beyond what the ticket's own entries already do. */
+export const coveredBeyond = (
+  block: { readonly startMs: number; readonly endMs: number; readonly seconds: number },
+  own: ReadonlyArray<CoveredInterval>,
+  elsewhere: ReadonlyArray<CoveredInterval>,
+  source: Source
+): number => recordedSecondsInBlock(block, [...own, ...elsewhere], source) - recordedSecondsInBlock(block, own, source)
 
 /**
  * Entries the private ledger binds to a session block, deduplicated across day slices and omitted from

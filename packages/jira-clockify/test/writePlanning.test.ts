@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { prepareProposal, type ProposedWrite } from "../src/agent/writePlanning.js"
+import { prepareProposal, type ProposedWrite, withCoverageElsewhere } from "../src/agent/writePlanning.js"
 
 const morning = { startMs: 0, endMs: 3600000, seconds: 3600 }
 const afternoon = { startMs: 18000000, endMs: 21600000, seconds: 3600 }
@@ -76,6 +76,29 @@ describe("confirmation planning", () => {
       clockify: { seconds: evidence.credited },
       jira: { seconds: evidence.credited }
     })
+  })
+
+  // Another ticket's entry overlapping this ticket's own covers the union once: 0-20 own and 10-40
+  // elsewhere leave 40-60 owed, with no consumed callback to lean on.
+  it("counts another ticket's coverage once with this ticket's own, and writes only after both", () => {
+    const single = { ...evidence, credited: morning.seconds, blocks: [morning] }
+    const prepared = prepareProposal({ evidence: single, targets: { clockify: false, jira: true }, request: {} })
+    expect(prepared._tag).toBe("Prepared")
+    if (prepared._tag !== "Prepared") return
+    const minute = 60000
+    const result = prepared.plan(withCoverageElsewhere(
+      [{
+        ticketKey: evidence.ticketKey,
+        day: evidence.day,
+        clockifySeconds: 0,
+        jiraSeconds: 1200,
+        intervals: [interval("jira", 0, 20 * minute)]
+      }],
+      evidence.ticketKey,
+      evidence.day,
+      [interval("jira", 10 * minute, 40 * minute)]
+    ))
+    expect(result).toMatchObject({ _tag: "Write", jira: { seconds: 1200, startedAt: new Date(40 * minute) } })
   })
 
   it("writes the uncovered prefix when recorded time covers a block suffix", () => {

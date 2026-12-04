@@ -16,7 +16,7 @@
  * @module
  */
 import { AgentWrite, ReconcileService, SourceConsumption, Time } from "@knpkv/jira-clockify"
-import type { PlannedWrite } from "@knpkv/jira-clockify/agent/writePlanning.js"
+import { type PlannedWrite, withCoverageElsewhere } from "@knpkv/jira-clockify/agent/writePlanning.js"
 import { Clock, Effect, Predicate } from "effect"
 import { MINIMUM_WRITE_SECONDS, prepareProposal } from "../shared/writePlanning.js"
 import { ProposalRejectedError, type WriteResultResponse } from "./Api.js"
@@ -199,9 +199,14 @@ const confirmAgainst = (
       consumed: (block, source) => consumption.get(evidenceBlockKey(evidence.rowId, block))?.[source] ?? 0
     })
     if (freshPrepared._tag !== "Prepared") return freshPrepared
-    const write = freshPrepared.plan(
-      ReconcileService.recordedForExecution(refreshed.recorded, refreshed.jiraAvailability)
-    )
+    const executionRows = ReconcileService.recordedForExecution(refreshed.recorded, refreshed.jiraAvailability)
+    // Place the write only in minutes no other ticket's ordinary entry already covers.
+    const write = freshPrepared.plan(withCoverageElsewhere(
+      executionRows,
+      freshPrepared.ticketKey,
+      freshPrepared.day,
+      SourceConsumption.otherTicketIntervals(executionRows, freshPrepared.ticketKey, refreshed.sourceEntries)
+    ))
     if (write._tag === "PastEvidence" || write._tag === "BelowMinimum") return write
 
     const retainedTitle = options.plan.ownership.facts.get(prepared.ticketKey)?.title ?? null

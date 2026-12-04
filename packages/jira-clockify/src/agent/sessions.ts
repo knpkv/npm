@@ -400,11 +400,14 @@ export interface CreditedBlock {
   readonly sourceStartMs?: number | undefined
   /** Position within one source cluster, for server-held allocation accounting only. */
   readonly allocationIndex?: number | undefined
-  /** Provider seconds already covered: written under a corrected ticket, or by another ticket's entry. */
+  /**
+   * Provider seconds already covered beyond the ticket's own entries: written under a corrected
+   * ticket, or inside another ticket's ordinary entry and not also inside this ticket's.
+   */
   readonly clockifyConsumedSeconds?: number | undefined
   /** Ordinary unlinked provider time intersects this block; its source is not known. */
   readonly clockifyRefusal?: "unlinked-overlap" | undefined
-  /** Provider seconds already covered: written under a corrected ticket, or by another ticket's entry. */
+  /** Same as `clockifyConsumedSeconds`, for Jira. */
   readonly jiraConsumedSeconds?: number | undefined
 }
 
@@ -1234,6 +1237,8 @@ export interface SessionProposal {
       readonly endMs: number
     }>
     | undefined
+  /** Ordinary entries on other tickets inside these blocks: a top-up never lands on their time. */
+  readonly coveredElsewhere?: ReadonlyArray<SourceConsumption.CoveredInterval> | undefined
 }
 
 /**
@@ -1307,16 +1312,23 @@ export const buildSessionProposals = (
         options.consumptionRows ?? [],
         options.sourceEntries
       )
-      const elsewhere = SourceConsumption.otherTicketOverlaps(
-        credit.blocks,
-        consumptionRows,
-        credit.ticketKey,
-        options.sourceEntries
+      const own = (existing?.intervals ?? []).flatMap((interval) =>
+        interval.source === undefined || interval.startMs === undefined || interval.endMs === undefined
+          ? []
+          : [{ source: interval.source, startMs: interval.startMs, endMs: interval.endMs }]
       )
+      const elsewhere = SourceConsumption.otherTicketIntervals(consumptionRows, credit.ticketKey, options.sourceEntries)
+        .filter((interval) =>
+          credit.blocks.some((block) =>
+            Math.min(block.endMs, interval.endMs) > Math.max(block.startMs, interval.startMs)
+          )
+        )
       const blocks: ReadonlyArray<CreditedBlock> = credit.blocks.map((block, index) => {
         const corrected = heldByBlock[index] ?? { clockify: 0, jira: 0 }
-        const other = elsewhere[index] ?? { clockify: 0, jira: 0 }
-        const held = { clockify: corrected.clockify + other.clockify, jira: corrected.jira + other.jira }
+        const held = {
+          clockify: corrected.clockify + SourceConsumption.coveredBeyond(block, own, elsewhere, "clockify"),
+          jira: corrected.jira + SourceConsumption.coveredBeyond(block, own, elsewhere, "jira")
+        }
         return {
           ...block,
           ...(sides.clockify && ambiguousClockify[index] && { clockifyRefusal: "unlinked-overlap" }),
@@ -1341,11 +1353,8 @@ export const buildSessionProposals = (
         activeSeconds: credit.activeSeconds,
         clockifySeconds,
         jiraSeconds,
-        recordedIntervals: (existing?.intervals ?? []).flatMap((interval) =>
-          interval.source === undefined || interval.startMs === undefined || interval.endMs === undefined
-            ? []
-            : [{ source: interval.source, startMs: interval.startMs, endMs: interval.endMs }]
-        ),
+        recordedIntervals: own,
+        coveredElsewhere: elsewhere,
         // Zero for a side that is out of scope, never the whole day: its tally was not read, so the
         // only defensible statement about its gap is that this run makes none.
         clockifyDelta: sides.clockify ? gap(credit.seconds, clockifySeconds + correctedClockifySeconds, 1) : 0,

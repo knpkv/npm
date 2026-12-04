@@ -158,9 +158,12 @@ what Clockify and Jira already hold, and offers each remaining gap for confirmat
 the signal behind it — the git branch, the directory path, a standing ticket, or a reading of the
 transcript — so a wrong attribution is visible before you accept it. It is a mode switch, not a
 direction, so combining it with `clockify-to-jira` is an error. An entry on another ticket that
-overlaps a session holds the time it covers: that time was logged there, so the session does not
-log it again. Entries linked to a session (jcf's own writes and their corrections) are counted on
-their own and do not hold here; an old marker entry on another ticket holds until reviewed.
+overlaps a session covers those minutes: that time was logged there, so the session does not log it
+again, and a top-up lands only in minutes no entry covers. Minutes two entries both cover count
+once. This holds after review too: `jcf sync review` lets the window be written, it does not make
+the other ticket's time count less. Entries linked to a session (jcf's own writes, read back by ID)
+are counted on their own instead. Old entries with a session marker are ordinary time like any
+other.
 
 Worth being exact about what "only those" means, because it is a _local read_ boundary and a
 _disclosure_ boundary, and they are not in the same place. Claude names each project directory after

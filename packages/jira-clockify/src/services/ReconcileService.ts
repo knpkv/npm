@@ -479,9 +479,9 @@ export interface RefreshRecordedOptions {
   /** Jira issues that must be read directly even when its eventually consistent JQL omits them. */
   readonly jiraIssueKeys?: ReadonlyArray<string> | undefined
   /**
-   * Review provider windows in memory and persist nothing. Set by a narrowed preview: its partial
-   * attribution misses the source markers of skipped tickets, and recording that view would mark
-   * their entries ordinary and block the next real write.
+   * Review provider windows in memory and persist nothing. Set by a narrowed preview: it attributes
+   * only some tickets, and recording that partial view as reviewed would let a later real write skip
+   * the review of entries it never showed.
    */
   readonly previewLedger?: boolean | undefined
 }
@@ -1496,7 +1496,7 @@ export const layer = Layer.effect(
           binding.provider === sourceProvider && binding.scope === sourceScope && sourceIds.has(binding.entryId)
         )
         if (verifiedSource.length === 0) {
-          return { _tag: "Refused", message: "Direction source marker is not verified by the private ledger" }
+          return { _tag: "Refused", message: "Direction source entry is not a jcf write linked in the private ledger" }
         }
         const sourceKeys = new Map(
           verifiedSource.map((binding) => [

@@ -46,7 +46,28 @@ interface RecordedBucket {
     readonly endMs: number
     readonly source: "clockify" | "jira"
   }>
+  /**
+   * Ordinary entries on other tickets for this day. Unioned with `intervals` for placement and
+   * sizing, so time two entries cover counts once and a write lands only where neither does.
+   */
+  readonly coveredElsewhere?: ReadonlyArray<SourceConsumption.CoveredInterval> | undefined
 }
+
+/**
+ * Attach other tickets' ordinary entries to the bucket a write targets, adding an empty bucket when
+ * the target ticket has no entries that day, so the planner still sees them.
+ */
+export const withCoverageElsewhere = <Bucket extends RecordedBucket>(
+  buckets: ReadonlyArray<Bucket>,
+  ticketKey: string,
+  day: string,
+  elsewhere: ReadonlyArray<SourceConsumption.CoveredInterval>
+): ReadonlyArray<RecordedBucket> =>
+  buckets.some((bucket) => bucket.ticketKey === ticketKey && bucket.day === day)
+    ? buckets.map((bucket) =>
+      bucket.ticketKey === ticketKey && bucket.day === day ? { ...bucket, coveredElsewhere: elsewhere } : bucket
+    )
+    : [...buckets, { ticketKey, day, clockifySeconds: 0, jiraSeconds: 0, intervals: [], coveredElsewhere: elsewhere }]
 
 /** Recorded seconds that overlap the selected evidence, unioned per block and capped by its credit. */
 const recordedIn = (
@@ -146,18 +167,20 @@ export const prepareProposal = (options: {
       recorded: ReadonlyArray<RecordedBucket>
     ): PlannedWrite | Exclude<ProposedWrite, { readonly _tag: "Write" }> => {
       const bucket = recorded.find((row) => row.ticketKey === ticketKey && row.day === evidence.day)
+      const own = bucket?.intervals ?? []
+      const cover = [...own, ...(bucket?.coveredElsewhere ?? [])]
       const correctedBeyondTarget = (source: "clockify" | "jira"): number =>
         evidence.blocks.reduce((total, block) =>
           total + Math.max(
             0,
-            (options.consumed?.(block, source) ?? 0) - recordedIn([block], bucket?.intervals ?? [], source)
+            (options.consumed?.(block, source) ?? 0) - recordedIn([block], own, source)
           ), 0)
       const heldClockifySeconds = (bucket?.clockifySeconds ?? 0) + correctedBeyondTarget("clockify")
       const heldJiraSeconds = (bucket?.jiraSeconds ?? 0) + correctedBeyondTarget("jira")
       const heldInSelection = (source: "clockify" | "jira"): number =>
         blocks.reduce((total, block) =>
           total + Math.max(
-            recordedIn([block], bucket?.intervals ?? [], source),
+            recordedIn([block], cover, source),
             options.consumed?.(block, source) ?? 0
           ), 0)
       const heldSelectedClockifySeconds = heldInSelection("clockify")
@@ -179,7 +202,7 @@ export const prepareProposal = (options: {
         const segments: Array<{ block: CreditedBlock; seconds: number; startedAt: Date }> = []
         for (const block of blocks) {
           if (remaining <= 0) break
-          const recorded = recordedIn([block], bucket?.intervals ?? [], source)
+          const recorded = recordedIn([block], cover, source)
           const consumed = options.consumed?.(block, source) ?? 0
           let skip = Math.max(0, consumed - recorded)
           let availableCredit = Math.max(0, block.seconds - Math.max(recorded, consumed))
@@ -187,7 +210,7 @@ export const prepareProposal = (options: {
             refused = true
             continue
           }
-          for (const range of uncovered(block, bucket?.intervals ?? [], source)) {
+          for (const range of uncovered(block, cover, source)) {
             const rangeSeconds = (range.endMs - range.startMs) / 1000
             const skipped = Math.min(skip, rangeSeconds)
             skip -= skipped

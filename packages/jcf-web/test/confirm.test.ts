@@ -618,6 +618,56 @@ describe("confirming a proposed row", () => {
     }))
 })
 
+// The session runs 10:00-11:05. Reviewed Jira entries on another ticket cover part of it: Jira gets
+// only the uncovered minutes, placed in them, and entries that overlap each other count once.
+describe("confirming beside reviewed entries on another ticket", () => {
+  it.effect.each(
+    [
+      { name: "one entry inside the session", entries: [[15, 30]], covered: 30, posted: [[0, 15], [45, 20]] },
+      { name: "two coincident entries", entries: [[0, 30], [0, 30]], covered: 30, posted: [[30, 35]] },
+      { name: "two adjacent entries", entries: [[0, 20], [20, 30]], covered: 50, posted: [[50, 15]] }
+    ] satisfies ReadonlyArray<{
+      name: string
+      entries: ReadonlyArray<readonly [number, number]>
+      covered: number
+      posted: ReadonlyArray<readonly [number, number]>
+    }>
+  )(
+    "writes Jira only where $name leaves the session uncovered",
+    ({ covered, entries, posted }) =>
+      Effect.gen(function*() {
+        const { value, world } = yield* run(
+          Effect.gen(function*() {
+            yield* reviewSeeded
+            const plan = yield* readPlan
+            const shown = rowFor(plan, TICKET, DAY)?.proposal?.blocks[0]?.consumed.jira
+            return { outcome: yield* confirm(plan), shown }
+          }),
+          {
+            jiraWorklogs: {
+              [OTHER_TICKET]: entries.map(([startMinute, minutes]) => ({
+                started: iso(at(10, startMinute)),
+                timeSpentSeconds: minutes * 60
+              }))
+            }
+          }
+        )
+        // The pane shows the covered minutes as already held before anything is written.
+        expect(value.shown).toBe(covered * 60)
+        expect(value.outcome._tag).toBe("Written")
+        expect(world.jiraWorklogs.map(({ issueKey, started, timeSpentSeconds }) => ({
+          issueKey,
+          startedMs: new Date(started).getTime(),
+          timeSpentSeconds
+        }))).toEqual(posted.map(([startMinute, minutes]) => ({
+          issueKey: TICKET,
+          startedMs: at(10, startMinute),
+          timeSpentSeconds: minutes * 60
+        })))
+      })
+  )
+})
+
 /**
  * A queue of quick approvals is confirmed in batches. One provider re-read serves every row in the
  * batch, except that a row whose ticket and day the batch already wrote is re-read first.

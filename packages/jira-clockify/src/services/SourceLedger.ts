@@ -200,6 +200,9 @@ const decodeStored = Schema.decodeUnknownEffect(
   ),
   { onExcessProperty: "error" }
 )
+// Before v6, bindings held marker imports next to verified writes, with nothing telling them apart.
+// Only an entry jcf wrote and read back by ID links a session, so a migration keeps none: their
+// entries become ordinary time, held until one `jcf sync review` per window.
 const decode = (content: string) =>
   decodeStored(content).pipe(
     Effect.flatMap((stored) =>
@@ -208,6 +211,7 @@ const decode = (content: string) =>
         : Schema.decodeEffect(LedgerFile)({
           ...stored,
           version: 6,
+          bindings: [],
           observedUnbound: stored.version === 1 ? [] : stored.observedUnbound,
           replacementIntents: stored.version === 5 ? stored.replacementIntents : []
         })

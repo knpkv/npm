@@ -857,7 +857,7 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
     writtenFiles: options.writtenFiles === undefined ?
       {
         [`${FAKE_HOME}/.jcf/source-consumption.v1.json`]: JSON.stringify({
-          version: 3,
+          version: 6,
           reviewedWindows: [
             {
               provider: "clockify",
@@ -879,7 +879,8 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
           ],
           pending: [],
           bindings: [],
-          observedUnbound: []
+          observedUnbound: [],
+          replacementIntents: []
         })
       } :
       { ...options.writtenFiles },

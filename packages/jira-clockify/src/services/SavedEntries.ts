@@ -240,17 +240,6 @@ export const layer = Layer.effect(
             "This provider has an unresolved saved-entry replacement; review it before retrying."
           )
         }
-        if (
-          SourceConsumption.markers(expected.description ?? "").length > 0 &&
-          !stored.bindings.some((binding) =>
-            binding.provider === expected.source && binding.scope === scope && binding.entryId === expected.id
-          )
-        ) {
-          return yield* failure(
-            "conflict",
-            "This entry has an unlinked session marker; review it before changing saved time."
-          )
-        }
         if (stored.pending.some((pending) => pending.provider === expected.source && pending.scope === scope)) {
           return yield* failure(
             "conflict",

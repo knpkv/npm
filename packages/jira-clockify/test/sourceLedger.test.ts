@@ -156,23 +156,36 @@ it.effect("keeps a Jira provider-created checkpoint with the exact binding acros
   })
 })
 
-it.effect("migrates old bindings without inventing a Jira checkpoint or releasing pending writes", () => {
-  const oldBinding = { ...identity, provider: "jira", entryId: "12345" }
-  const pending = { ...identity, provider: "jira", rowId: "pending-synthetic" }
+// Pre-v6 bindings mixed marker imports with read-back writes; none of them links a session any more.
+it.effect.each([
+  { version: 3, added: {} },
+  { version: 5, added: { replacementIntents: [] } }
+])("drops v$version bindings on read, so their entries are reviewed again, and keeps pending writes", (
+  { added, version }
+) => {
+  const window: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 2_000_000 }
+  const oldBinding = { ...identity, entryId: "12345" }
+  const pending = { ...identity, rowId: "pending-synthetic" }
   const original = JSON.stringify({
-    version: 3,
-    reviewedWindows: [],
+    version,
+    reviewedWindows: [window],
     pending: [pending],
     bindings: [oldBinding],
-    observedUnbound: []
+    observedUnbound: [],
+    ...added
   })
   const fake = makeFakeHeadless({ writtenFiles: { [file]: original } })
   return withLedger(fake, (ledger) =>
     Effect.gen(function*() {
       const loaded = yield* ledger.read
       expect(loaded.version).toBe(6)
-      expect(loaded.bindings).toEqual([oldBinding])
+      expect(loaded.bindings).toEqual([])
       expect(loaded.pending).toEqual([pending])
+      expect(
+        (yield* Effect.flip(ledger.ensureWindow({ ...window, toMs: 4_000_000 }, [
+          { entryId: oldBinding.entryId, startMs: identity.startMs, fingerprint: "fp" }
+        ]))).message
+      ).toContain("manual review")
       expect(fake.world.writtenFiles[file]).toBe(original)
     }))
 })
@@ -253,7 +266,7 @@ it.effect("holds legacy Clockify evidence without discarding unrelated Jira or n
     }))
 })
 
-it.effect("preserves all four legacy Clockify evidence classes through a strict v2 read and failed v3 write", () => {
+it.effect("preserves legacy Clockify windows, observations and pending writes through a v2 read and failed write", () => {
   const oldScope = JSON.stringify([FAKE_WORKSPACE_ID, FAKE_USER_ID])
   const oldIdentity = { ...identity, scope: oldScope }
   const window = { provider: "clockify", scope: oldScope, fromMs: 0, toMs: 2_000_000 }
@@ -272,7 +285,7 @@ it.effect("preserves all four legacy Clockify evidence classes through a strict 
       expect(loaded.reviewedWindows).toEqual([window])
       expect(loaded.observedUnbound).toHaveLength(1)
       expect(loaded.pending).toEqual([oldIdentity])
-      expect(loaded.bindings).toHaveLength(1)
+      expect(loaded.bindings).toEqual([])
       expect((yield* Effect.flip(ledger.assertNoLegacyClockify(oldScope))).message).toContain("manual")
       expect((yield* Effect.flip(ledger.reserve(identity, oldScope))).message).toContain("manual")
       expect(fake.world.writtenFiles[file]).toBe(stored)
@@ -280,27 +293,22 @@ it.effect("preserves all four legacy Clockify evidence classes through a strict 
     }))
 })
 
-it.effect("holds legacy pending and binding records even without a reviewed window", () =>
-  Effect.gen(function*() {
-    const oldScope = JSON.stringify([FAKE_WORKSPACE_ID, FAKE_USER_ID])
-    const fields: ReadonlyArray<"pending" | "bindings"> = ["pending", "bindings"]
-    for (const field of fields) {
-      const oldIdentity = { ...identity, scope: oldScope }
-      const stored = JSON.stringify({
-        version: 2,
-        reviewedWindows: [],
-        observedUnbound: [],
-        pending: field === "pending" ? [oldIdentity] : [],
-        bindings: field === "bindings" ? [{ ...oldIdentity, entryId: "bound-old" }] : []
-      })
-      const fake = makeFakeHeadless({ writtenFiles: { [file]: stored } })
-      yield* withLedger(fake, (ledger) =>
-        Effect.gen(function*() {
-          expect((yield* Effect.flip(ledger.assertNoLegacyClockify(oldScope))).message).toContain("manual")
-          expect(fake.world.writtenFiles[file]).toBe(stored)
-        }))
-    }
-  }))
+it.effect("holds a legacy pending write even without a reviewed window", () => {
+  const oldScope = JSON.stringify([FAKE_WORKSPACE_ID, FAKE_USER_ID])
+  const stored = JSON.stringify({
+    version: 2,
+    reviewedWindows: [],
+    observedUnbound: [],
+    pending: [{ ...identity, scope: oldScope }],
+    bindings: []
+  })
+  const fake = makeFakeHeadless({ writtenFiles: { [file]: stored } })
+  return withLedger(fake, (ledger) =>
+    Effect.gen(function*() {
+      expect((yield* Effect.flip(ledger.assertNoLegacyClockify(oldScope))).message).toContain("manual")
+      expect(fake.world.writtenFiles[file]).toBe(stored)
+    }))
+})
 
 it.effect("does not repeat a pending remote write or treat malformed storage as empty", () => {
   const fake = makeFakeHeadless()
@@ -469,6 +477,7 @@ it.effect("keeps ordinary observations separate by provider and account", () => 
 it.effect("migrates strict v1 state on a successful write without inventing earlier ordinary IDs", () => {
   const initial: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 2_000_000 }
   const marker = { ...identity, entryId: "marked-entry" }
+  // The v1 binding is dropped on read; the write below migrates only the window and pending write.
   const v1 = JSON.stringify({ version: 1, reviewedWindows: [initial], pending: [identity], bindings: [marker] })
   const fake = makeFakeHeadless({ writtenFiles: { [file]: v1 } })
   return withLedger(fake, (ledger) =>
@@ -479,19 +488,17 @@ it.effect("migrates strict v1 state on a successful write without inventing earl
       expect(fake.world.writtenFiles[file]).toBe(v1)
       expect(
         (yield* Effect.flip(ledger.ensureWindow({ ...initial, toMs: 4_000_000 }, [
-          { entryId: marker.entryId, startMs: identity.startMs, fingerprint: "fp" },
           { entryId: "unknown-old-entry", startMs: 1_500_000, fingerprint: "fp" }
         ]))).message
       ).toContain("manual review")
       expect(fake.world.writtenFiles[file]).toBe(v1)
       yield* ledger.ensureWindow({ ...initial, toMs: 4_000_000 }, [
-        { entryId: marker.entryId, startMs: identity.startMs, fingerprint: "fp" },
         { entryId: "ordinary-tail", startMs: 3_000_000, fingerprint: "fp" }
       ])
       const migrated = yield* ledger.read
       expect(migrated.version).toBe(6)
       expect(migrated.pending).toEqual([identity])
-      expect(migrated.bindings).toEqual([marker])
+      expect(migrated.bindings).toEqual([])
       expect(migrated.observedUnbound).toEqual([{
         provider: "clockify",
         scope: identity.scope,
@@ -504,12 +511,11 @@ it.effect("migrates strict v1 state on a successful write without inventing earl
 
 it.effect("does not admit a forward tail if v2-to-v3 migration cannot persist", () => {
   const initial: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 2_000_000 }
-  const marker = { ...identity, entryId: "marked-entry" }
   const v2 = JSON.stringify({
     version: 2,
     reviewedWindows: [initial],
     pending: [],
-    bindings: [marker],
+    bindings: [],
     observedUnbound: []
   })
   const fake = makeFakeHeadless({
@@ -519,7 +525,6 @@ it.effect("does not admit a forward tail if v2-to-v3 migration cannot persist", 
   return withLedger(fake, (ledger) =>
     Effect.gen(function*() {
       const result = yield* Effect.flip(ledger.ensureWindow({ ...initial, toMs: 4_000_000 }, [
-        { entryId: marker.entryId, startMs: identity.startMs, fingerprint: "fp" },
         { entryId: "ordinary-tail", startMs: 3_000_000, fingerprint: "fp" }
       ]))
       expect(result._tag).toBe("SourceLedgerError")
@@ -694,13 +699,15 @@ it.effect("rejects an unknown ledger version and conflicting provider identities
         expect((yield* Effect.flip(ledger.read))._tag).toBe("SourceLedgerError")
       }
       fake.world.writtenFiles[file] = JSON.stringify({
-        version: 1,
+        version: 6,
         reviewedWindows: [],
         pending: [],
         bindings: [
           { ...identity, entryId: "same-entry" },
           { ...identity, rowId: "2026-07-01:PROJ-3", entryId: "same-entry" }
-        ]
+        ],
+        observedUnbound: [],
+        replacementIntents: []
       })
       expect((yield* Effect.flip(ledger.read))._tag).toBe("SourceLedgerError")
     }))

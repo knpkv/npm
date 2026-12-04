@@ -113,7 +113,7 @@ describe("saved entries", () => {
       }).pipe(Effect.provide(fake.layer))
     })
 
-    it.effect(`refuses a stale or held ${source} delete before any write`, () => {
+    it.effect(`refuses a stale ${source} delete before any write`, () => {
       const expected = source === "jira" ? jiraEntry : clockifyEntry
       const fake = makeFakeHeadless({
         writtenFiles: {},
@@ -122,10 +122,6 @@ describe("saved entries", () => {
       })
       return Effect.gen(function*() {
         const saved = yield* SavedEntries
-        // An unlinked session marker is a real hold: refused before the provider is read.
-        const unlinked = `${expected.description ?? ""}\n${marker(`${localDay(new Date(startMs))}:PROJ-1`, startMs)}`
-        const held = yield* saved.remove({ expected: { ...expected, description: unlinked } }).pipe(Effect.result)
-        expect(Result.isFailure(held) && held.failure.reason).toBe("conflict")
         const expectedScopes = yield* reviewedEntry(expected)
         const stale = yield* saved.remove({ expected: { ...expected, description: "stale" }, expectedScopes }).pipe(
           Effect.result

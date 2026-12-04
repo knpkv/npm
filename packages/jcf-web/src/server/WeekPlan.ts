@@ -104,6 +104,11 @@ export const reconcileConsumption = (
   for (const credit of report.attributed) {
     const recorded = report.recorded.find((row) => row.ticketKey === credit.ticketKey && row.day === credit.day)
     const sourceRowId = `${credit.day}:${credit.ticketKey}`
+    // Another ticket's entry over the same minutes covers them once, unioned with this ticket's own.
+    const cover = [
+      ...(recorded?.intervals ?? []),
+      ...SourceConsumption.otherTicketIntervals(consumptionRows, credit.ticketKey, report.sourceEntries)
+    ]
     const markedByBlock = SourceConsumption.consumptionForBlocks(
       consumptionRows,
       sourceRowId,
@@ -115,12 +120,8 @@ export const reconcileConsumption = (
       const key = evidenceBlockKey(sourceRowId, block)
       const old = previous.get(key) ?? { clockify: 0, jira: 0 }
       const marked = markedByBlock[index] ?? { clockify: 0, jira: 0 }
-      const ordinaryClockify = SourceConsumption.recordedSecondsInBlock(
-        block,
-        recorded?.intervals ?? [],
-        "clockify"
-      )
-      const ordinaryJira = SourceConsumption.recordedSecondsInBlock(block, recorded?.intervals ?? [], "jira")
+      const ordinaryClockify = SourceConsumption.recordedSecondsInBlock(block, cover, "clockify")
+      const ordinaryJira = SourceConsumption.recordedSecondsInBlock(block, cover, "jira")
       const jiraVerified = report.jiraAvailability === undefined || report.jiraAvailability === "verified"
       const value = {
         clockify: report.sides.clockify

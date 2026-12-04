@@ -485,20 +485,29 @@ describe("jcf sync review", () => {
   // would then see it logged twice, so time another ticket's entry covers is held back.
   describe("an entry on another ticket", () => {
     const session = at(DAY.year, DAY.month, DAY.day, 10, 0)
-    const onOther = (started: number) => ({
-      "PROJ-2": [{ id: "10001", started: iso(started), timeSpentSeconds: 35 * 60, comment: "logged elsewhere" }]
+    const minute = 60 * 1000
+    const elsewhere = (entries: ReadonlyArray<readonly [startMinute: number, minutes: number]>) => ({
+      "PROJ-2": entries.map(([startMinute, minutes], index) => ({
+        id: `1000${index + 1}`,
+        started: iso(session + startMinute * minute),
+        timeSpentSeconds: minutes * 60,
+        comment: "logged elsewhere"
+      }))
     })
     const reviewedThenWritten = (started: number) =>
+      reviewedThenWrittenWith(elsewhere([[(started - session) / minute, 35]]))
+    const reviewedThenWrittenWith = (onOther: ReturnType<typeof elsewhere>) =>
       Effect.gen(function*() {
         const options = (writtenFiles: Record<string, string>, extra: FakeHeadlessOptions = {}) =>
-          held(writtenFiles, { jiraWorklogs: onOther(started), ...extra })
+          held(writtenFiles, { jiraWorklogs: onOther, ...extra })
         const before = yield* run(agent(["--json", "--only", "jira"]), options({}))
         const offered = jsonProposals(before.world.stdout)
         const marked = yield* run(
           review,
           options({ ...before.world.writtenFiles }, {
             interactive: true,
-            promptInputs: confirm
+            // The review asks for the count of entries it clears: every entry on the other ticket.
+            promptInputs: [[{ text: String(onOther["PROJ-2"].length) }, "enter"]]
           })
         )
         expect(marked.exit._tag).toBe("Success")
@@ -520,6 +529,31 @@ describe("jcf sync review", () => {
         expect(offered[0]?.writeBlocked?.jira).toContain("manual review")
         expect(world.jiraWorklogs).toHaveLength(1)
         expect(world.jiraWorklogs[0]?.issueKey).toBe("PROJ-5662")
+      }))
+
+    // The session runs 10:00-10:35. Each case names the other ticket's entries as [start minute, minutes]
+    // and the one worklog left to post as [start minute, minutes].
+    it.effect.each(
+      [
+        { name: "covering its end", entries: [[20, 35]], posted: [0, 20] },
+        { name: "covering its start", entries: [[0, 20]], posted: [20, 15] },
+        { name: "coincident, counted once", entries: [[0, 20], [0, 20]], posted: [20, 15] },
+        { name: "adjacent, counted together", entries: [[0, 15], [15, 10]], posted: [25, 10] }
+      ] satisfies ReadonlyArray<{
+        name: string
+        entries: ReadonlyArray<readonly [number, number]>
+        posted: readonly [number, number]
+      }>
+    )("posts only the minutes left uncovered by entries $name", ({ entries, posted }) =>
+      Effect.gen(function*() {
+        const { world } = yield* reviewedThenWrittenWith(elsewhere(entries))
+        expect(world.jiraWorklogs.map(({ issueKey, started, timeSpentSeconds }) => ({
+          issueKey,
+          startedMs: new Date(started).getTime(),
+          timeSpentSeconds
+        }))).toEqual([
+          { issueKey: "PROJ-5662", startedMs: session + posted[0] * minute, timeSpentSeconds: posted[1] * 60 }
+        ])
       }))
   })
 
@@ -972,7 +1006,7 @@ describe("jcf sync reconcile --agent: proposals", () => {
           },
           writtenFiles: {
             [`${FAKE_HOME}/.jcf/source-consumption.v1.json`]: JSON.stringify({
-              version: 3,
+              version: 6,
               reviewedWindows: [
                 {
                   provider: "clockify",
@@ -1045,7 +1079,8 @@ describe("jcf sync reconcile --agent: proposals", () => {
                   seconds: 3600,
                   ticketKey: "PROJ-2"
                 }
-              ]
+              ],
+              replacementIntents: []
             })
           },
           keep: [true]
@@ -3729,16 +3764,17 @@ describe("jcf sync reconcile <direction>", () => {
     FAKE_USER_ID
   ])
   const jiraScope = JSON.stringify(["cloud-fake", FAKE_ACCOUNT_ID])
-  const ledgerWith = (bindings: ReadonlyArray<SourceBinding>, version: 3 | 4 = 3) => ({
+  const ledgerWith = (bindings: ReadonlyArray<SourceBinding>) => ({
     [ledgerPath]: JSON.stringify({
-      version,
+      version: 6,
       reviewedWindows: [
         { provider: "clockify", scope: clockifyScope, fromMs: 0, toMs: 4_102_444_800_000 },
         { provider: "jira", scope: jiraScope, fromMs: 0, toMs: 4_102_444_800_000 }
       ],
       pending: [],
       bindings,
-      observedUnbound: []
+      observedUnbound: [],
+      replacementIntents: []
     })
   })
   const LedgerIdentityEvidence = Schema.Struct({
@@ -4119,7 +4155,7 @@ describe("jcf sync reconcile <direction>", () => {
               ticketKey: "PROJ-9",
               jiraCreatedAtMs: startMs
             }
-          ], 4)
+          ])
           const fake = makeFakeHeadless(baseOptions({
             clockifyEntries: [{
               id: sourceId,
@@ -5381,7 +5417,7 @@ describe("jcf sync reconcile <direction>", () => {
         },
         writtenFiles: {
           [ledgerPath]: JSON.stringify({
-            version: 3,
+            version: 6,
             reviewedWindows: [
               { provider: "clockify", scope: clockifyScope, fromMs: 0, toMs: 4_102_444_800_000 },
               { provider: "clockify", scope: scopeB, fromMs: 0, toMs: 4_102_444_800_000 },
@@ -5412,7 +5448,8 @@ describe("jcf sync reconcile <direction>", () => {
                 ticketKey: "PROJ-9"
               }
             ],
-            observedUnbound: []
+            observedUnbound: [],
+            replacementIntents: []
           })
         }
       }))
@@ -5474,7 +5511,7 @@ describe("jcf sync reconcile <direction>", () => {
         },
         writtenFiles: {
           [ledgerPath]: JSON.stringify({
-            version: 3,
+            version: 6,
             reviewedWindows: [
               { provider: "clockify", scope: clockifyScope, fromMs: 0, toMs: 4_102_444_800_000 },
               { provider: "jira", scope: scopeA, fromMs: 0, toMs: 4_102_444_800_000 },
@@ -5505,7 +5542,8 @@ describe("jcf sync reconcile <direction>", () => {
                 ticketKey: "PROJ-9"
               }
             ],
-            observedUnbound: []
+            observedUnbound: [],
+            replacementIntents: []
           })
         }
       }))
