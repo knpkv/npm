@@ -234,9 +234,9 @@ const decodeRefreshRequest = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ refresh_token: Schema.String }))
 )
 
-const isProfilesFile = (path: string) => path.endsWith("/profiles.json")
+const isProfilesFile = (path: string) => /[\\/]profiles\.json$/.test(path)
 // The profiles file or the temporary file a save writes before renaming it over the profiles file.
-const isProfilesWrite = (path: string) => path.includes("/profiles.json")
+const isProfilesWrite = (path: string) => /[\\/]profiles\.json/.test(path)
 
 // A `memoryStore` write hook that fails the next profiles write once `failNext` is set, and only that one.
 const failNextProfilesWrite = (failNext: Ref.Ref<boolean>) => (path: string) =>
@@ -436,21 +436,105 @@ describe("Atlassian CLI token refresh", () => {
       })
     ))
 
-  // The winner's token is too close to expiry to hand out, so this request fails, but the credential
-  // is the session now: a late `invalid_grant` for the spent token leaves it stored.
-  it.effect("keeps a rotated token it cannot use yet when the spent one is rejected", () =>
+  // The winner's token expires within the refresh buffer but still works, so it is handed out as it
+  // is, and a late `invalid_grant` for the spent token leaves it stored.
+  it.effect("uses a rotated token close to expiry when the spent one is rejected", () =>
     withHome(
       Effect.gen(function*() {
         yield* seedExpiredToken
 
         const nearlyExpired = { ...rotatedToken, expires_at: 4 * 60 * 1000 }
-        const exit = yield* getAccessTokenWith(
+        const token = yield* getAccessTokenWith(
           losingRaceClient(400, JSON.stringify({ error: "invalid_grant" }), nearlyExpired)
-        ).pipe(Effect.exit)
+        )
 
-        expect(exit._tag).toBe("Failure")
+        expect(Redacted.value(token)).toBe("rotated-elsewhere-access")
         const after = yield* storedToken
         expect(after?.refresh_token).toBe("rotated-elsewhere-refresh")
+      })
+    ))
+
+  // The winner's access token has already expired. Its refresh token is live, so this caller refreshes
+  // from it instead of reporting the spent token's rejection as an ended login.
+  it.effect("refreshes from a rotated token whose access token has expired", () =>
+    withHome(
+      Effect.gen(function*() {
+        yield* seedExpiredToken
+        const expiredReplacement = { ...rotatedToken, expires_at: 0 }
+        const sent = yield* Ref.make<ReadonlyArray<string>>([])
+        const client = Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make((request) =>
+            Effect.gen(function*() {
+              const body = request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "{}"
+              const { refresh_token } = decodeRefreshRequest(body)
+              yield* Ref.update(sent, (all) => [...all, refresh_token])
+              if (refresh_token !== "rotated-elsewhere-refresh") {
+                yield* saveProfileToken(TOOL, expiredReplacement).pipe(Effect.provide(storage), Effect.orDie)
+                return HttpClientResponse.fromWeb(
+                  request,
+                  new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 })
+                )
+              }
+              return HttpClientResponse.fromWeb(
+                request,
+                new Response(
+                  JSON.stringify({
+                    access_token: "replacement-refreshed-access",
+                    refresh_token: "replacement-refreshed-refresh",
+                    expires_in: 3600,
+                    scope: "offline_access",
+                    token_type: "Bearer"
+                  }),
+                  { status: 200, headers: { "content-type": "application/json" } }
+                )
+              )
+            })
+          )
+        )
+
+        const token = yield* getAccessTokenWith(client)
+
+        expect(Redacted.value(token)).toBe("replacement-refreshed-access")
+        expect(yield* Ref.get(sent)).toEqual(["rotating-refresh", "rotated-elsewhere-refresh"])
+        const after = yield* storedToken
+        expect(after?.refresh_token).toBe("replacement-refreshed-refresh")
+      })
+    ))
+
+  // A granted refresh reaches `profiles.json` but its `auth.json` mirror fails. The caller gets that
+  // storage failure: reading the new token back from `profiles.json` would report a clean save.
+  it.effect("returns a failed auth.json mirror after a granted refresh", () =>
+    withMemoryHome(
+      Effect.gen(function*() {
+        const failMirror = yield* Ref.make(false)
+        const store = memoryStore(() => Effect.void, (path) =>
+          Ref.get(failMirror).pipe(
+            Effect.flatMap((fail) =>
+              fail && path.includes("/auth.json")
+                ? Effect.fail(
+                  new PlatformError(
+                    new SystemError({ _tag: "Unknown", module: "FileSystem", method: "writeFileString" })
+                  )
+                )
+                : Effect.void
+            )
+          ))
+        yield* seedMemory(store, expiredToken)
+        const release = yield* Deferred.make<void>()
+        yield* Deferred.succeed(release, undefined)
+        const auth = yield* memoryAuth(
+          store,
+          sequencedClient(yield* Deferred.make<void>(), release, yield* Ref.make(0))
+        )
+
+        yield* Ref.set(failMirror, true)
+        const error = yield* auth.getAccessToken().pipe(Effect.flip)
+
+        expect(error._tag).toBe("PlatformError")
+        expect((yield* loadActiveProfileToken(TOOL).pipe(Effect.provide(store)))?.refresh_token).toBe(
+          "grant-1-refresh"
+        )
       })
     ))
 
