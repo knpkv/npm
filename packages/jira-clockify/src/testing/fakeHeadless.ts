@@ -338,6 +338,24 @@ export interface FakeHeadlessOptions {
   readonly jiraReadOmitsId?: boolean | undefined
   /** Override an exact Jira worklog response identity without changing the requested fixture. */
   readonly jiraExactWorklogReturnedId?: string | undefined
+  /** Fields an exact Jira worklog read returns in place of the stored ones, as a provider that changed them would. */
+  readonly jiraExactWorklogPatch?: {
+    readonly started?: string
+    readonly timeSpentSeconds?: number
+    readonly comment?: {
+      readonly type: "doc"
+      readonly version: 1
+      readonly content: ReadonlyArray<{
+        readonly type: "paragraph"
+        readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
+      }>
+    }
+  } | undefined
+  /** Fields an exact Clockify entry read returns in place of the stored ones. */
+  readonly clockifyExactEntryPatch?: {
+    readonly description?: string
+    readonly userId?: string
+  } | undefined
   /** Production-shaped failures at the exact Jira worklog read boundary. */
   readonly jiraExactWorklogReadFault?:
     | "malformed-404"
@@ -1233,7 +1251,7 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
               const entry = clockifyLedger.find((candidate) => candidate.id === exactClockifyEntry[2])
               return entry === undefined
                 ? jsonResponse(request, 404, { message: "synthetic time entry not found" })
-                : jsonResponse(request, 200, entry)
+                : jsonResponse(request, 200, { ...entry, ...options.clockifyExactEntryPatch })
             }
             if (request.url.match(/\/v1\/workspaces\/[^/]+\/time-entries$/) !== null && request.method === "POST") {
               world.clockifyRequests.push({ method: request.method, url: request.url })
@@ -1313,6 +1331,7 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
               return jsonResponse(request, 200, {
                 author: { accountId: options.jiraAccountId ?? FAKE_ACCOUNT_ID },
                 ...entries[index],
+                ...options.jiraExactWorklogPatch,
                 id: options.jiraReadOmitsId === true ? undefined : options.jiraExactWorklogReturnedId ?? id
               })
             }

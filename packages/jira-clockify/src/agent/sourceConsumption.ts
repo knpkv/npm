@@ -23,6 +23,23 @@ export interface RecordedRow {
   }>
 }
 
+interface Span {
+  readonly startMs: number
+  readonly endMs: number
+}
+
+/** Milliseconds the spans cover together, each instant once. */
+const unionMs = (spans: ReadonlyArray<Span>): number => {
+  let coveredMs = 0
+  let endMs = Number.NEGATIVE_INFINITY
+  for (const span of [...spans].sort((a, b) => a.startMs - b.startMs)) {
+    const startMs = Math.max(span.startMs, endMs)
+    if (span.endMs > startMs) coveredMs += span.endMs - startMs
+    endMs = Math.max(endMs, span.endMs)
+  }
+  return coveredMs
+}
+
 /** Existing provider seconds overlapping one credited block, unioned and capped by its credit. */
 export const recordedSecondsInBlock = (
   block: { readonly startMs: number; readonly endMs: number; readonly seconds: number },
@@ -32,23 +49,27 @@ export const recordedSecondsInBlock = (
     readonly source: Source
   }>,
   source: Source
-): number => {
-  const overlaps = intervals
-    .filter((interval) => interval.source === source)
-    .map((interval) => ({
-      startMs: Math.max(block.startMs, interval.startMs),
-      endMs: Math.min(block.endMs, interval.endMs)
-    }))
-    .filter((interval) => interval.endMs > interval.startMs)
-    .sort((a, b) => a.startMs - b.startMs)
-  let coveredMs = 0
-  let endMs = Number.NEGATIVE_INFINITY
-  for (const overlap of overlaps) {
-    const startMs = Math.max(overlap.startMs, endMs)
-    if (overlap.endMs > startMs) coveredMs += overlap.endMs - startMs
-    endMs = Math.max(endMs, overlap.endMs)
-  }
-  return Math.min(block.seconds, coveredMs / 1000)
+): number =>
+  Math.min(
+    block.seconds,
+    unionMs(
+      intervals
+        .filter((interval) => interval.source === source)
+        .map((interval) => ({
+          startMs: Math.max(block.startMs, interval.startMs),
+          endMs: Math.min(block.endMs, interval.endMs)
+        }))
+    ) / 1000
+  )
+
+/**
+ * Seconds a ticket's day total counts twice because its entries overlap: their summed length minus
+ * their union. A day total minus this counts every minute once, so two entries over the same half
+ * hour hold half an hour, while two adjacent half hours still hold an hour.
+ */
+export const overlapExcessSeconds = (intervals: ReadonlyArray<CoveredInterval>, source: Source): number => {
+  const spans = intervals.filter((interval) => interval.source === source && interval.endMs > interval.startMs)
+  return (spans.reduce((total, span) => total + span.endMs - span.startMs, 0) - unionMs(spans)) / 1000
 }
 
 // Markers are machine-written without whitespace, so a line break or space always ends one.
@@ -145,6 +166,33 @@ export const otherTicketIntervals = (
         if (entry === undefined) return []
         const key = `${entry.source}\u0000${entry.id}`
         if (bound.has(key) || seen.has(key)) return []
+        seen.add(key)
+        return [{ source: entry.source, startMs: entry.startMs, endMs: entry.endMs }]
+      })
+  )
+}
+
+/**
+ * Where entries the ledger binds to a session row sit now, when they were saved under another ticket
+ * or none. Placement leaves these minutes out, so a top-up never lands over a corrected entry. Their
+ * seconds are accounted by `consumptionForBlocks`; these spans only say where they are.
+ */
+export const boundElsewhereIntervals = (
+  recorded: ReadonlyArray<RecordedRow>,
+  rowId: string,
+  resolved: ReadonlyArray<ResolvedEntry> = []
+): ReadonlyArray<CoveredInterval> => {
+  const bound = new Map(
+    resolved.filter((entry) => entry.rowId === rowId).map((entry) => [`${entry.source}\u0000${entry.id}`, entry])
+  )
+  const seen = new Set<string>()
+  return recorded.flatMap((row) =>
+    `${row.day}:${row.ticketKey}` === rowId ?
+      [] :
+      row.intervals.flatMap(({ entry }) => {
+        if (entry === undefined) return []
+        const key = `${entry.source}\u0000${entry.id}`
+        if (!bound.has(key) || seen.has(key)) return []
         seen.add(key)
         return [{ source: entry.source, startMs: entry.startMs, endMs: entry.endMs }]
       })

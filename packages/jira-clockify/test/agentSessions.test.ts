@@ -1078,6 +1078,47 @@ describe("buildSessionProposals", () => {
     it("does not count the session's own ticket twice", () => {
       expect(propose([bucket("PROJ-1")])).toMatchObject({ clockifyDelta: 1800, jiraDelta: 1800 })
     })
+
+    // The entry was written for this session and later moved to PROJ-2: it counts as this session's
+    // time through its binding, and a top-up must still be placed around its current span.
+    it("places around an entry bound to this session under another ticket", () => {
+      const sources: ReadonlyArray<"clockify" | "jira"> = ["clockify", "jira"]
+      const bound = sources.map((source) => ({
+        source,
+        id: `${source}-1`,
+        rowId: "2026-07-01:PROJ-1",
+        sourceStartMs: startMs,
+        startMs,
+        endMs: startMs + 1800_000
+      }))
+      expect(propose([bucket("PROJ-2")], bound)).toMatchObject({
+        clockifyDelta: 1800,
+        jiraDelta: 1800,
+        coveredElsewhere: [
+          { source: "clockify", startMs, endMs: startMs + 1800_000 },
+          { source: "jira", startMs, endMs: startMs + 1800_000 }
+        ]
+      })
+    })
+  })
+
+  // Two worklogs over the same half hour of this ticket hold that half hour once.
+  it("counts coincident entries on the session's own ticket once", () => {
+    const startMs = at(2026, 7, 1, 10, 0)
+    const half = (source: "clockify" | "jira") => ({ source, startMs, endMs: startMs + 1800_000 })
+    const proposals = buildSessionProposals(credit(3600), [{
+      ticketKey: "PROJ-1",
+      day: "2026-07-01",
+      clockifySeconds: 3600,
+      jiraSeconds: 3600,
+      intervals: [half("jira"), half("jira"), half("clockify"), half("clockify")]
+    }], { minimumSeconds: 60, excludedDays: [] })
+    expect(proposals[0]).toMatchObject({
+      clockifyDelta: 1800,
+      jiraDelta: 1800,
+      clockifySeconds: 3600,
+      jiraSeconds: 3600
+    })
   })
 
   it("keeps an overlapping ordinary unlinked entry ambiguous instead of consuming its seconds", () => {

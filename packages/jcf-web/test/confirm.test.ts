@@ -1943,6 +1943,34 @@ it.effect("keeps confirmed corrected time consumed after both provider descripti
   }).pipe(Effect.provide(fake.layer))
 })
 
+// Twenty minutes of the session were written to another ticket, then that worklog was moved by hand
+// to 10:20. It still holds this session's time, and the other 45 of its 65 minutes go around it.
+it.effect("places the rest of the session around a corrected worklog moved inside it", () => {
+  const fake = makeFakeHeadless(baseOptions())
+  const jiraOnly = { clockify: false, jira: true }
+  return Effect.gen(function*() {
+    yield* TestClock.setTime(HISTORICAL_NOW)
+    const first = yield* readPlan
+    expect(yield* confirm(first, { ticketKey: OTHER_TICKET, seconds: 1200, targets: jiraOnly }))
+      .toMatchObject({ _tag: "Written" })
+    const moved = fake.world.jiraWorklogs[0]!
+    fake.world.setJiraWorklogs({
+      [OTHER_TICKET]: [{ id: "wl-created-0", started: iso(at(10, 20)), timeSpentSeconds: 1200, comment: moved.comment }]
+    })
+    expect(yield* confirm(yield* readPlan, { targets: jiraOnly })).toMatchObject({ _tag: "Written" })
+    expect(
+      fake.world.jiraWorklogs.slice(1).map(({ issueKey, started, timeSpentSeconds }) => ({
+        issueKey,
+        startedMs: new Date(started).getTime(),
+        timeSpentSeconds
+      }))
+    ).toEqual([
+      { issueKey: TICKET, startedMs: at(10, 0), timeSpentSeconds: 1200 },
+      { issueKey: TICKET, startedMs: at(10, 40), timeSpentSeconds: 25 * 60 }
+    ])
+  }).pipe(Effect.provide(fake.layer))
+})
+
 it.effect("uses the same durable partial seconds in preview and confirmation after a server restart", () => {
   const first = makeFakeHeadless(baseOptions())
   return Effect.gen(function*() {

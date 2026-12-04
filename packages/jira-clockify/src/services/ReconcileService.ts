@@ -1329,11 +1329,11 @@ export const layer = Layer.effect(
      * A non-2xx response therefore remains uncertain even when its numeric status is 404.
      */
     const readClockifyBinding = (
-      binding: SourceBinding,
+      entryId: string,
       snapshot: ClockifyWriteSnapshot
     ): Effect.Effect<typeof ClockifyApi.GetTimeEntry200.Type, ReconcileError> =>
       snapshot.client.httpClient.execute(
-        HttpClientRequest.get(`/v1/workspaces/${snapshot.auth.workspaceId}/time-entries/${binding.entryId}`).pipe(
+        HttpClientRequest.get(`/v1/workspaces/${snapshot.auth.workspaceId}/time-entries/${entryId}`).pipe(
           HttpClientRequest.setUrlParam("hydrated", "false")
         )
       ).pipe(
@@ -1365,7 +1365,7 @@ export const layer = Layer.effect(
       const current = currentEntries.find((entry) => entry.source === binding.provider && entry.id === binding.entryId)
       if (current !== undefined) return Effect.succeed({ _tag: "Present", entry: current })
       const read = binding.provider === "clockify"
-        ? readClockifyBinding(binding, clockifySnapshot).pipe(
+        ? readClockifyBinding(binding.entryId, clockifySnapshot).pipe(
           Effect.flatMap((entry) => {
             const start = entry.timeInterval.start
             const end = entry.timeInterval.end
@@ -1707,6 +1707,54 @@ export const layer = Layer.effect(
       Effect.catch(ownWriteUnnoted)
     )
 
+    /**
+     * Reads a just-posted Jira worklog back by its ID through the login that posted it, before any
+     * binding is written. Succeeds only when it is this write: same ID and account, the posted start to
+     * the millisecond, duration and comment. The success carries Jira's creation time when Jira gives a
+     * usable one. Any failure leaves the binding unwritten, so the caller keeps the write intent pending.
+     */
+    const readBackJiraWrite = Effect.fn("ReconcileService.readBackJiraWrite")(
+      function*(pinned: JiraWriteSnapshot, params: WorklogParams, entryId: string) {
+        const value = yield* pinned.client.getWorklog(params.ticketKey, entryId, undefined)
+        const worklog = toRawWorklog(value)
+        if (
+          worklog === null || !isReadableWorklog(worklog) || worklog.id !== entryId ||
+          worklog.author.accountId !== pinned.accountId
+        ) return yield* new ReconcileError({ message: "Jira returned an incomplete worklog" })
+        const comment = yield* Schema.decodeUnknownEffect(Schema.UndefinedOr(Schema.Json))(worklog.comment)
+        const text = yield* jiraWorklogText(comment)
+        if (
+          new Date(worklog.started).getTime() !== params.startedAt.getTime() ||
+          worklog.timeSpentSeconds !== postedSeconds(params.durationSeconds) ||
+          text.evidence !== (yield* jiraWorklogText(postedCommentDocument(params.comment))).evidence
+        ) return yield* new ReconcileError({ message: "The Jira worklog read back differs from the one posted" })
+        const createdAtMs = value.created === undefined ? NaN : new Date(value.created).getTime()
+        return Number.isSafeInteger(createdAtMs) && createdAtMs >= 0 ? createdAtMs : undefined
+      }
+    )
+
+    /**
+     * Reads a just-created Clockify entry back by its ID, before any binding is written. Succeeds only
+     * when it is this write: same ID, user and workspace, the posted start and end (Clockify keeps whole
+     * seconds) and the posted description.
+     */
+    const readBackClockifyWrite = Effect.fn("ReconcileService.readBackClockifyWrite")(
+      function*(
+        snapshot: ClockifyWriteSnapshot,
+        entryId: string,
+        posted: { readonly start: Date; readonly end: Date; readonly description: string }
+      ) {
+        const entry = yield* readClockifyBinding(entryId, snapshot)
+        const second = (value: string | null | undefined) => Math.floor(new Date(value ?? "").getTime() / 1000)
+        if (
+          entry.id !== entryId || entry.userId !== snapshot.auth.userId ||
+          entry.workspaceId !== snapshot.auth.workspaceId || entry.description !== posted.description ||
+          second(entry.timeInterval.start) !== Math.floor(posted.start.getTime() / 1000) ||
+          second(entry.timeInterval.end) !== Math.floor(posted.end.getTime() / 1000)
+        ) return yield* new ReconcileError({ message: "The Clockify entry read back differs from the one created" })
+      }
+    )
+
     const applyToJiraUnGuarded = (
       ticketKey: string,
       day: string,
@@ -1809,25 +1857,19 @@ export const layer = Layer.effect(
             message: "Jira may have written time without returning an entry ID; manual recovery required"
           }
         }
-        // An exact provider read may add a Jira-clock checkpoint; its failure cannot undo a confirmed POST.
-        const createdAtMs = writeSnapshot === null
+        // Only an entry read back as this write is bound. An unproved one stays a pending intent, which
+        // refuses a retry of the same source until someone reconciles it by hand.
+        const readBack = writeSnapshot === null
           ? undefined
-          : yield* writeSnapshot.client.getWorklog(ticketKey, posted.entryId, undefined).pipe(
-            Effect.flatMap((worklog) => {
-              const value = worklog.created === undefined ? NaN : new Date(worklog.created).getTime()
-              const valid = worklog.id === posted.entryId &&
-                worklog.author?.accountId === writeSnapshot.accountId &&
-                Number.isSafeInteger(value) && value >= 0
-              return valid
-                ? Effect.succeed(value)
-                : Effect.logWarning("Jira creation checkpoint is incomplete; deletion reconciliation stays held")
-                  .pipe(Effect.as(undefined))
-            }),
-            Effect.catch(() =>
-              Effect.logWarning("Jira creation checkpoint is unavailable; deletion reconciliation stays held")
-                .pipe(Effect.as(undefined))
-            )
-          )
+          : yield* Effect.result(readBackJiraWrite(writeSnapshot, params, posted.entryId))
+        if (readBack === undefined || readBack._tag === "Failure") {
+          yield* Effect.logWarning("Jira wrote time that could not be read back as this write", readBack?.failure)
+          return {
+            _tag: "Failed",
+            message: "Jira wrote time but could not read it back as this write; manual recovery required"
+          }
+        }
+        const createdAtMs = readBack.success
         const bound = yield* Effect.result(sourceLedger.bind(identity, posted.entryId, createdAtMs))
         return bound._tag === "Failure"
           ? { _tag: "Failed", message: "Jira wrote time but its private binding failed; manual recovery required" }
@@ -1919,11 +1961,12 @@ export const layer = Layer.effect(
           }
           return yield* new ReconcileError({ message: "The Clockify account changed before the write" })
         }
+        const description = `[${ticketKey}] ${
+          note !== undefined && note.trim() !== "" ? note.trim() : "Reconciled from Jira"
+        }`
         const created = yield* current.client.createTimeEntry(current.auth.workspaceId, {
           payload: {
-            description: `[${ticketKey}] ${
-              note !== undefined && note.trim() !== "" ? note.trim() : "Reconciled from Jira"
-            }`,
+            description,
             start: start.toISOString(),
             end: end.toISOString(),
             // Stated, not left to Clockify's own default. `jcf timer start` already sends it, so
@@ -1936,6 +1979,15 @@ export const layer = Layer.effect(
           Effect.mapError((e) => new ReconcileError({ message: `Clockify create failed: ${e.message}`, cause: e }))
         )
         if (identity !== undefined) {
+          // Only an entry read back as this write is bound; an unproved one stays a pending intent.
+          yield* readBackClockifyWrite(current, created.id, { start, end, description }).pipe(
+            Effect.mapError((cause) =>
+              new ReconcileError({
+                message: "Clockify wrote time but could not read it back as this write; manual recovery required",
+                cause
+              })
+            )
+          )
           yield* sourceLedger.bind(identity, created.id).pipe(
             Effect.mapError((cause) =>
               new ReconcileError({

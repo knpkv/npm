@@ -200,12 +200,20 @@ const confirmAgainst = (
     })
     if (freshPrepared._tag !== "Prepared") return freshPrepared
     const executionRows = ReconcileService.recordedForExecution(refreshed.recorded, refreshed.jiraAvailability)
-    // Place the write only in minutes no other ticket's ordinary entry already covers.
+    // Place the write only in minutes no other ticket's ordinary entry, and no entry this session
+    // already wrote under another ticket, covers.
     const write = freshPrepared.plan(withCoverageElsewhere(
       executionRows,
       freshPrepared.ticketKey,
       freshPrepared.day,
-      SourceConsumption.otherTicketIntervals(executionRows, freshPrepared.ticketKey, refreshed.sourceEntries)
+      [
+        ...SourceConsumption.otherTicketIntervals(executionRows, freshPrepared.ticketKey, refreshed.sourceEntries),
+        ...SourceConsumption.boundElsewhereIntervals(
+          [...executionRows, ...unlinkedRows],
+          evidence.rowId,
+          refreshed.sourceEntries
+        )
+      ]
     ))
     if (write._tag === "PastEvidence" || write._tag === "BelowMinimum") return write
 

@@ -226,3 +226,6 @@ jcf watch claude --interval 60
    ordinary time, so they hold once and need one review per window.
    A row shrinks or disappears when an entry on another ticket overlaps its session: that time was
    logged there. Report it as held, not as missing.
+   A row that failed with `could not read it back as this write; manual recovery required` wrote
+   time jcf could not confirm. Its source stays held, so rerunning does not write it again: report the
+   row and the provider to the user and leave the entry for them to check.

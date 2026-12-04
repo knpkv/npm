@@ -3939,12 +3939,135 @@ describe("jcf sync reconcile <direction>", () => {
       expect(afterRestart.bindings).toEqual([sourceBinding, targetBinding])
     }))
 
-  const readbackCases: ReadonlyArray<readonly [string, FakeHeadlessOptions]> = [
+  const unprovedReadbacks: ReadonlyArray<readonly [string, FakeHeadlessOptions]> = [
     ["unavailable exact read", { jiraExactWorklogReadFault: "permission-404" }],
     ["wrong exact ID", { jiraExactWorklogReturnedId: "54321" }],
     ["wrong account", {
       jiraPostedWorklog: { id: "12345", accountId: "acct-other", created: iso(at(2026, 7, 1, 12, 0) + 1_000) }
     }],
+    ["moved start", { jiraExactWorklogPatch: { started: iso(at(2026, 7, 1, 12, 1)) } }],
+    ["changed duration", { jiraExactWorklogPatch: { timeSpentSeconds: 3540 } }],
+    ["changed comment", {
+      jiraExactWorklogPatch: {
+        comment: {
+          type: "doc",
+          version: 1,
+          content: [{ type: "paragraph", content: [{ type: "text", text: "someone else's note" }] }]
+        }
+      }
+    }]
+  ]
+  for (const [label, readback] of unprovedReadbacks) {
+    it.effect(`binds no Jira entry and holds its write intent after ${label}`, () =>
+      Effect.gen(function*() {
+        const startMs = at(DAY.year, DAY.month, DAY.day, 12, 0)
+        const rowId = "2026-07-01:POST-READBACK-HOLD"
+        const sourceId = "clockify-readback-hold-source"
+        const sourceBinding: SourceBinding = {
+          provider: "clockify",
+          scope: clockifyScope,
+          entryId: sourceId,
+          rowId,
+          sourceStartMs: startMs,
+          startMs,
+          endMs: startMs + 3_600_000,
+          seconds: 3600,
+          ticketKey: "PROJ-9"
+        }
+        const fake = makeFakeHeadless(baseOptions({
+          clockifyEntries: [{
+            id: sourceId,
+            description: `[PROJ-9] source\n${SourceConsumption.marker(rowId, startMs)}`,
+            start: iso(startMs),
+            end: iso(startMs + 3_600_000)
+          }],
+          jiraWorklogs: {},
+          jiraPostedWorklog: { id: "12345", accountId: FAKE_ACCOUNT_ID, created: iso(startMs + 1_000) },
+          ...readback,
+          keep: [true, true],
+          writtenFiles: ledgerWith([sourceBinding])
+        }))
+        yield* TestClock.setTime(HISTORICAL_NOW)
+        const command = Command.runWith(root, { version: "0.0.0-test" })([
+          "sync",
+          "reconcile",
+          "clockify-to-jira",
+          ...SINCE
+        ]).pipe(Effect.exit)
+        yield* command.pipe(Effect.provide(fake.layer))
+        expect(fake.world.jiraWorklogs).toHaveLength(1)
+        const ledger = decodeLedgerEvidence(fake.world.writtenFiles[ledgerPath] ?? "")
+        expect(ledger.bindings).toEqual([sourceBinding])
+        expect(ledger.pending).toHaveLength(1)
+
+        // The held intent refuses a second POST of the same source.
+        yield* command.pipe(Effect.provide(fake.layer))
+        expect(fake.world.jiraWorklogs).toHaveLength(1)
+        expect(decodeLedgerEvidence(fake.world.writtenFiles[ledgerPath] ?? "").bindings).toEqual([sourceBinding])
+      }))
+  }
+
+  // A Clockify entry is bound only once it reads back as this write; otherwise its intent stays held.
+  it.effect.each([
+    { name: "binds a Clockify entry that reads back exactly", patch: undefined, bound: true },
+    {
+      name: "holds a Clockify entry whose description changed",
+      patch: { description: "[PROJ-9] other" },
+      bound: false
+    },
+    { name: "holds a Clockify entry read back for another user", patch: { userId: "user-other" }, bound: false }
+  ])("$name", ({ bound, patch }) =>
+    Effect.gen(function*() {
+      const startMs = at(DAY.year, DAY.month, DAY.day, 12, 0)
+      const rowId = "2026-07-01:CLOCKIFY-READBACK"
+      const sourceBinding: SourceBinding = {
+        provider: "jira",
+        scope: jiraScope,
+        entryId: "jira-readback-source",
+        rowId,
+        sourceStartMs: startMs,
+        startMs,
+        endMs: startMs + 3_600_000,
+        seconds: 3600,
+        ticketKey: "PROJ-9"
+      }
+      const fake = makeFakeHeadless(baseOptions({
+        clockifyEntries: [],
+        jiraWorklogs: {
+          "PROJ-9": [{
+            id: "jira-readback-source",
+            comment: `source\n${SourceConsumption.marker(rowId, startMs)}`,
+            started: iso(startMs),
+            timeSpentSeconds: 3600
+          }]
+        },
+        clockifyExactEntryPatch: patch,
+        keep: [true, true],
+        writtenFiles: ledgerWith([sourceBinding])
+      }))
+      yield* TestClock.setTime(HISTORICAL_NOW)
+      const command = Command.runWith(root, { version: "0.0.0-test" })([
+        "sync",
+        "reconcile",
+        "jira-to-clockify",
+        ...SINCE
+      ]).pipe(Effect.exit)
+      yield* command.pipe(Effect.provide(fake.layer))
+      expect(fake.world.createdClockifyEntries).toHaveLength(1)
+      const ledger = decodeLedgerEvidence(fake.world.writtenFiles[ledgerPath] ?? "")
+      expect(ledger.bindings).toEqual(
+        bound
+          ? [sourceBinding, { ...sourceBinding, provider: "clockify", scope: clockifyScope, entryId: "created-0" }]
+          : [sourceBinding]
+      )
+      expect(ledger.pending).toHaveLength(bound ? 0 : 1)
+
+      // Neither outcome writes the same source twice.
+      yield* command.pipe(Effect.provide(fake.layer))
+      expect(fake.world.createdClockifyEntries).toHaveLength(1)
+    }))
+
+  const readbackCases: ReadonlyArray<readonly [string, FakeHeadlessOptions]> = [
     ["missing creation time", { jiraPostedWorklog: { id: "12345", accountId: FAKE_ACCOUNT_ID } }],
     ["invalid creation time", { jiraPostedWorklog: { id: "12345", accountId: FAKE_ACCOUNT_ID, created: "not-a-date" } }]
   ]

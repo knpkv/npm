@@ -47,8 +47,9 @@ interface RecordedBucket {
     readonly source: "clockify" | "jira"
   }>
   /**
-   * Ordinary entries on other tickets for this day. Unioned with `intervals` for placement and
-   * sizing, so time two entries cover counts once and a write lands only where neither does.
+   * Ordinary entries on other tickets for this day, and where entries bound to this session now sit
+   * under another ticket. Unioned with `intervals` for placement and sizing, so time two entries cover
+   * counts once and a write lands only where none does.
    */
   readonly coveredElsewhere?: ReadonlyArray<SourceConsumption.CoveredInterval> | undefined
 }
@@ -175,8 +176,11 @@ export const prepareProposal = (options: {
             0,
             (options.consumed?.(block, source) ?? 0) - recordedIn([block], own, source)
           ), 0)
-      const heldClockifySeconds = (bucket?.clockifySeconds ?? 0) + correctedBeyondTarget("clockify")
-      const heldJiraSeconds = (bucket?.jiraSeconds ?? 0) + correctedBeyondTarget("jira")
+      // Overlapping entries on the target count once, as the time they cover together.
+      const heldClockifySeconds = (bucket?.clockifySeconds ?? 0) -
+        SourceConsumption.overlapExcessSeconds(own, "clockify") + correctedBeyondTarget("clockify")
+      const heldJiraSeconds = (bucket?.jiraSeconds ?? 0) - SourceConsumption.overlapExcessSeconds(own, "jira") +
+        correctedBeyondTarget("jira")
       const heldInSelection = (source: "clockify" | "jira"): number =>
         blocks.reduce((total, block) =>
           total + Math.max(

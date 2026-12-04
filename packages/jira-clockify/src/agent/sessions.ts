@@ -1341,6 +1341,17 @@ export const buildSessionProposals = (
         0
       )
       const correctedJiraSeconds = blocks.reduce((sum, block) => sum + (block.jiraConsumedSeconds ?? 0), 0)
+      // Overlapping entries on this ticket count once toward its day.
+      const ordinaryClockifySeconds = clockifySeconds - SourceConsumption.overlapExcessSeconds(own, "clockify")
+      const ordinaryJiraSeconds = jiraSeconds - SourceConsumption.overlapExcessSeconds(own, "jira")
+      // Placement also steps around entries bound to this session under another ticket.
+      const boundElsewhere = SourceConsumption.boundElsewhereIntervals(
+        consumptionRows,
+        sourceRowId,
+        options.sourceEntries
+      ).filter((interval) =>
+        credit.blocks.some((block) => Math.min(block.endMs, interval.endMs) > Math.max(block.startMs, interval.startMs))
+      )
       return {
         ticketKey: credit.ticketKey,
         day: credit.day,
@@ -1354,11 +1365,13 @@ export const buildSessionProposals = (
         clockifySeconds,
         jiraSeconds,
         recordedIntervals: own,
-        coveredElsewhere: elsewhere,
+        coveredElsewhere: [...elsewhere, ...boundElsewhere],
         // Zero for a side that is out of scope, never the whole day: its tally was not read, so the
         // only defensible statement about its gap is that this run makes none.
-        clockifyDelta: sides.clockify ? gap(credit.seconds, clockifySeconds + correctedClockifySeconds, 1) : 0,
-        jiraDelta: sides.jira ? gap(credit.seconds, jiraSeconds + correctedJiraSeconds, options.minimumSeconds) : 0,
+        clockifyDelta: sides.clockify ? gap(credit.seconds, ordinaryClockifySeconds + correctedClockifySeconds, 1) : 0,
+        jiraDelta: sides.jira
+          ? gap(credit.seconds, ordinaryJiraSeconds + correctedJiraSeconds, options.minimumSeconds)
+          : 0,
         sessionIds: credit.sessionIds
       }
     })

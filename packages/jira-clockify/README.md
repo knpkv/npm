@@ -138,7 +138,10 @@ Entries jcf writes by hand itself (a web manual entry, a classic copy) count as 
 unchanged, from the first run on. A Jira write counts only after jcf reads it back from the same site
 and account it wrote to and finds it as written; after a login switched mid-run, an edit in between,
 or a reply without a worklog ID it counts like an entry added by hand: it holds within days already
-reviewed, and on later days it is ordinary time. Anything else added to reviewed history holds. Jira
+reviewed, and on later days it is ordinary time. A session write links only after jcf reads it back
+from Clockify or Jira and finds it as written; when that read fails or shows anything else, the row
+reports manual recovery and the session's time stays held, so a rerun does not write it again.
+Anything else added to reviewed history holds. Jira
 entries are compared on the exact comment, so changing a link, card, mention or formatting counts as
 rewording, and Jira entries reviewed by an earlier version hold once more. Ticket keys and descriptions are printed with control
 and bidirectional characters shown as `\u{…}`, so an entry cannot redraw the screen you count from.
@@ -160,10 +163,11 @@ transcript — so a wrong attribution is visible before you accept it. It is a m
 direction, so combining it with `clockify-to-jira` is an error. An entry on another ticket that
 overlaps a session covers those minutes: that time was logged there, so the session does not log it
 again, and a top-up lands only in minutes no entry covers. Minutes two entries both cover count
-once. This holds after review too: `jcf sync review` lets the window be written, it does not make
-the other ticket's time count less. Entries linked to a session (jcf's own writes, read back by ID)
-are counted on their own instead. Old entries with a session marker are ordinary time like any
-other.
+once, on the other ticket and on the session's own. This holds after review too: `jcf sync review`
+lets the window be written, it does not make the other ticket's time count less. Entries linked to a
+session (jcf's own writes, read back by ID) are counted on their own instead, and a top-up still
+lands around where they sit now, even after one was moved to another ticket. Old entries with a
+session marker are ordinary time like any other.
 
 Worth being exact about what "only those" means, because it is a _local read_ boundary and a
 _disclosure_ boundary, and they are not in the same place. Claude names each project directory after

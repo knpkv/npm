@@ -101,6 +101,31 @@ describe("confirmation planning", () => {
     expect(result).toMatchObject({ _tag: "Write", jira: { seconds: 1200, startedAt: new Date(40 * minute) } })
   })
 
+  // Two worklogs over the same half hour hold that half hour once: the other half is still owed, and
+  // it goes after the covered half. Two adjacent halves hold the whole block.
+  it.each(["clockify", "jira"] satisfies ReadonlyArray<"clockify" | "jira">)(
+    "counts coincident %s entries on this ticket once",
+    (source) => {
+      const single = { ...evidence, credited: morning.seconds, blocks: [morning] }
+      const only = { clockify: source === "clockify", jira: source === "jira" }
+      const prepared = prepareProposal({ evidence: single, targets: only, request: {} })
+      expect(prepared._tag).toBe("Prepared")
+      if (prepared._tag !== "Prepared") return
+      const half = morning.startMs + 1800000
+      const row = (intervals: ReadonlyArray<ReturnType<typeof interval>>) => ({
+        ticketKey: evidence.ticketKey,
+        day: evidence.day,
+        clockifySeconds: only.clockify ? 3600 : 0,
+        jiraSeconds: only.jira ? 3600 : 0,
+        intervals
+      })
+      expect(prepared.plan([row([interval(source, morning.startMs, half), interval(source, morning.startMs, half)])]))
+        .toMatchObject({ _tag: "Write", [source]: { seconds: 1800, startedAt: new Date(half) } })
+      expect(prepared.plan([row([interval(source, morning.startMs, half), interval(source, half, morning.endMs)])]))
+        .toMatchObject({ _tag: "NothingOwed" })
+    }
+  )
+
   it("writes the uncovered prefix when recorded time covers a block suffix", () => {
     const single = { ...evidence, credited: morning.seconds, blocks: [morning] }
     const prepared = prepareProposal({ evidence: single, targets, request: {} })
