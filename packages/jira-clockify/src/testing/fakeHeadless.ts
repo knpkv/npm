@@ -302,10 +302,16 @@ export interface FakeHeadlessOptions {
     | undefined
   /** Test synchronization hook immediately before a description batch is answered. */
   readonly beforeDescribe?: ((world: FakeWorld) => void) | undefined
-  /** Test synchronization hook after a prompt is shown but before its scripted input is read. */
+  /** Test synchronization hook after a prompt is shown but before its scripted input or typed line is read. */
   readonly beforePromptInput?: ((world: FakeWorld) => void) | undefined
   /** Per-prompt key scripts for command tests with several interactive steps. */
   readonly promptInputs?: ReadonlyArray<ReadonlyArray<"up" | "down" | "space" | "enter">> | undefined
+  /** Report stdin and stdout as a terminal. Off by default, which is how a script or an agent runs. */
+  readonly interactive?: boolean | undefined
+  /** Overrides whether stdout is a terminal; defaults to {@link interactive}. Models output piped away. */
+  readonly stdoutIsTerminal?: boolean | undefined
+  /** Lines the terminal returns to `readLine`, in order; an exhausted script returns empty lines. */
+  readonly typedLines?: ReadonlyArray<string> | undefined
   /** Test synchronization after a command prints its final pre-write summary. */
   readonly afterConsoleLog?: ((line: string, world: FakeWorld) => void) | undefined
   /**
@@ -688,10 +694,12 @@ const fakeTerminalLayer = (
     readonly promptInputs: ReadonlyArray<ReadonlyArray<"up" | "down" | "space" | "enter">> | undefined
     readonly columns: number
     readonly beforePromptInput: ((world: FakeWorld) => void) | undefined
+    readonly typedLines: ReadonlyArray<string> | undefined
   },
   world: FakeWorld
 ) => {
   let prompt = 0
+  let line = 0
   return Layer.succeed(
     Terminal.Terminal,
     Terminal.make({
@@ -711,7 +719,10 @@ const fakeTerminalLayer = (
         yield* Queue.end(queue)
         return queue
       }),
-      readLine: Effect.succeed(""),
+      readLine: Effect.sync(() => {
+        options.beforePromptInput?.(world)
+        return options.typedLines?.[line++] ?? ""
+      }),
       display: (text) =>
         Effect.sync(() => {
           world.prompts.push(text)
@@ -1647,14 +1658,18 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
     NodePath.layer,
     // The CLI runner writes help and error text through Stdio; the command's own output goes
     // through the captured Console instead.
-    Stdio.layerTest({}),
+    Stdio.layerTest({
+      stdinIsTerminal: Effect.succeed(options.interactive === true),
+      stdoutIsTerminal: Effect.succeed(options.stdoutIsTerminal ?? options.interactive === true)
+    }),
     httpClientLayer,
     attributorLayer,
     fakeTerminalLayer({
       keep: options.keep,
       promptInputs: options.promptInputs,
       columns: options.columns ?? DEFAULT_COLUMNS,
-      beforePromptInput: options.beforePromptInput
+      beforePromptInput: options.beforePromptInput,
+      typedLines: options.typedLines
     }, world),
     captureConsoleLayer(world, options.afterConsoleLog),
     SpawnerLayer,

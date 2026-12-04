@@ -679,3 +679,52 @@ it.effect("rejects an unknown ledger version and conflicting provider identities
       expect((yield* Effect.flip(ledger.read))._tag).toBe("SourceLedgerError")
     }))
 })
+
+it.effect("holds an unreviewed window until the person marks it reviewed, then admits the same entries", () => {
+  const fake = makeFakeHeadless({ writtenFiles: {} })
+  return withLedger(fake, (ledger) =>
+    Effect.gen(function*() {
+      const window: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 4_000_000 }
+      const observed = [
+        { entryId: "earlier-entry", startMs: 1_000_000 },
+        { entryId: "later-entry", startMs: 3_000_000 }
+      ]
+      expect((yield* Effect.flip(ledger.ensureWindow(window, observed, []))).message).toContain("manual review")
+      expect(fake.world.writtenFiles[file]).toBeUndefined()
+      yield* ledger.markReviewed(window, observed)
+      expect((yield* ledger.read).reviewedWindows).toEqual([window])
+      yield* ledger.ensureWindow(window, observed, [])
+      // A second entry backdated into the reviewed window after the review still holds.
+      expect(
+        (yield* Effect.flip(
+          ledger.ensureWindow(window, [...observed, { entryId: "backdated", startMs: 2_000_000 }], [])
+        ))
+          .message
+      ).toContain("manual review")
+    }))
+})
+
+it.effect("refuses a review that would unlink a claimed entry or reach outside its window, writing nothing", () => {
+  const fake = makeFakeHeadless({ writtenFiles: {} })
+  return withLedger(fake, (ledger) =>
+    Effect.gen(function*() {
+      const window: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 4_000_000 }
+      const claimed = { ...identity, entryId: "claimed-entry" }
+      yield* ledger.ensureWindow({ ...window, toMs: 2_000_000 }, [{
+        entryId: claimed.entryId,
+        startMs: claimed.startMs
+      }], [
+        claimed
+      ])
+      const before = fake.world.writtenFiles[file]
+      expect(
+        (yield* Effect.flip(ledger.markReviewed(window, [{ entryId: "claimed-entry", startMs: identity.startMs }])))
+          .message
+      ).toBe("A reviewed entry is already linked to a session")
+      expect(
+        (yield* Effect.flip(ledger.markReviewed(window, [{ entryId: "late-entry", startMs: window.toMs }]))).message
+      ).toBe("Invalid provider review window")
+      expect(before).toBeDefined()
+      expect(fake.world.writtenFiles[file]).toBe(before)
+    }))
+})

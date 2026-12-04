@@ -232,6 +232,12 @@ export interface SourceLedgerContract {
     markerBindings: ReadonlyArray<SourceBinding>,
     legacyScope?: string
   ) => Effect.Effect<void, SourceLedgerError>
+  /** Persist a person's private review of one provider window; see {@link markReviewed}. */
+  readonly markReviewed: (
+    window: SourceWindow,
+    ordinary: ReadonlyArray<{ readonly entryId: string; readonly startMs: number }>,
+    legacyScope?: string
+  ) => Effect.Effect<void, SourceLedgerError>
 }
 
 export class SourceLedger extends Context.Service<SourceLedger, SourceLedgerContract>()("jcf/SourceLedger") {}
@@ -350,6 +356,51 @@ export const reviewWindow = (
       observedUnbound: [
         ...current.observedUnbound,
         ...newlyOrdinary.map((entry) => ({ provider: window.provider, scope: window.scope, ...entry }))
+      ]
+    }
+  })
+
+/**
+ * Records a window the person reviewed by hand (`jcf sync review`): each listed entry becomes an
+ * ordinary entry with the start it had when shown, and the window becomes reviewed, so a session
+ * scan of it no longer holds. Only the review command calls this, after the person typed the count
+ * of entries it lists; a scan never does. Entries already linked to a session are refused, because
+ * a review would otherwise turn a claim into ordinary time.
+ */
+export const markReviewed = (
+  current: LedgerFile,
+  window: SourceWindow,
+  ordinary: ReadonlyArray<{ readonly entryId: string; readonly startMs: number }>,
+  legacyScope?: string
+): Effect.Effect<LedgerFile, SourceLedgerError> =>
+  Effect.gen(function*() {
+    if (window.provider === "clockify" && legacyScope !== undefined) {
+      yield* rejectLegacyClockify(current, legacyScope)
+    }
+    const inScope = (entry: { readonly provider: string; readonly scope: string }) =>
+      entry.provider === window.provider && entry.scope === window.scope
+    const ids = new Set(ordinary.map((entry) => entry.entryId))
+    if (
+      window.toMs <= window.fromMs || ids.size !== ordinary.length ||
+      ordinary.some((entry) =>
+        entry.entryId.trim() === "" || !Number.isFinite(entry.startMs) ||
+        entry.startMs < window.fromMs || entry.startMs >= window.toMs
+      )
+    ) {
+      return yield* new SourceLedgerError({ message: "Invalid provider review window" })
+    }
+    if (current.bindings.some((binding) => inScope(binding) && ids.has(binding.entryId))) {
+      return yield* new SourceLedgerError({ message: "A reviewed entry is already linked to a session" })
+    }
+    const covered = current.reviewedWindows.some((known) =>
+      inScope(known) && known.fromMs <= window.fromMs && known.toMs >= window.toMs
+    )
+    return {
+      ...current,
+      reviewedWindows: covered ? current.reviewedWindows : [...current.reviewedWindows, window],
+      observedUnbound: [
+        ...current.observedUnbound.filter((entry) => !(inScope(entry) && ids.has(entry.entryId))),
+        ...ordinary.map((entry) => ({ provider: window.provider, scope: window.scope, ...entry }))
       ]
     }
   })
@@ -728,6 +779,12 @@ export const layer = Layer.effect(
       legacyScope?: string
     ) => update((current) => reviewWindow(current, window, observed, markerBindings, legacyScope))
 
+    const markReviewedWindow = (
+      window: SourceWindow,
+      ordinary: ReadonlyArray<{ readonly entryId: string; readonly startMs: number }>,
+      legacyScope?: string
+    ) => update((current) => markReviewed(current, window, ordinary, legacyScope))
+
     return SourceLedger.of({
       read,
       assertNoLegacyClockify,
@@ -739,7 +796,8 @@ export const layer = Layer.effect(
       verifyReplacement,
       removeEntry,
       copyEntry,
-      ensureWindow
+      ensureWindow,
+      markReviewed: markReviewedWindow
     })
   })
 )

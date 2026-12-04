@@ -122,7 +122,14 @@ jcf sync reconcile --agent claude --calendar  # ...with an hour-by-hour grid of 
 jcf sync reconcile --agent claude --json      # Reporting only: one JSON value, nothing logged
 jcf sync reconcile --agent claude --only clockify  # Read and write Clockify alone (or --only jira)
 jcf sync reconcile --agent claude --ticket RPS-1,RPS-2 --yes  # Write those tickets' rows, no picker
+jcf sync review --only jira --since 2026-11-13 --until 2026-12-04  # Review unlinked earlier entries yourself
 ```
+
+A write holds when earlier entries in its window are not linked to any session (`manual review` in
+the output): jcf cannot tell whether they already cover the time it would log. `jcf sync review`
+lists those entries and, after you type how many there are, marks the window reviewed so the write
+goes ahead. It runs only in a terminal on both ends, so an agent or a script can neither read the
+list nor clear the hold. Entries that carry a session marker no link claims stay held.
 
 An agent run reads both systems before it proposes anything, because a side it cannot read looks the
 same as a side with nothing recorded. If one is not connected the run stops before planning and says

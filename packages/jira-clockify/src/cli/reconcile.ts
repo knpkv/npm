@@ -1131,12 +1131,3 @@ export const reconcile = Command.make(
       )
     })
 )
-
-export const sync = Command.make("sync", {}, () => Console.log("Usage: jcf sync reconcile")).pipe(
-  Command.withDescription("Compare Clockify and Jira and fill in what one is missing"),
-  Command.withSubcommands([
-    reconcile.pipe(
-      Command.withDescription("Compare a day or week of Clockify entries with Jira worklogs, and copy what is missing")
-    )
-  ])
-)

@@ -77,7 +77,14 @@ import {
   SessionAttributor,
   type SessionDescribeAnswer
 } from "./SessionAttributor.js"
-import { checkUpdate, reviewWindow, type SourceBinding, type SourceIdentity, SourceLedger } from "./SourceLedger.js"
+import {
+  checkUpdate,
+  reviewWindow,
+  type SourceBinding,
+  type SourceIdentity,
+  SourceLedger,
+  type SourceWindow
+} from "./SourceLedger.js"
 import { candidateFact, type RankingFacts, readRankingFacts, ticketPriority } from "./TicketRanking.js"
 import { type JiraWorklogOutcome, TimerService } from "./TimerService.js"
 
@@ -476,6 +483,67 @@ export interface RefreshRecordedOptions {
   readonly previewLedger?: boolean | undefined
 }
 
+/**
+ * How the review command treats one provider entry it shows. Only `ordinary` entries are marked
+ * reviewed: a `marker` entry carries a session marker no binding claims and stays held, a `linked`
+ * entry is already bound to a session, and an `outside` entry starts outside the window and is shown
+ * for context only.
+ */
+export type ReviewStatus = "ordinary" | "marker" | "linked" | "outside"
+
+/** One provider entry as the review command shows it. */
+export interface ReviewEntry {
+  readonly id: string
+  readonly ticketKey: string | null
+  readonly startMs: number
+  readonly endMs: number
+  readonly description: string | null
+  readonly status: ReviewStatus
+}
+
+/** One provider's entries over a window, read for a person's private review. */
+export interface ProviderReview {
+  readonly window: SourceWindow
+  /** The Clockify scope an older ledger may still carry; checked again when the window is marked. */
+  readonly legacyScope: string | undefined
+  readonly entries: ReadonlyArray<ReviewEntry>
+}
+
+/**
+ * Classify a window's provider entries for review, ordered by start then id.
+ *
+ * @internal
+ */
+export const classifyReviewEntries = (
+  entries: ReadonlyArray<RecordedEntry>,
+  window: SourceWindow,
+  bindings: ReadonlyArray<SourceBinding>
+): ReadonlyArray<ReviewEntry> => {
+  const bound = new Set(
+    bindings.filter((binding) => binding.provider === window.provider && binding.scope === window.scope)
+      .map((binding) => binding.entryId)
+  )
+  const status = (entry: RecordedEntry): ReviewStatus =>
+    bound.has(entry.id)
+      ? "linked"
+      : entry.description !== null && SourceConsumption.markers(entry.description).length > 0
+      ? "marker"
+      : entry.startMs < window.fromMs || entry.startMs >= window.toMs
+      ? "outside"
+      : "ordinary"
+  return [...new Map(entries.filter((entry) => entry.source === window.provider).map((entry) => [entry.id, entry]))
+    .values()]
+    .map((entry) => ({
+      id: entry.id,
+      ticketKey: entry.ticketKey,
+      startMs: entry.startMs,
+      endMs: entry.endMs,
+      description: entry.description,
+      status: status(entry)
+    }))
+    .sort((a, b) => a.startMs - b.startMs || a.id.localeCompare(b.id))
+}
+
 export interface ReconcileServiceContract {
   /** Recheck provider totals and running timers using already attributed session evidence. */
   readonly refreshRecordedTime: (
@@ -584,6 +652,20 @@ export interface ReconcileServiceContract {
       readonly sides?: ReconcileSides | undefined
     }
   ) => Effect.Effect<SessionProposalReport, ReconcileError>
+  /**
+   * Read one provider's entries over the period for a person's private review. Reads only; the
+   * window is marked by {@link markReviewed} once the person confirmed what was shown.
+   */
+  readonly reviewEntries: (
+    period: ReconcilePeriod,
+    provider: "clockify" | "jira"
+  ) => Effect.Effect<ProviderReview, ReconcileError>
+  /**
+   * Mark a window reviewed exactly as it was shown. Reads the window again first and refuses when an
+   * entry was added, removed, moved or relinked since, so a person only ever clears what they saw.
+   * Only the review command calls this, after the person typed the entry count.
+   */
+  readonly markReviewed: (review: ProviderReview) => Effect.Effect<void, ReconcileError>
 }
 
 export class ReconcileService extends Context.Service<ReconcileService, ReconcileServiceContract>()(
@@ -2494,6 +2576,81 @@ export const layer = Layer.effect(
         )
       })
 
+    const reviewEntries = Effect.fn("ReconcileService.reviewEntries")(function*(
+      period: ReconcilePeriod,
+      provider: "clockify" | "jira"
+    ) {
+      const stored = yield* sourceLedger.read.pipe(
+        Effect.mapError((cause) => new ReconcileError({ message: cause.message, cause }))
+      )
+      const clockifySnapshot = provider === "clockify" ? yield* clockifyWriteSnapshot : undefined
+      const jiraSnapshot = provider === "jira" ? (yield* jiraWriteState).snapshot : null
+      const scope = clockifySnapshot?.scope ?? jiraSnapshot?.ledgerScope ?? null
+      if (scope === null) {
+        return yield* new ReconcileError({
+          message: "Jira access for this account is not verified, so its entries cannot be reviewed"
+        })
+      }
+      const { recorded, unlinkedClockify } = yield* readRecorded(period, {
+        sides: { clockify: provider === "clockify", jira: provider === "jira" },
+        jiraIssueKeys: [
+          ...new Set(
+            stored.bindings.filter((binding) => binding.provider === "jira" && binding.scope === scope)
+              .map((binding) => binding.ticketKey)
+          )
+        ],
+        clockifySnapshot,
+        jiraSnapshot
+      })
+      if (
+        recorded.some((row) =>
+          row.intervals.some((interval) => interval.source === provider && interval.entry === undefined)
+        )
+      ) {
+        return yield* new ReconcileError({ message: "A provider entry has no ID, so it cannot be reviewed" })
+      }
+      const window: SourceWindow = { provider, scope, fromMs: period.from.getTime(), toMs: period.to.getTime() }
+      const entries = [
+        ...recorded.flatMap((row) =>
+          row.intervals.flatMap((interval) => interval.entry === undefined ? [] : [interval.entry])
+        ),
+        ...unlinkedClockify.flatMap((slice) => slice.entry === undefined ? [] : [slice.entry])
+      ]
+      return {
+        window,
+        legacyScope: clockifySnapshot?.legacyScope,
+        entries: classifyReviewEntries(entries, window, stored.bindings)
+      }
+    })
+
+    // What a person confirmed: the window and, per entry, its identity, start and treatment.
+    const shown = (review: ProviderReview) =>
+      JSON.stringify([
+        review.window.provider,
+        review.window.scope,
+        review.window.fromMs,
+        review.window.toMs,
+        review.entries.map((entry) => [entry.id, entry.startMs, entry.status])
+      ])
+
+    const markReviewed = Effect.fn("ReconcileService.markReviewed")(function*(review: ProviderReview) {
+      const current = yield* reviewEntries(
+        { from: new Date(review.window.fromMs), to: new Date(review.window.toMs) },
+        review.window.provider
+      )
+      if (shown(current) !== shown(review)) {
+        return yield* new ReconcileError({ message: "The entries changed since they were shown; run the review again" })
+      }
+      yield* sourceLedger.markReviewed(
+        current.window,
+        current.entries.filter((entry) => entry.status === "ordinary").map((entry) => ({
+          entryId: entry.id,
+          startMs: entry.startMs
+        })),
+        current.legacyScope
+      ).pipe(Effect.mapError((cause) => new ReconcileError({ message: cause.message, cause })))
+    })
+
     return {
       compare,
       compareDirection,
@@ -2501,7 +2658,9 @@ export const layer = Layer.effect(
       applyToClockify,
       describeProposals,
       proposeFromSessions,
-      refreshRecordedTime
+      refreshRecordedTime,
+      reviewEntries,
+      markReviewed
     }
   })
 )

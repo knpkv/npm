@@ -323,6 +323,116 @@ describe("jcf sync reconcile --agent: usage", () => {
 // Headless writes: --yes and --ticket
 // ---------------------------------------------------------------------------
 
+describe("jcf sync review", () => {
+  const LEDGER = `${FAKE_HOME}/.jcf/source-consumption.v1.json`
+  const review = ["sync", "review", "--only", "jira", ...SINCE]
+  const earlier = at(DAY.year, DAY.month, DAY.day, 9, 0)
+  // One earlier Jira worklog no session claims: the reconcile holds Jira writes on it until reviewed.
+  const held = (writtenFiles: Record<string, string>, extra: FakeHeadlessOptions = {}) =>
+    baseOptions({
+      ...extra,
+      writtenFiles,
+      transcripts: {
+        "work/s1.jsonl": transcript({
+          sessionId: "s1",
+          cwd: `${WORK_ROOT}/repo`,
+          gitBranch: "feat/PROJ-5662-work",
+          events: steady(at(DAY.year, DAY.month, DAY.day, 10, 0), 30)
+        })
+      },
+      jiraWorklogs: { "PROJ-5662": [{ started: iso(earlier), timeSpentSeconds: 300, comment: "earlier manual time" }] }
+    })
+
+  it.effect("holds Jira writes until the person marks the window reviewed, and stops holding after", () =>
+    Effect.gen(function*() {
+      const before = yield* run(agent(["--json", "--only", "jira"]), held({}))
+      expect(before.exit._tag).toBe("Success")
+      expect(jsonProposals(before.world.stdout)[0]?.writeBlocked?.jira).toContain("manual review")
+
+      const marked = yield* run(
+        review,
+        held({ ...before.world.writtenFiles }, { interactive: true, typedLines: ["1"] })
+      )
+      expect(marked.exit._tag).toBe("Success")
+      const shown = output(marked.world.stdout)
+      expect(shown).toContain("Jira entries 2026-07-01..2026-07-01 not linked to a session: 1")
+      expect(shown).toContain("PROJ-5662")
+      expect(shown).toContain("earlier manual time")
+      expect(shown).toContain("Marked Jira 2026-07-01..2026-07-01 reviewed")
+      expect(marked.world.writtenFiles[LEDGER]).not.toBe(before.world.writtenFiles[LEDGER])
+
+      const after = yield* run(agent(["--json", "--only", "jira"]), held({ ...marked.world.writtenFiles }))
+      expect(after.exit._tag).toBe("Success")
+      const rows = jsonProposals(after.world.stdout)
+      expect(rows).toHaveLength(1)
+      expect(rows[0]?.writeBlocked?.jira).toBeUndefined()
+    }))
+
+  it.effect("refuses when the input is not a terminal, as when an agent or a script runs it, and marks nothing", () =>
+    Effect.gen(function*() {
+      const before = yield* run(agent(["--json", "--only", "jira"]), held({}))
+      const ledger = before.world.writtenFiles[LEDGER]
+      const { exit, world } = yield* run(
+        review,
+        held({ ...before.world.writtenFiles }, { stdoutIsTerminal: true, typedLines: ["1"] })
+      )
+      expect(exit._tag).toBe("Failure")
+      expect(output(world.stdout)).not.toContain("PROJ-5662")
+      expect(world.writtenFiles[LEDGER]).toBe(ledger)
+    }))
+
+  it.effect("refuses when only the input is a terminal, so piped output cannot read the entries", () =>
+    Effect.gen(function*() {
+      const { exit, world } = yield* run(
+        review,
+        held({}, { interactive: true, stdoutIsTerminal: false, typedLines: ["1"] })
+      )
+      expect(exit._tag).toBe("Failure")
+      expect(output(world.stdout)).not.toContain("PROJ-5662")
+      expect(world.writtenFiles[LEDGER]).toBeUndefined()
+    }))
+
+  it.effect("refuses to mark entries that changed while the person was reading them", () =>
+    Effect.gen(function*() {
+      const before = yield* run(agent(["--json", "--only", "jira"]), held({}))
+      const ledger = before.world.writtenFiles[LEDGER]
+      const { exit, world } = yield* run(
+        review,
+        held({ ...before.world.writtenFiles }, {
+          interactive: true,
+          typedLines: ["1"],
+          beforePromptInput: (world) =>
+            world.setJiraWorklogs({
+              "PROJ-5662": [
+                { started: iso(earlier), timeSpentSeconds: 300, comment: "earlier manual time" },
+                { started: iso(earlier + 600_000), timeSpentSeconds: 300, comment: "added meanwhile" }
+              ]
+            })
+        })
+      )
+      expect(exit._tag).toBe("Failure")
+      expect(output(world.stdout)).not.toContain("Marked")
+      expect(world.writtenFiles[LEDGER]).toBe(ledger)
+    }))
+
+  it.effect("cancels on any answer but the exact count and marks nothing", () =>
+    Effect.gen(function*() {
+      const before = yield* run(agent(["--json", "--only", "jira"]), held({}))
+      const ledger = before.world.writtenFiles[LEDGER]
+      for (const answer of ["", "0", "2", "yes", "11"]) {
+        const { exit, world } = yield* run(
+          review,
+          held({ ...before.world.writtenFiles }, { interactive: true, typedLines: [answer] })
+        )
+        expect(exit._tag).toBe("Success")
+        expect(output(world.stdout)).toContain("Cancelled; nothing marked.")
+        expect(world.writtenFiles[LEDGER]).toBe(ledger)
+      }
+      const after = yield* run(agent(["--json", "--only", "jira"]), held({ ...before.world.writtenFiles }))
+      expect(jsonProposals(after.world.stdout)[0]?.writeBlocked?.jira).toContain("manual review")
+    }))
+})
+
 describe("jcf sync reconcile --agent: --yes and --ticket", () => {
   const twoBranches = () => ({
     "work-repo/s1.jsonl": transcript({
