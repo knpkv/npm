@@ -212,7 +212,9 @@ jcf watch claude --interval 60
    of them (a sprint, a release). If they picked some rows (one day of a ticket), narrow `--since`
    and `--until` to exactly those days first. `--yes` recomputes the rows rather than replaying the
    preview: a `--ticket` preview's split is approximate, and a session that ended after the preview
-   is new. So the write can differ from what the user approved. Get the approval for the tickets
-   and days, then compare each row the `--yes` run prints with the preview and report every
-   difference (a new row, another amount) to the user.
+   is new. So `--ticket <keys> --yes` fits only an approval of all time on those tickets and days,
+   whatever amounts the write finds. When the user approved specific rows or amounts, have them pick
+   in the terminal picker (`jcf sync reconcile --agent claude`, without `--json` or `--yes`) instead.
+   Either way, compare each row the write prints with the preview and report every difference (a
+   new row, another amount) to the user.
    There is no attribution cache, so a `--json` preview first pays every Coding Agent call twice.
