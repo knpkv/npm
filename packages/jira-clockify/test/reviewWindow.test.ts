@@ -3,7 +3,7 @@
  * without a session marker, are cleared by the person's review; the rest are listed with the reason.
  */
 import { describe, expect, it } from "@effect/vitest"
-import { reviewLines } from "../src/cli/review.js"
+import { printable, reviewLines } from "../src/cli/review.js"
 import { classifyReviewEntries } from "../src/services/ReconcileService.js"
 import type { RecordedEntry } from "../src/services/SavedEntries.js"
 import type { SourceBinding, SourceWindow } from "../src/services/SourceLedger.js"
@@ -74,5 +74,21 @@ describe("reviewLines", () => {
     expect(lines[2]).toBe("Not cleared by this review:")
     expect(lines[3]).toContain("(starts outside the window; review the window it starts in)")
     expect(lines).toHaveLength(4)
+  })
+
+  // A provider description is anyone's text: it must not move the cursor, recolour or reorder the
+  // lines the person reads before typing the count.
+  it("prints terminal control and bidi characters as escapes in the ticket and description", () => {
+    const shown = {
+      ...entry("hostile", 1_500_000, "ok\u001b[2Jcleared\u009b31m \u202eevil\u2066x\u200f"),
+      ticketKey: "PROJ-1\u0007"
+    }
+    const lines = reviewLines({ window, legacyScope: undefined, entries: classifyReviewEntries([shown], window, []) })
+    expect(lines[1]).toContain("PROJ-1\\u{7}")
+    expect(lines[1]).toContain("ok\\u{1b}[2Jcleared\\u{9b}31m \\u{202e}evil\\u{2066}x\\u{200f}")
+    for (const line of lines) {
+      expect(line).not.toMatch(/[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/u)
+    }
+    expect(printable("Zoë 東京 🚀 – ok")).toBe("Zoë 東京 🚀 – ok")
   })
 })

@@ -78,6 +78,10 @@ export const resolvePeriod = (opts: {
     const toDay = opts.until ?? localDay(today)
     if (!isYmd(fromDay) || !isYmd(toDay)) return { error: "Use --since/--until as YYYY-MM-DD." }
     if (fromDay > toDay) return { error: "--since must be on or before --until." }
+    // A day the local zone skipped (Samoa dropped 2011-12-30) parses as the next one; refuse it
+    // rather than quietly covering a day the person did not type.
+    const skipped = [fromDay, toDay].find((day) => localDay(startOfDay(day)) !== day)
+    if (skipped !== undefined) return { error: `${skipped} does not exist in this time zone.` }
     return { from: startOfDay(fromDay), to: endExclusive(toDay) }
   }
   if (opts.week) {

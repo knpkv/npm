@@ -132,8 +132,13 @@ ahead; anything else, Ctrl-C or Ctrl-D cancels. It clears only what it showed: e
 the window again, and an entry added, moved, lengthened, reworded or put on another ticket since holds
 until reviewed again. Entries that carry a session marker no link claims stay held (a marker is only
 text, so one jcf did not write itself proves nothing), and an entry that starts before the window is
-cleared by reviewing the window it starts in. Entries jcf writes by hand itself (a web manual entry,
-a classic copy) count as reviewed while unchanged; anything else added to reviewed history holds.
+cleared by reviewing the window it starts in. A marked entry that appears after jcf first read that
+system also holds unless jcf reserved that exact write itself. Entries jcf writes by hand itself (a
+web manual entry, a classic copy) count as reviewed while unchanged, from the first run on. A Jira
+write counts only after jcf reads it back from the same site and account it wrote to and finds it as
+written; a login switched mid-run, an edit in between, or a reply without a worklog ID leaves it held.
+Anything else added to reviewed history holds. Ticket keys and descriptions are printed with control
+and bidirectional characters shown as `\u{…}`, so an entry cannot redraw the screen you count from.
 
 It runs only when input and output are both a terminal, which stops an agent or a pipe from reading
 the list or clearing the hold. A program that opens its own pseudo-terminal (`script -q`, a pty

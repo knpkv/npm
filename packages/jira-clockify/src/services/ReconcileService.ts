@@ -37,6 +37,7 @@ import * as Path from "effect/Path"
 import * as Predicate from "effect/Predicate"
 import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
+import * as Semaphore from "effect/Semaphore"
 import {
   activeWindows,
   type AgentChoice,
@@ -87,7 +88,7 @@ import {
   type SourceWindow
 } from "./SourceLedger.js"
 import { candidateFact, type RankingFacts, readRankingFacts, ticketPriority } from "./TicketRanking.js"
-import { type JiraWorklogOutcome, TimerService } from "./TimerService.js"
+import { type JiraWorklogOutcome, TimerService, type WorklogParams } from "./TimerService.js"
 
 export type { RecordedEntry } from "./SavedEntries.js"
 
@@ -1653,36 +1654,55 @@ export const layer = Layer.effect(
      * it, as known ordinary time. The write already happened: a failed note is a warning, never a
      * failed write a caller might retry, and the entry then holds until `jcf sync review`.
      */
-    const noteOwnWrite = (provider: "clockify" | "jira", scope: string, entry: RecordedEntry) =>
-      sourceLedger.noteOwnWrite(provider, scope, {
-        entryId: entry.id,
-        startMs: entry.startMs,
-        fingerprint: entryFingerprint(entry)
-      })
+    const noteOwnWrite = Effect.fn("ReconcileService.noteOwnWrite")(
+      function*(provider: "clockify" | "jira", scope: string, entry: RecordedEntry) {
+        yield* sourceLedger.noteOwnWrite(provider, scope, {
+          entryId: entry.id,
+          startMs: entry.startMs,
+          fingerprint: entryFingerprint(entry)
+        })
+      }
+    )
 
-    const ownWriteUnnoted = (cause: unknown) =>
-      Effect.logWarning("jcf wrote this entry but could not note it; it holds until `jcf sync review`", cause)
+    const ownWriteUnnoted = Effect.fn("ReconcileService.ownWriteUnnoted")(function*(cause: unknown) {
+      yield* Effect.logWarning("jcf wrote this entry but could not note it; it holds until `jcf sync review`", cause)
+    })
 
+    /**
+     * Notes a by-hand Jira worklog only when it is provably the one just posted: the Jira login is the
+     * one read before the POST and still current after it, and the worklog read back through that
+     * login still has the posted start, duration and comment. Anything else (another site, an edit
+     * in between, no ID) is left to hold until `jcf sync review`.
+     */
     const noteOwnJiraWrite = Effect.fn("ReconcileService.noteOwnJiraWrite")(
-      function*(ticketKey: string, entryId: string) {
-        const snapshot = (yield* jiraWriteState).snapshot
-        if (snapshot === null) return yield* ownWriteUnnoted("Jira account unverified")
-        const worklog = toRawWorklog(yield* snapshot.client.getWorklog(ticketKey, entryId, undefined))
+      function*(pinned: JiraWriteSnapshot | null, params: WorklogParams, entryId: string | undefined) {
+        if (entryId === undefined || entryId === "") return yield* ownWriteUnnoted("Jira returned no worklog ID")
+        if (pinned === null) return yield* ownWriteUnnoted("Jira account unverified")
+        const after = (yield* jiraWriteState).snapshot
+        if (after === null || after.ledgerScope !== pinned.ledgerScope || after.heldScope !== pinned.heldScope) {
+          return yield* ownWriteUnnoted("The Jira account changed during the write")
+        }
+        const worklog = toRawWorklog(yield* pinned.client.getWorklog(params.ticketKey, entryId, undefined))
         if (
           worklog === null || !isReadableWorklog(worklog) || worklog.id !== entryId ||
-          worklog.author.accountId !== snapshot.accountId
+          worklog.author.accountId !== pinned.accountId
         ) return yield* ownWriteUnnoted("Jira returned an incomplete worklog")
         const startMs = new Date(worklog.started).getTime()
-        if (!Number.isFinite(startMs)) return yield* ownWriteUnnoted("Jira returned an incomplete worklog")
-        yield* noteOwnWrite("jira", snapshot.ledgerScope, {
+        const description = yield* Schema.decodeUnknownEffect(Schema.UndefinedOr(Schema.Json))(worklog.comment).pipe(
+          Effect.flatMap(jiraWorklogDescription)
+        )
+        if (
+          Math.floor(startMs / 1000) !== Math.floor(params.startedAt.getTime() / 1000) ||
+          worklog.timeSpentSeconds !== params.durationSeconds ||
+          description !== (params.comment ?? null)
+        ) return yield* ownWriteUnnoted("The Jira worklog changed after it was posted")
+        yield* noteOwnWrite("jira", pinned.ledgerScope, {
           id: worklog.id,
           source: "jira",
-          ticketKey,
+          ticketKey: params.ticketKey,
           startMs,
           endMs: startMs + worklog.timeSpentSeconds * 1000,
-          description: yield* Schema.decodeUnknownEffect(Schema.UndefinedOr(Schema.Json))(worklog.comment).pipe(
-            Effect.flatMap(jiraWorklogDescription)
-          )
+          description
         })
       },
       Effect.catch(ownWriteUnnoted)
@@ -1706,8 +1726,8 @@ export const layer = Layer.effect(
         if (!(yield* sourceScopeIsCurrent(source))) {
           return { _tag: "Failed", message: "The source provider account changed since this direction was read" }
         }
-        const state = source === undefined ? undefined : yield* jiraWriteState
-        const snapshot = state?.snapshot ?? null
+        const state = yield* jiraWriteState
+        const snapshot = state.snapshot
         const identity: SourceIdentity | undefined = source === undefined || snapshot === null ? undefined : {
           rowId: source.rowId,
           sourceStartMs: source.sourceStartMs,
@@ -1719,7 +1739,7 @@ export const layer = Layer.effect(
           scope: snapshot.ledgerScope
         }
         if (source !== undefined && identity === undefined) {
-          return state?.availability === "not-logged-in"
+          return state.availability === "not-logged-in"
             ? { _tag: "NotLoggedIn" }
             : { _tag: "VerificationUnavailable" }
         }
@@ -1761,13 +1781,11 @@ export const layer = Layer.effect(
           durationSeconds: seconds,
           comment: comment !== undefined && comment.trim() !== "" ? comment.trim() : "Reconciled from Clockify"
         }
-        const posted = writeSnapshot === null
+        const posted = identity === undefined || writeSnapshot === null
           ? yield* timer.logWorklog(params)
           : yield* postJiraWorklog(writeSnapshot.client, params)
         if (identity === undefined) {
-          if (posted._tag === "Posted" && posted.entryId !== undefined && posted.entryId !== "") {
-            yield* noteOwnJiraWrite(ticketKey, posted.entryId)
-          }
+          if (posted._tag === "Posted") yield* noteOwnJiraWrite(snapshot, params, posted.entryId)
           return posted
         }
         if (posted._tag === "NotLoggedIn") {
@@ -2694,6 +2712,9 @@ export const layer = Layer.effect(
         review.entries.map((entry) => [entry.id, entry.startMs, entryFingerprint(entry), entry.status])
       ])
 
+    // One confirmation at a time: its re-read and its ledger write cannot interleave with another's.
+    const reviewPermit = yield* Semaphore.make(1)
+
     const markReviewed = Effect.fn("ReconcileService.markReviewed")(function*(review: ProviderReview) {
       const current = yield* reviewEntries(
         { from: new Date(review.window.fromMs), to: new Date(review.window.toMs) },
@@ -2711,7 +2732,7 @@ export const layer = Layer.effect(
         })),
         current.legacyScope
       ).pipe(Effect.mapError((cause) => new ReconcileError({ message: cause.message, cause })))
-    })
+    }, (effect) => reviewPermit.withPermits(1)(effect))
 
     return {
       compare,

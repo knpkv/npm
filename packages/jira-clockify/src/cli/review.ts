@@ -36,14 +36,25 @@ const notCleared = {
   outside: "starts outside the window; review the window it starts in"
 } satisfies Record<Exclude<ReviewEntry["status"], "ordinary">, string>
 
+/**
+ * Provider text as inert characters: control characters (escape sequences, C1) and bidirectional
+ * overrides are shown as `\u{…}`, so a description cannot move the cursor, erase lines or reorder
+ * what the person reads before typing the count. Ordinary Unicode passes through.
+ */
+export const printable = (text: string): string =>
+  text.replace(
+    /[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,
+    (char) => `\\u{${char.codePointAt(0)?.toString(16) ?? ""}}`
+  )
+
 /** One entry as a line: day, time range, ticket, duration and its clipped description. */
 const entryLine = (entry: ReviewEntry): string =>
   [
     localDay(new Date(entry.startMs)),
     formatSpanBounds([entry]),
-    (entry.ticketKey ?? "(no ticket)").padEnd(10),
+    printable(entry.ticketKey ?? "(no ticket)").padEnd(10),
     formatDuration(Math.round((entry.endMs - entry.startMs) / 1000)).padStart(7),
-    clip((entry.description ?? "").replace(/\s+/gu, " ").trim(), 60)
+    clip(printable((entry.description ?? "").replace(/\s+/gu, " ").trim()), 60)
   ].join("  ")
 
 /** The window as the person typed it: first day to last day, both inclusive. */

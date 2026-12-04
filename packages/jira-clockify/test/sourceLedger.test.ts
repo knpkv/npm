@@ -653,12 +653,17 @@ it.effect("rejects an unknown ledger version and conflicting provider identities
       })
       expect((yield* Effect.flip(ledger.read))._tag).toBe("SourceLedgerError")
       const reviewed: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 2_000 }
+      // jcf notes its own writes wherever they land, so an observation outside every reviewed window reads.
+      fake.world.writtenFiles[file] = JSON.stringify({
+        version: 2,
+        reviewedWindows: [],
+        pending: [],
+        bindings: [],
+        observedUnbound: [{ provider: "clockify", scope: identity.scope, entryId: "own-write", startMs: 1_000 }]
+      })
+      expect((yield* ledger.read).observedUnbound.map((entry) => entry.entryId)).toEqual(["own-write"])
       for (
         const invalid of [
-          {
-            reviewedWindows: [],
-            observedUnbound: [{ provider: "clockify", scope: identity.scope, entryId: "unreviewed", startMs: 1_000 }]
-          },
           {
             reviewedWindows: [reviewed],
             observedUnbound: [
@@ -890,5 +895,64 @@ it.effect("admits jcf's own by-hand entry in reviewed history only while it is u
         expect((yield* Effect.flip(ledger.noteOwnWrite("clockify", identity.scope, entry))).message).toBe(message)
       }
       expect(fake.world.writtenFiles[file]).toBe(before)
+    }))
+})
+
+it.effect("holds an unreserved marker past reviewed history; only an exact reservation binds it", () => {
+  const window: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 2_000_000 }
+  const extended: SourceWindow = { ...window, toMs: 4_000_000 }
+  const later: SourceIdentity = {
+    ...identity,
+    rowId: "2026-07-01:PROJ-4",
+    sourceStartMs: 3_000_000,
+    startMs: 3_000_000,
+    endMs: 3_600_000,
+    seconds: 600
+  }
+  const marked = { ...later, entryId: "later-marked" }
+  const seen = { entryId: marked.entryId, startMs: later.startMs, fingerprint: "fp" }
+  const fake = makeFakeHeadless({ writtenFiles: {} })
+  return withLedger(fake, (ledger) =>
+    Effect.gen(function*() {
+      yield* ledger.ensureWindow(window, [], [])
+      const before = fake.world.writtenFiles[file]
+      // A marker typed into an entry after everything reviewed does not vouch for itself either.
+      expect((yield* Effect.flip(ledger.ensureWindow(extended, [seen], [marked]))).reason).toBe("review-required")
+      expect(fake.world.writtenFiles[file]).toBe(before)
+      // The run that writes it covers the day first, then reserves; a crash before the bind leaves
+      // the reservation, and that exact reservation vouches for the marker on the next scan.
+      yield* ledger.ensureWindow(extended, [], [])
+      yield* ledger.reserve(later)
+      yield* ledger.ensureWindow(extended, [seen], [marked])
+      expect((yield* ledger.read).bindings).toEqual([marked])
+    }))
+})
+
+it.effect("notes jcf's own entry on a fresh ledger while an unknown neighbour still holds", () => {
+  const window: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 4_000_000 }
+  const own = { entryId: "own-entry", startMs: 1_000_000, fingerprint: "written" }
+  const unknown = { entryId: "unknown-entry", startMs: 2_000_000, fingerprint: "seen" }
+  const fake = makeFakeHeadless({ writtenFiles: {} })
+  return withLedger(fake, (ledger) =>
+    Effect.gen(function*() {
+      yield* ledger.noteOwnWrite("clockify", identity.scope, own)
+      expect((yield* Effect.flip(ledger.ensureWindow(window, [own, unknown], []))).reason).toBe("review-required")
+      yield* ledger.ensureWindow(window, [own], [])
+      expect((yield* ledger.read).reviewedWindows).toEqual([window])
+    }))
+})
+
+it.effect("notes an own entry in one account although another account bound the same ID", () => {
+  const jiraScope = JSON.stringify(["cloud-fake", "account-fake"])
+  const fake = makeFakeHeadless({ writtenFiles: {} })
+  return withLedger(fake, (ledger) =>
+    Effect.gen(function*() {
+      yield* ledger.ensureWindow({ provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 2_000_000 }, [], [])
+      yield* ledger.reserve(identity)
+      yield* ledger.bind(identity, "shared-id")
+      yield* ledger.noteOwnWrite("jira", jiraScope, { entryId: "shared-id", startMs: 1_000, fingerprint: "written" })
+      expect((yield* ledger.read).observedUnbound).toEqual([
+        { provider: "jira", scope: jiraScope, entryId: "shared-id", startMs: 1_000, fingerprint: "written" }
+      ])
     }))
 })

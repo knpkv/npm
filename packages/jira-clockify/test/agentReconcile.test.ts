@@ -527,6 +527,29 @@ describe("jcf sync review", () => {
       expect(world.writtenFiles[LEDGER]).toBe(ledger)
     }))
 
+  // Only the description changes, so the re-read must compare it, not just the ID, start and length.
+  // The same re-read with nothing changed is the control: it confirms.
+  it.effect("refuses an entry reworded while the person was reading it, and confirms an unchanged one", () =>
+    Effect.gen(function*() {
+      const before = yield* run(agent(["--json", "--only", "jira"]), held({}))
+      const ledger = before.world.writtenFiles[LEDGER]
+      const reread = (comment: string) =>
+        run(
+          review,
+          held({ ...before.world.writtenFiles }, {
+            interactive: true,
+            promptInputs: confirm,
+            beforePromptInput: (world) => world.setJiraWorklogs({ "PROJ-5662": [{ ...manual, comment }] })
+          })
+        )
+      const reworded = yield* reread("rewritten meanwhile")
+      expect(reworded.exit._tag).toBe("Failure")
+      expect(reworded.world.writtenFiles[LEDGER]).toBe(ledger)
+      const same = yield* reread(manual.comment)
+      expect(same.exit._tag).toBe("Success")
+      expect(output(same.world.stdout)).toContain("Marked")
+    }))
+
   it.effect("a worklog that starts the day before is cleared only by reviewing the day it starts", () =>
     Effect.gen(function*() {
       // 23:55 to 00:05: it overlaps the next day but starts the day before.
@@ -3144,7 +3167,8 @@ describe("jcf sync reconcile --agent: attribution", () => {
       }))
 
     // Keeping the review in memory must not skip the checks a persisted review runs: a binding the
-    // ledger schema rejects fails the preview exactly as it fails the full run.
+    // ledger schema rejects fails the preview exactly as it fails the full run. The Jira scope has no
+    // reviewed history, so its first scan binds the marker unreserved and the schema sees the binding.
     it.effect("a preview rejects a ledger binding a full run rejects", () =>
       Effect.gen(function*() {
         const ledgerPath = `${FAKE_HOME}/.jcf/source-consumption.v1.json`
@@ -3157,8 +3181,7 @@ describe("jcf sync reconcile --agent: attribution", () => {
               scope: JSON.stringify(["clockify-v3", "https://api.clockify.me/api", FAKE_WORKSPACE_ID, FAKE_USER_ID]),
               fromMs: 0,
               toMs: hour(0)
-            },
-            { provider: "jira", scope: JSON.stringify(["cloud-fake", FAKE_ACCOUNT_ID]), fromMs: 0, toMs: hour(0) }
+            }
           ],
           pending: [],
           bindings: [],

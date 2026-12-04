@@ -170,13 +170,7 @@ const LedgerFile = Schema.Struct({
     new Set(keys).size === keys.length &&
     new Set(observedKeys).size === observedKeys.length &&
     observedKeys.every((key) => !keys.includes(key)) &&
-    value.observedUnbound.every((entry) =>
-      entry.entryId.trim() !== "" &&
-      value.reviewedWindows.some((window) =>
-        window.provider === entry.provider && window.scope === entry.scope &&
-        window.fromMs <= entry.startMs && entry.startMs < window.toMs
-      )
-    ) &&
+    value.observedUnbound.every((entry) => entry.entryId.trim() !== "") &&
     value.pending.every(validDuration) && value.bindings.every((binding) =>
       validDuration(binding) && (binding.jiraCreatedAtMs === undefined || binding.provider === "jira")
     )
@@ -323,8 +317,9 @@ export const checkUpdate = (next: LedgerFile): Effect.Effect<LedgerFile, SourceL
  *
  * Holds with `review-required` when an entry already noted changed its start or fingerprint (or was
  * noted before fingerprints were kept), when a new ordinary entry is not later than everything already
- * reviewed, or when a new marked entry starts in reviewed history without a pending write of exactly
- * that segment: a marker is text anyone can type, so only a write this ledger reserved vouches for it.
+ * reviewed, or, once the scope has any reviewed history, when a new marked entry has no pending write
+ * of exactly that segment: a marker is text anyone can type, so only a write this ledger reserved
+ * vouches for it, before or after the reviewed days. Only a scope's first scan binds markers unreserved.
  */
 export const reviewWindow = Effect.fn("SourceLedger.reviewWindow")(function*(
   current: LedgerFile,
@@ -383,7 +378,7 @@ export const reviewWindow = Effect.fn("SourceLedger.reviewWindow")(function*(
   )
   if (
     newBindings.some((binding) =>
-      binding.startMs < latestReviewedEnd &&
+      priorWindows.length > 0 &&
       !current.pending.some((pending) => sameIdentity(pending, binding))
     ) ||
     newlyOrdinary.some((entry) =>
@@ -474,8 +469,10 @@ export const markReviewed = Effect.fn("SourceLedger.markReviewed")(function*(
  * Records an entry jcf itself just wrote outside a session (a by-hand web entry or a classic copy),
  * read back from the provider and fingerprinted like a scan, so the next scan treats it as known
  * ordinary time instead of an unreviewed later entry. Windows are left alone: only this entry, while
- * unchanged, stops holding. An entry already linked to a session, or noted with another start or
- * fingerprint, is refused; noting the same entry again changes nothing.
+ * unchanged, stops holding. It needs no reviewed window around it: a fresh ledger or a day past the
+ * reviewed ones remembers it too, while unknown entries next to it still hold. An entry already
+ * linked to a session, or noted with another start or fingerprint, is refused; noting the same entry
+ * again changes nothing.
  */
 export const noteOwnWrite = Effect.fn("SourceLedger.noteOwnWrite")(function*(
   current: LedgerFile,
@@ -900,14 +897,19 @@ export const layer = Layer.effect(
         )
       )
 
-    const markReviewedWindow = (
+    const markReviewedWindow = Effect.fn("SourceLedger.markReviewedWindow")(function*(
       window: SourceWindow,
       ordinary: ReadonlyArray<ReviewedEntry>,
       legacyScope?: string
-    ) => update((current) => markReviewed(current, window, ordinary, legacyScope))
+    ) {
+      yield* update((current) => markReviewed(current, window, ordinary, legacyScope))
+    })
 
-    const noteOwnWriteEntry: SourceLedgerContract["noteOwnWrite"] = (provider, scope, entry) =>
-      update((current) => noteOwnWrite(current, provider, scope, entry))
+    const noteOwnWriteEntry = Effect.fn("SourceLedger.noteOwnWriteEntry")(
+      function*(provider: "clockify" | "jira", scope: string, entry: ReviewedEntry) {
+        yield* update((current) => noteOwnWrite(current, provider, scope, entry))
+      }
+    )
 
     return SourceLedger.of({
       read,
