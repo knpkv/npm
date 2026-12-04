@@ -43,6 +43,41 @@ it.layer(Layer.mergeAll(NodePath.layer, HomeDirectoryLive, ConfigProvider.layer(
   }
 )
 
+// A config source where only HOME fails to read; USERPROFILE is set.
+const homeUnreadable = ConfigProvider.make((path) =>
+  path[0] === "HOME"
+    ? Effect.fail(new ConfigProvider.SourceError({ message: "HOME unreadable" }))
+    : ConfigProvider.fromEnv({ env: { USERPROFILE: "/profile" } }).load(path)
+)
+
+const configLayer = (provider: ConfigProvider.ConfigProvider) =>
+  Layer.mergeAll(NodePath.layer, HomeDirectoryLive, ConfigProvider.layer(provider))
+
+// USERPROFILE stands in for HOME only when HOME is unset. A HOME that fails to read is reported as that
+// failure, cause kept, rather than covered by another directory.
+it.layer(configLayer(homeUnreadable))("getConfigDir with HOME unreadable", (it) => {
+  it.effect("fails with HOME's read error rather than falling back to USERPROFILE", () =>
+    Effect.gen(function*() {
+      const error = yield* Effect.flip(getConfigDir("tool"))
+
+      expect(error._tag).toBe("HomeDirectoryError")
+      expect(error.cause).toMatchObject({ _tag: "ConfigError", cause: { message: "HOME unreadable" } })
+      expect(error.message).toBe("Cannot determine the config directory: its environment settings could not be read")
+    }))
+})
+
+it.layer(configLayer(ConfigProvider.fromEnv({ env: { USERPROFILE: "/profile" } })))(
+  "getConfigDir with HOME unset",
+  (it) => {
+    it.effect("uses USERPROFILE", () =>
+      Effect.gen(function*() {
+        const dir = yield* getConfigDir("tool")
+
+        expect(dir).toBe("/profile/.config/atlassian/tool")
+      }))
+  }
+)
+
 it.layer(NodeFileSystem.layer, { excludeTestServices: true })("writeSecureFile", (it) => {
   // Two writes of one file overlap and draw the same temporary name, as two runs with the same random
   // seed do. Each must write only a temporary file it created: both succeed, the file holds one of the

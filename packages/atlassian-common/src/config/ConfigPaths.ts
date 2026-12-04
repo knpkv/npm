@@ -69,9 +69,8 @@ export class HomeDirectoryTag extends Context.Service<
   HomeDirectory
 >()("@knpkv/atlassian-common/HomeDirectory") {}
 
-const HomeConfig = Config.option(Config.String("HOME")).pipe(
-  Config.orElse(() => Config.option(Config.String("USERPROFILE")))
-)
+const HomeSetting = Config.option(Config.String("HOME"))
+const UserProfileSetting = Config.option(Config.String("USERPROFILE"))
 
 /**
  * Default implementation using HOME/USERPROFILE env vars.
@@ -83,7 +82,9 @@ export const HomeDirectoryLive: Layer.Layer<HomeDirectoryTag> = Layer.succeed(
   {
     get: () =>
       Effect.gen(function*() {
-        const opt = yield* readSetting(HomeConfig)
+        // USERPROFILE is read only when HOME is unset: a HOME that fails to read is that failure, cause kept.
+        const home = yield* readSetting(HomeSetting)
+        const opt = Option.isSome(home) ? home : yield* readSetting(UserProfileSetting)
         return yield* Option.match(opt, {
           onNone: () => Effect.fail(new HomeDirectoryError({})),
           onSome: (home) => Effect.succeed(home)

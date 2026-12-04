@@ -254,32 +254,42 @@ const failNextProfilesWrite = (failNext: Ref.Ref<boolean>) => (path: string) =>
     )
   )
 
-// A memory store whose next profiles read, once armed, reports that it happened and then waits for
-// `resume`. One read per arming; later reads pass straight through. `onWrite` is the `memoryStore` hook.
-const pausingStoreWith = (onWrite?: (path: string) => Effect.Effect<void, PlatformError>) =>
+// A point a store operation can be held at. Once armed by `pauseNext`, the next `hit` reports that it
+// happened and then waits for `resume`. One hit per arming; later hits pass straight through.
+const pausePoint = Effect.gen(function*() {
+  const armed = yield* Ref.make<
+    Option.Option<{ readonly reached: Deferred.Deferred<void>; readonly resume: Deferred.Deferred<void> }>
+  >(Option.none())
+  const hit = Ref.getAndSet(armed, Option.none()).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.void,
+        onSome: ({ reached, resume }) =>
+          Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(resume)))
+      })
+    )
+  )
+  const pauseNext = Effect.gen(function*() {
+    const reached = yield* Deferred.make<void>()
+    const resume = yield* Deferred.make<void>()
+    yield* Ref.set(armed, Option.some({ reached, resume }))
+    return { reached: Deferred.await(reached), resume: Deferred.succeed(resume, undefined) }
+  })
+  return { hit, pauseNext }
+})
+
+// A memory store whose next profiles read (`pauseNextRead`) or profiles write (`pauseNextWrite`), once
+// armed, is held there: a read after it has taken the file's content, a write before it lands. `onWrite`
+// is the `memoryStore` hook, run after any write pause.
+const pausingStoreWith = (onWrite: (path: string) => Effect.Effect<void, PlatformError> = () => Effect.void) =>
   Effect.gen(function*() {
-    const armed = yield* Ref.make<
-      Option.Option<{ readonly reached: Deferred.Deferred<void>; readonly resume: Deferred.Deferred<void> }>
-    >(Option.none())
-    const store = memoryStore((path) =>
-      isProfilesFile(path)
-        ? Ref.getAndSet(armed, Option.none()).pipe(
-          Effect.flatMap(
-            Option.match({
-              onNone: () => Effect.void,
-              onSome: ({ reached, resume }) =>
-                Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(resume)))
-            })
-          )
-        )
-        : Effect.void, onWrite)
-    const pauseNextRead = Effect.gen(function*() {
-      const reached = yield* Deferred.make<void>()
-      const resume = yield* Deferred.make<void>()
-      yield* Ref.set(armed, Option.some({ reached, resume }))
-      return { reached: Deferred.await(reached), resume: Deferred.succeed(resume, undefined) }
-    })
-    return { store, pauseNextRead }
+    const read = yield* pausePoint
+    const write = yield* pausePoint
+    const store = memoryStore(
+      (path) => isProfilesFile(path) ? read.hit : Effect.void,
+      (path) => (isProfilesWrite(path) ? write.hit : Effect.void).pipe(Effect.andThen(onWrite(path)))
+    )
+    return { store, pauseNextRead: read.pauseNext, pauseNextWrite: write.pauseNext }
   })
 const pausingStore = pausingStoreWith()
 
@@ -860,6 +870,50 @@ describe("Atlassian CLI token refresh", () => {
       })
     ))
 
+  // As above, but G is rejected after the second caller's save of G holds the write permit and has read
+  // the store. The save looks for a rejection again right before it writes, so it writes nothing: the
+  // store keeps A instead of a dead credential, and the second caller asks for a login without sending G.
+  it.live("does not save a remembered token rejected while its save read the store", () =>
+    withMemoryHome(
+      Effect.gen(function*() {
+        const { pauseNextRead, store } = yield* pausingStore
+        yield* seedMemory(store, expiredToken)
+        const gIssued = yield* Deferred.make<void>()
+        const gRelease = yield* Deferred.make<void>()
+        const sent = yield* Ref.make<ReadonlyArray<string>>([])
+        const client = scriptedClient(sent, (refreshToken, attempt) =>
+          attempt > 1
+            ? Effect.succeed(tooManyRequests())
+            : refreshToken === "rotating-refresh"
+            ? Effect.succeed(granted("grant-1", 0))
+            : Deferred.succeed(gIssued, undefined).pipe(
+              Effect.andThen(Deferred.await(gRelease)),
+              Effect.as(invalidGrant())
+            ))
+        const auth = yield* memoryAuth(store, client)
+
+        yield* auth.getAccessToken() // A to G, saved
+        const c1 = yield* auth.getAccessToken().pipe(Effect.flip, Effect.forkChild({ startImmediately: true }))
+        yield* Deferred.await(gIssued)
+        yield* saveProfileToken(TOOL, expiredToken).pipe(Effect.provide(store)) // the stale save
+        const callerRead = yield* pauseNextRead
+        const c2 = yield* auth.getAccessToken().pipe(Effect.flip, Effect.forkChild({ startImmediately: true }))
+        yield* callerRead.reached // C2 reads A
+        const saveRead = yield* pauseNextRead
+        yield* callerRead.resume
+        yield* saveRead.reached // C2 takes G from memory, holds the permit and reads the store to save it
+        yield* Deferred.succeed(gRelease, undefined)
+        expect(yield* Fiber.join(c1)).toMatchObject({ _tag: "LoginExpiredError", cause: { status: 400 } })
+        yield* saveRead.resume
+
+        expect(yield* Fiber.join(c2)).toMatchObject({ _tag: "LoginExpiredError", cause: { status: 400 } })
+        expect(yield* Ref.get(sent)).toEqual(["rotating-refresh", "grant-1-refresh"])
+        expect((yield* loadActiveProfileToken(TOOL).pipe(Effect.provide(store)))?.refresh_token).toBe(
+          "rotating-refresh"
+        )
+      })
+    ))
+
   // This instance refreshed B into C, then a stale save put A back. A is revoked while a save puts B back,
   // so the caller follows B to C, whose save fails. C is still this caller's: the failed save is logged, and
   // the caller uses C while its access token works and refreshes it once it has expired. Returning the
@@ -905,7 +959,7 @@ describe("Atlassian CLI token refresh", () => {
     withMemoryHome(
       Effect.gen(function*() {
         yield* TestClock.setTime(1_000_000)
-        const { pauseNextRead, store } = yield* pausingStore
+        const { pauseNextWrite, store } = yield* pausingStore
         yield* seedMemory(store, expiredToken)
         const sent = yield* Ref.make<ReadonlyArray<string>>([])
         const client = scriptedClient(sent, (refreshToken, attempt) =>
@@ -916,17 +970,76 @@ describe("Atlassian CLI token refresh", () => {
 
         yield* auth.getAccessToken() // A to G, saved, a minute left
         yield* saveProfileToken(TOOL, expiredToken).pipe(Effect.provide(store)) // the stale save
-        const sourceRead = yield* pauseNextRead
+        const save = yield* pauseNextWrite
         const second = yield* auth.getAccessToken().pipe(Effect.forkChild({ startImmediately: true }))
-        yield* sourceRead.reached // the caller reads A
-        const saveRead = yield* pauseNextRead
-        yield* sourceRead.resume
-        yield* saveRead.reached // the save of G reads the store
+        yield* save.reached // the caller takes G from memory and saves it again
         yield* TestClock.adjust(61_000)
-        yield* saveRead.resume
+        yield* save.resume
 
         expect(Redacted.value(yield* Fiber.join(second))).toBe("grant-2-access")
         expect(yield* Ref.get(sent)).toEqual(["rotating-refresh", "grant-1-refresh"])
+      })
+    ))
+
+  // The same for a token just granted: its first save can outlast a short grant too, and the caller
+  // refreshes it instead of handing out a dead one.
+  it.effect("refreshes a granted token whose access token ran out during its first save", () =>
+    withMemoryHome(
+      Effect.gen(function*() {
+        yield* TestClock.setTime(1_000_000)
+        const { pauseNextWrite, store } = yield* pausingStore
+        yield* seedMemory(store, expiredToken)
+        const sent = yield* Ref.make<ReadonlyArray<string>>([])
+        const client = scriptedClient(sent, (refreshToken, attempt) =>
+          attempt > 1
+            ? Effect.succeed(tooManyRequests())
+            : Effect.succeed(refreshToken === "rotating-refresh" ? granted("grant-1", 60) : granted("grant-2", 3600)))
+        const auth = yield* memoryAuth(store, client)
+
+        const save = yield* pauseNextWrite
+        const call = yield* auth.getAccessToken().pipe(Effect.forkChild({ startImmediately: true }))
+        yield* save.reached // A to G, a minute left, being saved
+        yield* TestClock.adjust(61_000)
+        yield* save.resume
+
+        expect(Redacted.value(yield* Fiber.join(call))).toBe("grant-2-access")
+        expect(yield* Ref.get(sent)).toEqual(["rotating-refresh", "grant-1-refresh"])
+      })
+    ))
+
+  // Every save outlasts its grant, as on a store that hangs for minutes per write. The caller stops after
+  // six refresh tokens with a refresh failure instead of trading grants for ever.
+  it.effect("stops refreshing when every grant runs out during its save", () =>
+    withMemoryHome(
+      Effect.gen(function*() {
+        yield* TestClock.setTime(1_000_000)
+        const slowSaves = yield* Ref.make(false)
+        const { store } = yield* pausingStoreWith((path) =>
+          Ref.get(slowSaves).pipe(
+            Effect.flatMap((slow) => slow && isProfilesWrite(path) ? TestClock.adjust(61_000) : Effect.void)
+          )
+        )
+        yield* seedMemory(store, expiredToken)
+        const grants = yield* Ref.make(0)
+        const sent = yield* Ref.make<ReadonlyArray<string>>([])
+        const client = scriptedClient(sent, () =>
+          Ref.updateAndGet(grants, (count) => count + 1).pipe(
+            Effect.map((count) => granted(`grant-${count}`, 60))
+          ))
+        const auth = yield* memoryAuth(store, client)
+        yield* Ref.set(slowSaves, true)
+
+        const error = yield* auth.getAccessToken().pipe(Effect.flip)
+
+        expect(error).toMatchObject({ _tag: "OAuthError", cause: "every granted token expired during its save" })
+        expect(yield* Ref.get(sent)).toEqual([
+          "rotating-refresh",
+          "grant-1-refresh",
+          "grant-2-refresh",
+          "grant-3-refresh",
+          "grant-4-refresh",
+          "grant-5-refresh"
+        ])
       })
     ))
 

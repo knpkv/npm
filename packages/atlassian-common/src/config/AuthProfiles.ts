@@ -291,6 +291,9 @@ export const saveProfileToken = (
  * The `auth.json` mirror is left to the caller (`mirrorActiveToken`), so it can tell a token that is stored
  * from one that is not, whatever happens to the mirror.
  *
+ * `skipIf` runs after the store is read and before anything is written; when it gives `true`, nothing is
+ * written. A caller uses it to drop a write whose token went bad while the read was under way.
+ *
  * Returns the saved profile and the store as written, or `null` when nothing was written.
  *
  * @category Profile Storage
@@ -298,12 +301,14 @@ export const saveProfileToken = (
 export const rotateProfileToken = (
   toolName: string,
   spentRefreshToken: string,
-  token: OAuthToken
+  token: OAuthToken,
+  options: { readonly skipIf?: Effect.Effect<boolean> } = {}
 ) =>
   Effect.gen(function*() {
     const store = yield* loadProfiles(toolName)
     const spent = store.profiles.find((stored) => stored.token.refresh_token === spentRefreshToken)
     if (spent === undefined) return null
+    if (options.skipIf !== undefined && (yield* options.skipIf)) return null
     const nowMs = yield* Clock.currentTimeMillis
     const profile: AuthProfile = {
       ...profileFromToken(token, new Date(nowMs)),
