@@ -3,7 +3,7 @@ import { Effect, Layer, Result } from "effect"
 import * as TestClock from "effect/testing/TestClock"
 import { ReconcileService } from "../src/services/ReconcileService.js"
 import { layer as savedLayer, type RecordedEntry, SavedEntries } from "../src/services/SavedEntries.js"
-import { type LedgerFile, SourceLedger, SourceLedgerError } from "../src/services/SourceLedger.js"
+import { entryFingerprint, type LedgerFile, SourceLedger, SourceLedgerError } from "../src/services/SourceLedger.js"
 import { FAKE_HOME, FAKE_USER_ID, FAKE_WORKSPACE_ID, makeFakeHeadless } from "../src/testing/fakeHeadless.js"
 
 // Each case composes an isolated runtime around its own fake world, like the other service suites.
@@ -203,7 +203,8 @@ describe("ordinary saved-entry replacement ledger", () => {
           provider: "clockify",
           scope,
           entryId: replacement.id,
-          startMs
+          startMs,
+          fingerprint: entryFingerprint(replacement)
         }])
         expect(report.writeBlocked?.clockify).toBeUndefined()
       }).pipe(Effect.provide(fake.layer))

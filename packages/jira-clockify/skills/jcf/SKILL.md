@@ -220,5 +220,5 @@ jcf watch claude --interval 60
    There is no attribution cache, so a `--json` preview first pays every Coding Agent call twice.
    A row whose write is blocked with `manual review` waits on the user: tell them to run
    `jcf sync review --only <clockify|jira> --since <day> --until <day>` themselves in a terminal, with
-   the same window. Never run it for them or try to clear the hold another way; it refuses without a
-   terminal on purpose.
+   the same window. Never run it for them or try to clear the hold another way, including through a
+   pseudo-terminal (`script`, a pty library): it refuses without a terminal on purpose.

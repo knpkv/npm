@@ -12,6 +12,7 @@ import { makeOwnerSession } from "../src/server/OwnerSession.js"
 import { DescribeSavedEntryResponse, SavedWeek, UpdateSavedEntryResponse, WeekPlan } from "../src/shared/contracts.js"
 import type { SavedEntry, WeekPlanResponse, WeekScopeName } from "../src/shared/contracts.js"
 import { csrfOf } from "./ownerSessionFixture.js"
+import { reviewSeededWeek } from "./reviewedWeek.js"
 
 // Production HTTP composition over fake providers and agent; no listener, real writes or agent processes.
 // @effect-diagnostics strictEffectProvide:off
@@ -172,6 +173,7 @@ const makeApplication = async (options: {
     Layer.provide(HttpPlatform.layer.pipe(Layer.provide(NodeServices.layer))),
     Layer.provide(clockLayer)
   )
+  await Effect.runPromise(reviewSeededWeek(new Date(2026, 8, 7, 12)).pipe(Effect.provide(fake.layer)))
   const web = HttpRouter.toWebHandler(app, { disableLogger: true })
   const get = (path: string) =>
     web.handler(new Request(`${origin}${path}`, { headers: { cookie: secrets.sessionCookie } }))

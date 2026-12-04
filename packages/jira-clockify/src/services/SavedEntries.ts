@@ -9,7 +9,7 @@ import { ClockifyAuth } from "./ClockifyAuth.js"
 import { ConfigService } from "./ConfigService.js"
 import { make as makeProviderSnapshots } from "./ProviderSnapshots.js"
 import { parseTicketKey, type ProviderScopes } from "./ReconcileService.js"
-import { SourceLedger } from "./SourceLedger.js"
+import { entryFingerprint, SourceLedger } from "./SourceLedger.js"
 
 /** The entire provider entry. Day slices must retain these original bounds and description. */
 export const RecordedEntry = Schema.Struct({
@@ -312,7 +312,7 @@ export const layer = Layer.effect(
         startMs: options.replacement.startMs,
         endMs: options.replacement.endMs,
         ...(options.createdAtMs !== undefined && { jiraCreatedAtMs: options.createdAtMs })
-      }).pipe(Effect.mapError(partial))
+      }, entryFingerprint(options.replacement)).pipe(Effect.mapError(partial))
       yield* options.deleteOriginal.pipe(Effect.mapError(partial))
       yield* ledger.removeEntry(identity).pipe(Effect.mapError(partial))
       return options.replacement

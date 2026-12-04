@@ -42,7 +42,21 @@ const TOLERANCE_SECONDS = 60
 /** Start of a local calendar day `YYYY-MM-DD` (00:00 local). */
 const startOfDay = (day: string): Date => new Date(`${day}T00:00:00`)
 
-const isYmd = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s)
+const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+/** A real calendar day as `YYYY-MM-DD`: `2026-02-30` and `2026-13-01` are not days, `2028-02-29` is. */
+const isYmd = (s: string): boolean => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(s)
+  if (match === null) return false
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  // Earlier years are refused: date arithmetic maps two-digit years to the 1900s.
+  if (year < 1970) return false
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+  const days = month === 2 && leap ? 29 : DAYS_IN_MONTH[month - 1]
+  return days !== undefined && day >= 1 && day <= days
+}
 
 /**
  * Resolve the reconcile window from flags (local-day aligned, half-open `[from, to)`):

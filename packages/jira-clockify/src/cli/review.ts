@@ -3,15 +3,19 @@
  *
  * Session writes hold while earlier provider entries in a window are not linked to any session:
  * jcf cannot tell whether such an entry already covers the time it is about to write. This command
- * shows those entries and, after the person types how many there are, marks the window reviewed so
- * reconcile stops holding on it. It needs a terminal on both ends, so an agent or a script can
- * neither read the private entries nor clear the hold; nothing is ever marked without the typed count.
+ * shows those entries and, after the person types how many there are, marks them reviewed so
+ * reconcile stops holding on them while they stay as shown. It needs a terminal on both ends, so an
+ * agent or a script reading pipes can neither read the private entries nor clear the hold; nothing
+ * is ever marked without the typed count.
+ *
+ * Limit: a program that opens a pseudo-terminal of its own (`script -q`, a pty library) looks like a
+ * person at a terminal and can type the count. The guard stops an agent that runs the command
+ * through its ordinary tools, not one built to imitate a terminal.
  *
  * @module
  */
 import { Console, Effect, Stdio } from "effect"
-import { Command, Flag as Options } from "effect/cli"
-import * as Terminal from "effect/Terminal"
+import { Command, Flag as Options, Prompt } from "effect/cli"
 import { type ProviderReview, ReconcileService, type ReviewEntry } from "../services/ReconcileService.js"
 import { formatDuration, localDay } from "../utils/time.js"
 import { clip } from "./agentWrite.js"
@@ -29,7 +33,7 @@ const providerName = { clockify: "Clockify", jira: "Jira" } satisfies Record<
 const notCleared = {
   marker: "carries a session marker no link claims; stays held",
   linked: "already linked to a session",
-  outside: "starts outside the window; shown for context"
+  outside: "starts outside the window; review the window it starts in"
 } satisfies Record<Exclude<ReviewEntry["status"], "ordinary">, string>
 
 /** One entry as a line: day, time range, ticket, duration and its clipped description. */
@@ -91,16 +95,20 @@ export const review = Command.make(
       const shown = yield* service.reviewEntries(period, only).pipe(Effect.mapError(toCommandFailed))
       yield* Effect.forEach(reviewLines(shown), (line) => Console.log(line))
       const count = shown.entries.filter((entry) => entry.status === "ordinary").length
-      const terminal = yield* Terminal.Terminal
-      const answer = yield* terminal.display(
-        `Type ${count} to mark these ${count} entries reviewed for ${windowLabel(shown)}; anything else cancels: `
-      ).pipe(
-        Effect.andThen(terminal.readLine),
-        // Ctrl-C or a closed input is an answer too: cancel.
-        Effect.catchTag("QuitError", () => Effect.succeed("")),
-        Effect.mapError(toCommandFailed)
+      if (count === 0) {
+        yield* Console.log("No entries this review can clear; nothing marked.")
+        return
+      }
+      const answer = yield* Prompt.String({
+        message: `Type ${count} to mark these ${count} entries reviewed for ${
+          windowLabel(shown)
+        }; anything else cancels`
+      }).pipe(
+        // Ctrl-C, Ctrl-D or a closed input is an answer too: cancel.
+        Effect.catchTag("QuitError", () => Effect.succeed(""))
       )
-      if (answer.trim() !== String(count)) {
+      // The exact count, nothing around it: a stray space is not a deliberate answer.
+      if (answer !== String(count)) {
         yield* Console.log("Cancelled; nothing marked.")
         return
       }

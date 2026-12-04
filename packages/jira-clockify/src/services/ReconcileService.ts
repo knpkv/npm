@@ -79,6 +79,7 @@ import {
 } from "./SessionAttributor.js"
 import {
   checkUpdate,
+  entryFingerprint,
   reviewWindow,
   type SourceBinding,
   type SourceIdentity,
@@ -662,7 +663,7 @@ export interface ReconcileServiceContract {
   ) => Effect.Effect<ProviderReview, ReconcileError>
   /**
    * Mark a window reviewed exactly as it was shown. Reads the window again first and refuses when an
-   * entry was added, removed, moved or relinked since, so a person only ever clears what they saw.
+   * entry was added, removed, moved, edited or relinked since, so a person only ever clears what they saw.
    * Only the review command calls this, after the person typed the entry count.
    */
   readonly markReviewed: (review: ProviderReview) => Effect.Effect<void, ReconcileError>
@@ -1646,6 +1647,47 @@ export const layer = Layer.effect(
       )
     }
 
+    /**
+     * A by-hand write (web manual entry, classic copy) has no session to bind to, so the next scan
+     * would see it as an unreviewed later entry and hold. Note it, read back exactly as a scan reads
+     * it, as known ordinary time. The write already happened: a failed note is a warning, never a
+     * failed write a caller might retry, and the entry then holds until `jcf sync review`.
+     */
+    const noteOwnWrite = (provider: "clockify" | "jira", scope: string, entry: RecordedEntry) =>
+      sourceLedger.noteOwnWrite(provider, scope, {
+        entryId: entry.id,
+        startMs: entry.startMs,
+        fingerprint: entryFingerprint(entry)
+      })
+
+    const ownWriteUnnoted = (cause: unknown) =>
+      Effect.logWarning("jcf wrote this entry but could not note it; it holds until `jcf sync review`", cause)
+
+    const noteOwnJiraWrite = Effect.fn("ReconcileService.noteOwnJiraWrite")(
+      function*(ticketKey: string, entryId: string) {
+        const snapshot = (yield* jiraWriteState).snapshot
+        if (snapshot === null) return yield* ownWriteUnnoted("Jira account unverified")
+        const worklog = toRawWorklog(yield* snapshot.client.getWorklog(ticketKey, entryId, undefined))
+        if (
+          worklog === null || !isReadableWorklog(worklog) || worklog.id !== entryId ||
+          worklog.author.accountId !== snapshot.accountId
+        ) return yield* ownWriteUnnoted("Jira returned an incomplete worklog")
+        const startMs = new Date(worklog.started).getTime()
+        if (!Number.isFinite(startMs)) return yield* ownWriteUnnoted("Jira returned an incomplete worklog")
+        yield* noteOwnWrite("jira", snapshot.ledgerScope, {
+          id: worklog.id,
+          source: "jira",
+          ticketKey,
+          startMs,
+          endMs: startMs + worklog.timeSpentSeconds * 1000,
+          description: yield* Schema.decodeUnknownEffect(Schema.UndefinedOr(Schema.Json))(worklog.comment).pipe(
+            Effect.flatMap(jiraWorklogDescription)
+          )
+        })
+      },
+      Effect.catch(ownWriteUnnoted)
+    )
+
     const applyToJiraUnGuarded = (
       ticketKey: string,
       day: string,
@@ -1722,7 +1764,12 @@ export const layer = Layer.effect(
         const posted = writeSnapshot === null
           ? yield* timer.logWorklog(params)
           : yield* postJiraWorklog(writeSnapshot.client, params)
-        if (identity === undefined) return posted
+        if (identity === undefined) {
+          if (posted._tag === "Posted" && posted.entryId !== undefined && posted.entryId !== "") {
+            yield* noteOwnJiraWrite(ticketKey, posted.entryId)
+          }
+          return posted
+        }
         if (posted._tag === "NotLoggedIn") {
           const released = yield* Effect.result(sourceLedger.release(identity))
           return released._tag === "Failure"
@@ -1878,7 +1925,20 @@ export const layer = Layer.effect(
               })
             )
           )
+          return true
         }
+        const createdStartMs = new Date(created.timeInterval?.start ?? "").getTime()
+        const createdEndMs = new Date(created.timeInterval?.end ?? "").getTime()
+        yield* Number.isFinite(createdStartMs) && Number.isFinite(createdEndMs) && createdEndMs > createdStartMs
+          ? noteOwnWrite("clockify", current.scope, {
+            id: created.id,
+            source: "clockify",
+            ticketKey: parseTicketKey(created.description),
+            startMs: createdStartMs,
+            endMs: createdEndMs,
+            description: created.description ?? null
+          }).pipe(Effect.catch(ownWriteUnnoted))
+          : ownWriteUnnoted("Clockify returned an incomplete entry")
         return true
       })
 
@@ -2277,12 +2337,9 @@ export const layer = Layer.effect(
       ]
       for (const [provider, scope] of providerScopes) {
         if (previous.attributed.length === 0) break
+        // A reviewed window is checked again on every run: an entry added, edited or moved since its
+        // review is not what the person cleared, so it holds writes until reviewed again.
         if (scope === null) continue
-        const known = stored.reviewedWindows.some((window) =>
-          window.provider === provider &&
-          window.scope === scope && window.fromMs <= period.from.getTime() && window.toMs >= period.to.getTime()
-        )
-        if (known) continue
         const observed = [...new Map(
           entries.filter((entry) => entry.source === provider)
             .map((entry) => [entry.id, entry])
@@ -2335,7 +2392,11 @@ export const layer = Layer.effect(
             fromMs: period.from.getTime(),
             toMs: period.to.getTime()
           },
-          observed.map((entry) => ({ entryId: entry.id, startMs: entry.startMs })),
+          observed.map((entry) => ({
+            entryId: entry.id,
+            startMs: entry.startMs,
+            fingerprint: entryFingerprint(entry)
+          })),
           verified,
           provider === "clockify" ? clockifySnapshot?.legacyScope : undefined
         ).pipe(
@@ -2630,7 +2691,7 @@ export const layer = Layer.effect(
         review.window.scope,
         review.window.fromMs,
         review.window.toMs,
-        review.entries.map((entry) => [entry.id, entry.startMs, entry.status])
+        review.entries.map((entry) => [entry.id, entry.startMs, entryFingerprint(entry), entry.status])
       ])
 
     const markReviewed = Effect.fn("ReconcileService.markReviewed")(function*(review: ProviderReview) {
@@ -2645,7 +2706,8 @@ export const layer = Layer.effect(
         current.window,
         current.entries.filter((entry) => entry.status === "ordinary").map((entry) => ({
           entryId: entry.id,
-          startMs: entry.startMs
+          startMs: entry.startMs,
+          fingerprint: entryFingerprint(entry)
         })),
         current.legacyScope
       ).pipe(Effect.mapError((cause) => new ReconcileError({ message: cause.message, cause })))

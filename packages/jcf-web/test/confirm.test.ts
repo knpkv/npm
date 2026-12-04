@@ -33,6 +33,7 @@ import { buildWeekPlan, type HeldPlan, rowId } from "../src/server/WeekPlan.js"
 import { layer as weekPlansLayer, WeekPlans } from "../src/server/WeekPlans.js"
 import { refreshWeekPlan } from "../src/server/WeekRead.js"
 import { WeekPlan } from "../src/shared/contracts.js"
+import { reviewSeededWeek } from "./reviewedWeek.js"
 
 // Each case composes exactly the layer it needs and provides it at its own entry point.
 // @effect-diagnostics strictEffectProvide:off
@@ -97,6 +98,9 @@ const readPlan = Effect.gen(function*() {
   const report = yield* reconcile.proposeFromSessions(period)
   return buildWeekPlan({ createdAtMillis: 0, monday: period.from, planId: "plan-1", report, scope: "both" })
 })
+
+/** Clear the seeded week's existing provider entries, as `jcf sync review` would. */
+const reviewSeeded = reviewSeededWeek(new Date(at(12, 0)))
 
 /** The same week read as a Jira-only week: Clockify is neither read nor written. */
 const readJiraOnlyPlan = Effect.gen(function*() {
@@ -231,6 +235,7 @@ describe("preview and provider agreement", () => {
     }))
     return Effect.gen(function*() {
       yield* TestClock.setTime(HISTORICAL_NOW)
+      yield* reviewSeeded
       const plan = yield* readPlan
       expect(plan.report.writeBlocked?.clockify).toBeUndefined()
       fake.world.writtenFiles[`${FAKE_HOME}/.jcf/source-consumption.v1.json`] = JSON.stringify({
@@ -310,6 +315,7 @@ describe("preview and provider agreement", () => {
     }))
     return Effect.gen(function*() {
       yield* TestClock.setTime(HISTORICAL_NOW)
+      yield* reviewSeeded
       const plan = yield* readPlan
       const blocks = rowFor(plan, TICKET, DAY)?.proposal?.blocks
       expect(blocks?.map((block) => block.clockifyRefusal)).toEqual(["unlinked-overlap", undefined])
@@ -456,6 +462,7 @@ describe("preview and provider agreement", () => {
         const ticketKey = scenario.request.ticketKey ?? TICKET
         const { value, world } = yield* run(
           Effect.gen(function*() {
+            yield* reviewSeeded
             const plan = yield* readPlan
             const preview = previewWrite({ plan: plan.plan, entries: [] }, {
               kind: "confirm",
@@ -596,6 +603,7 @@ describe("confirming a proposed row", () => {
     Effect.gen(function*() {
       const { value, world } = yield* run(
         Effect.gen(function*() {
+          yield* reviewSeeded
           const plan = yield* readPlan
           const credited = rowFor(plan, TICKET, DAY)?.proposal?.maxSeconds ?? 0
           return { credited, outcome: yield* confirm(plan) }
@@ -894,6 +902,7 @@ describe("writing one block at a time", () => {
     Effect.gen(function*() {
       const { value, world } = yield* run(
         Effect.gen(function*() {
+          yield* reviewSeeded
           const plan = yield* readPlan
           const blocks = rowFor(plan, TICKET, DAY)?.proposal?.blocks ?? []
           const first = yield* confirm(plan)
@@ -2834,6 +2843,7 @@ describe("overruling a row", () => {
     Effect.gen(function*() {
       const { value, world } = yield* run(
         Effect.gen(function*() {
+          yield* reviewSeeded
           const plan = yield* readPlan
           const credited = rowFor(plan, TICKET, DAY)?.proposal?.maxSeconds ?? 0
           return { credited, outcome: yield* confirm(plan, { ticketKey: OTHER_TICKET }) }

@@ -10,6 +10,7 @@ import { application } from "../src/server/HttpApplication.js"
 import { makeOwnerSession } from "../src/server/OwnerSession.js"
 import type { ReadProgress } from "../src/shared/contracts.js"
 import { csrfOf } from "./ownerSessionFixture.js"
+import { reviewSeededWeek } from "./reviewedWeek.js"
 
 // This test is an HTTP application entry point over isolated provider fixtures.
 // @effect-diagnostics strictEffectProvide:off
@@ -54,6 +55,7 @@ it("authenticates streamed reads and sends real engine stages before the retaine
     Layer.provideMerge(NodeServices.layer),
     Layer.provide(HttpPlatform.layer.pipe(Layer.provide(NodeServices.layer)))
   )
+  await Effect.runPromise(reviewSeededWeek(new Date(2026, 8, 7, 12)).pipe(Effect.provide(fake.layer)))
   const web = HttpRouter.toWebHandler(app, { disableLogger: true })
   try {
     // No code exists until one is minted, which the server does only once it is listening.

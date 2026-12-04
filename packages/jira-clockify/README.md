@@ -127,9 +127,17 @@ jcf sync review --only jira --since 2026-11-13 --until 2026-12-04  # Review unli
 
 A write holds when earlier entries in its window are not linked to any session (`manual review` in
 the output): jcf cannot tell whether they already cover the time it would log. `jcf sync review`
-lists those entries and, after you type how many there are, marks the window reviewed so the write
-goes ahead. It runs only in a terminal on both ends, so an agent or a script can neither read the
-list nor clear the hold. Entries that carry a session marker no link claims stay held.
+lists those entries and, after you type how many there are, marks them reviewed so the write goes
+ahead; anything else, Ctrl-C or Ctrl-D cancels. It clears only what it showed: every later run checks
+the window again, and an entry added, moved, lengthened, reworded or put on another ticket since holds
+until reviewed again. Entries that carry a session marker no link claims stay held (a marker is only
+text, so one jcf did not write itself proves nothing), and an entry that starts before the window is
+cleared by reviewing the window it starts in. Entries jcf writes by hand itself (a web manual entry,
+a classic copy) count as reviewed while unchanged; anything else added to reviewed history holds.
+
+It runs only when input and output are both a terminal, which stops an agent or a pipe from reading
+the list or clearing the hold. A program that opens its own pseudo-terminal (`script -q`, a pty
+library) can still type the count, so run it yourself.
 
 An agent run reads both systems before it proposes anything, because a side it cannot read looks the
 same as a side with nothing recorded. If one is not connected the run stops before planning and says

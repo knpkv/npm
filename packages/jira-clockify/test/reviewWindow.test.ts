@@ -72,7 +72,7 @@ describe("reviewLines", () => {
     expect(lines[0]).toMatch(/^Jira entries \S+\.\.\S+ not linked to a session: 1$/u)
     expect(lines[1]).toContain("earlier manual time")
     expect(lines[2]).toBe("Not cleared by this review:")
-    expect(lines[3]).toContain("(starts outside the window; shown for context)")
+    expect(lines[3]).toContain("(starts outside the window; review the window it starts in)")
     expect(lines).toHaveLength(4)
   })
 })

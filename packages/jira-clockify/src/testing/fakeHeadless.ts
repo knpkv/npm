@@ -304,14 +304,15 @@ export interface FakeHeadlessOptions {
   readonly beforeDescribe?: ((world: FakeWorld) => void) | undefined
   /** Test synchronization hook after a prompt is shown but before its scripted input or typed line is read. */
   readonly beforePromptInput?: ((world: FakeWorld) => void) | undefined
-  /** Per-prompt key scripts for command tests with several interactive steps. */
-  readonly promptInputs?: ReadonlyArray<ReadonlyArray<"up" | "down" | "space" | "enter">> | undefined
+  /**
+   * Per-prompt key scripts for command tests with several interactive steps. `{ text }` types its
+   * characters; a script that ends without `enter` is a closed input.
+   */
+  readonly promptInputs?: ReadonlyArray<ReadonlyArray<ScriptedKey>> | undefined
   /** Report stdin and stdout as a terminal. Off by default, which is how a script or an agent runs. */
   readonly interactive?: boolean | undefined
   /** Overrides whether stdout is a terminal; defaults to {@link interactive}. Models output piped away. */
   readonly stdoutIsTerminal?: boolean | undefined
-  /** Lines the terminal returns to `readLine`, in order; an exhausted script returns empty lines. */
-  readonly typedLines?: ReadonlyArray<string> | undefined
   /** Test synchronization after a command prints its final pre-write summary. */
   readonly afterConsoleLog?: ((line: string, world: FakeWorld) => void) | undefined
   /**
@@ -657,10 +658,23 @@ const fakeFileSystemLayer = (
   })
 }
 
+/** One scripted key: a named key, Ctrl-C, or text typed character by character. */
+export type ScriptedKey = "up" | "down" | "space" | "enter" | "ctrl-c" | { readonly text: string }
+
 const keypress = (name: string): Terminal.UserInput => ({
   input: Option.none(),
   key: { name, ctrl: false, meta: false, shift: false }
 })
+
+const scriptedInputs = (key: ScriptedKey): ReadonlyArray<Terminal.UserInput> =>
+  !Predicate.isString(key)
+    ? [...key.text].map((char) => ({
+      input: Option.some(char),
+      key: { name: char, ctrl: false, meta: false, shift: false }
+    }))
+    : key === "ctrl-c"
+    ? [{ input: Option.none(), key: { name: "c", ctrl: true, meta: false, shift: false } }]
+    : [keypress(key)]
 
 /**
  * Translate "keep these rows" into the keys a multi-select actually receives.
@@ -691,15 +705,13 @@ const DEFAULT_COLUMNS = 80
 const fakeTerminalLayer = (
   options: {
     readonly keep: ReadonlyArray<boolean> | undefined
-    readonly promptInputs: ReadonlyArray<ReadonlyArray<"up" | "down" | "space" | "enter">> | undefined
+    readonly promptInputs: ReadonlyArray<ReadonlyArray<ScriptedKey>> | undefined
     readonly columns: number
     readonly beforePromptInput: ((world: FakeWorld) => void) | undefined
-    readonly typedLines: ReadonlyArray<string> | undefined
   },
   world: FakeWorld
 ) => {
   let prompt = 0
-  let line = 0
   return Layer.succeed(
     Terminal.Terminal,
     Terminal.make({
@@ -711,7 +723,10 @@ const fakeTerminalLayer = (
         yield* Effect.sync(() => options.beforePromptInput?.(world))
         const queue = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>()
         const promptInput = options.promptInputs?.[prompt++]
-        if (promptInput !== undefined) yield* Queue.offerAll(queue, promptInput.map(keypress))
+        // Like the Node terminal, input ends at Ctrl-C: nothing typed after it reaches the prompt.
+        const quitAt = promptInput?.indexOf("ctrl-c") ?? -1
+        const keys = quitAt === -1 ? promptInput : promptInput?.slice(0, quitAt + 1)
+        if (keys !== undefined) yield* Queue.offerAll(queue, keys.flatMap(scriptedInputs))
         // No script at all means no input, so the prompt ends unanswered.
         if (promptInput === undefined && options.keep !== undefined) {
           yield* Queue.offerAll(queue, pickerKeys(options.keep))
@@ -719,10 +734,7 @@ const fakeTerminalLayer = (
         yield* Queue.end(queue)
         return queue
       }),
-      readLine: Effect.sync(() => {
-        options.beforePromptInput?.(world)
-        return options.typedLines?.[line++] ?? ""
-      }),
+      readLine: Effect.sync(() => ""),
       display: (text) =>
         Effect.sync(() => {
           world.prompts.push(text)
@@ -1668,8 +1680,7 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
       keep: options.keep,
       promptInputs: options.promptInputs,
       columns: options.columns ?? DEFAULT_COLUMNS,
-      beforePromptInput: options.beforePromptInput,
-      typedLines: options.typedLines
+      beforePromptInput: options.beforePromptInput
     }, world),
     captureConsoleLayer(world, options.afterConsoleLog),
     SpawnerLayer,

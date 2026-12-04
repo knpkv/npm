@@ -25,14 +25,15 @@ import {
   type ReconcileDirection,
   ReconcileService
 } from "../src/services/ReconcileService.js"
-import type { SourceBinding } from "../src/services/SourceLedger.js"
+import { entryFingerprint, type SourceBinding } from "../src/services/SourceLedger.js"
 import {
   FAKE_ACCOUNT_ID,
   FAKE_HOME,
   FAKE_USER_ID,
   FAKE_WORKSPACE_ID,
   type FakeHeadlessOptions,
-  makeFakeHeadless
+  makeFakeHeadless,
+  type ScriptedKey
 } from "../src/testing/fakeHeadless.js"
 
 // A test case is its own entry point: it composes exactly the layers that case needs and
@@ -162,6 +163,28 @@ const HISTORICAL_NOW = at(2026, 7, 3, 0, 0)
 const baseOptions = (overrides: FakeHeadlessOptions = {}): FakeHeadlessOptions => ({
   ...overrides,
   config: { sessionRoots: [WORK_ROOT], sessionOwnership: "any", ...overrides.config }
+})
+
+const CLOCKIFY_SCOPE = JSON.stringify(["clockify-v3", "https://api.clockify.me/api", FAKE_WORKSPACE_ID, FAKE_USER_ID])
+const JIRA_SCOPE = JSON.stringify(["cloud-fake", FAKE_ACCOUNT_ID])
+
+// The fake's default ledger (all history reviewed) plus the ordinary entries that review saw. A
+// reviewed window is checked again on every run, so seeded history has to be history it saw.
+const seenLedger = (
+  seen: {
+    readonly jira: ReadonlyArray<{ readonly entryId: string; readonly startMs: number; readonly fingerprint: string }>
+  }
+) => ({
+  [`${FAKE_HOME}/.jcf/source-consumption.v1.json`]: JSON.stringify({
+    version: 3,
+    reviewedWindows: [
+      { provider: "clockify", scope: CLOCKIFY_SCOPE, fromMs: 0, toMs: 4_102_444_800_000 },
+      { provider: "jira", scope: JIRA_SCOPE, fromMs: 0, toMs: 4_102_444_800_000 }
+    ],
+    pending: [],
+    bindings: [],
+    observedUnbound: seen.jira.map((entry) => ({ provider: "jira", scope: JIRA_SCOPE, ...entry }))
+  })
 })
 
 const run = (args: ReadonlyArray<string>, options: FakeHeadlessOptions = {}, nowMs = HISTORICAL_NOW) => {
@@ -327,11 +350,11 @@ describe("jcf sync review", () => {
   const LEDGER = `${FAKE_HOME}/.jcf/source-consumption.v1.json`
   const review = ["sync", "review", "--only", "jira", ...SINCE]
   const earlier = at(DAY.year, DAY.month, DAY.day, 9, 0)
+  const manual = { id: "10001", started: iso(earlier), timeSpentSeconds: 300, comment: "earlier manual time" }
+  const confirm: ReadonlyArray<ReadonlyArray<ScriptedKey>> = [[{ text: "1" }, "enter"]]
   // One earlier Jira worklog no session claims: the reconcile holds Jira writes on it until reviewed.
   const held = (writtenFiles: Record<string, string>, extra: FakeHeadlessOptions = {}) =>
     baseOptions({
-      ...extra,
-      writtenFiles,
       transcripts: {
         "work/s1.jsonl": transcript({
           sessionId: "s1",
@@ -340,8 +363,21 @@ describe("jcf sync review", () => {
           events: steady(at(DAY.year, DAY.month, DAY.day, 10, 0), 30)
         })
       },
-      jiraWorklogs: { "PROJ-5662": [{ started: iso(earlier), timeSpentSeconds: 300, comment: "earlier manual time" }] }
+      jiraWorklogs: { "PROJ-5662": [manual] },
+      ...extra,
+      writtenFiles
     })
+  const blocked = (stdout: ReadonlyArray<string>) => jsonProposals(stdout)[0]?.writeBlocked?.jira
+  // Hold, then review: the ledger a later reconcile starts from.
+  const reviewed = Effect.gen(function*() {
+    const before = yield* run(agent(["--json", "--only", "jira"]), held({}))
+    const marked = yield* run(
+      review,
+      held({ ...before.world.writtenFiles }, { interactive: true, promptInputs: confirm })
+    )
+    expect(marked.exit._tag).toBe("Success")
+    return { ...marked.world.writtenFiles }
+  })
 
   it.effect("holds Jira writes until the person marks the window reviewed, and stops holding after", () =>
     Effect.gen(function*() {
@@ -351,7 +387,7 @@ describe("jcf sync review", () => {
 
       const marked = yield* run(
         review,
-        held({ ...before.world.writtenFiles }, { interactive: true, typedLines: ["1"] })
+        held({ ...before.world.writtenFiles }, { interactive: true, promptInputs: confirm })
       )
       expect(marked.exit._tag).toBe("Success")
       const shown = output(marked.world.stdout)
@@ -374,7 +410,7 @@ describe("jcf sync review", () => {
       const ledger = before.world.writtenFiles[LEDGER]
       const { exit, world } = yield* run(
         review,
-        held({ ...before.world.writtenFiles }, { stdoutIsTerminal: true, typedLines: ["1"] })
+        held({ ...before.world.writtenFiles }, { stdoutIsTerminal: true, promptInputs: [[{ text: "1" }, "enter"]] })
       )
       expect(exit._tag).toBe("Failure")
       expect(output(world.stdout)).not.toContain("PROJ-5662")
@@ -385,7 +421,7 @@ describe("jcf sync review", () => {
     Effect.gen(function*() {
       const { exit, world } = yield* run(
         review,
-        held({}, { interactive: true, stdoutIsTerminal: false, typedLines: ["1"] })
+        held({}, { interactive: true, stdoutIsTerminal: false, promptInputs: [[{ text: "1" }, "enter"]] })
       )
       expect(exit._tag).toBe("Failure")
       expect(output(world.stdout)).not.toContain("PROJ-5662")
@@ -400,7 +436,7 @@ describe("jcf sync review", () => {
         review,
         held({ ...before.world.writtenFiles }, {
           interactive: true,
-          typedLines: ["1"],
+          promptInputs: [[{ text: "1" }, "enter"]],
           beforePromptInput: (world) =>
             world.setJiraWorklogs({
               "PROJ-5662": [
@@ -419,10 +455,17 @@ describe("jcf sync review", () => {
     Effect.gen(function*() {
       const before = yield* run(agent(["--json", "--only", "jira"]), held({}))
       const ledger = before.world.writtenFiles[LEDGER]
-      for (const answer of ["", "0", "2", "yes", "11"]) {
+      const answers: ReadonlyArray<ReadonlyArray<ScriptedKey>> = [
+        ...["", "0", "2", "yes", "11", " 1", "1 "].map((text): ReadonlyArray<ScriptedKey> => [{ text }, "enter"]),
+        // Ctrl-C ends the input there; the Enter after it never reaches the prompt.
+        [{ text: "1" }, "ctrl-c", "enter"],
+        // A closed input before Enter.
+        [{ text: "1" }]
+      ]
+      for (const keys of answers) {
         const { exit, world } = yield* run(
           review,
-          held({ ...before.world.writtenFiles }, { interactive: true, typedLines: [answer] })
+          held({ ...before.world.writtenFiles }, { interactive: true, promptInputs: [keys] })
         )
         expect(exit._tag).toBe("Success")
         expect(output(world.stdout)).toContain("Cancelled; nothing marked.")
@@ -430,6 +473,115 @@ describe("jcf sync review", () => {
       }
       const after = yield* run(agent(["--json", "--only", "jira"]), held({ ...before.world.writtenFiles }))
       expect(jsonProposals(after.world.stdout)[0]?.writeBlocked?.jira).toContain("manual review")
+    }))
+
+  it.effect("holds again when a reviewed entry is edited afterwards: longer, reworded or on another ticket", () =>
+    Effect.gen(function*() {
+      const ledger = yield* reviewed
+      const edits = [
+        { "PROJ-5662": [{ ...manual, timeSpentSeconds: 1800 }] },
+        { "PROJ-5662": [{ ...manual, comment: "reworded" }] },
+        { "PROJ-5663": [manual] }
+      ]
+      for (const jiraWorklogs of edits) {
+        const after = yield* run(agent(["--json", "--only", "jira"]), held({ ...ledger }, { jiraWorklogs }))
+        expect(after.exit._tag).toBe("Success")
+        expect(blocked(after.world.stdout)).toContain("manual review")
+      }
+    }))
+
+  it.effect("holds again when an entry is added to a reviewed window afterwards", () =>
+    Effect.gen(function*() {
+      const ledger = yield* reviewed
+      const after = yield* run(
+        agent(["--json", "--only", "jira"]),
+        held({ ...ledger }, {
+          jiraWorklogs: {
+            "PROJ-5662": [manual, {
+              id: "10002",
+              started: iso(earlier + 600_000),
+              timeSpentSeconds: 300,
+              comment: "backdated"
+            }]
+          }
+        })
+      )
+      expect(after.exit._tag).toBe("Success")
+      expect(blocked(after.world.stdout)).toContain("manual review")
+    }))
+
+  it.effect("refuses to mark an entry lengthened while the person was reading it, though its start stayed", () =>
+    Effect.gen(function*() {
+      const before = yield* run(agent(["--json", "--only", "jira"]), held({}))
+      const ledger = before.world.writtenFiles[LEDGER]
+      const { exit, world } = yield* run(
+        review,
+        held({ ...before.world.writtenFiles }, {
+          interactive: true,
+          promptInputs: confirm,
+          beforePromptInput: (world) => world.setJiraWorklogs({ "PROJ-5662": [{ ...manual, timeSpentSeconds: 1800 }] })
+        })
+      )
+      expect(exit._tag).toBe("Failure")
+      expect(output(world.stdout)).not.toContain("Marked")
+      expect(world.writtenFiles[LEDGER]).toBe(ledger)
+    }))
+
+  it.effect("a worklog that starts the day before is cleared only by reviewing the day it starts", () =>
+    Effect.gen(function*() {
+      // 23:55 to 00:05: it overlaps the next day but starts the day before.
+      const overnight = {
+        id: "10003",
+        started: iso(at(DAY.year, DAY.month, DAY.day, 0, 0) - 300_000),
+        timeSpentSeconds: 600,
+        comment: "overnight"
+      }
+      const options = { jiraWorklogs: { "PROJ-5662": [overnight] } }
+      const before = yield* run(agent(["--json", "--only", "jira"]), held({}, options))
+      expect(blocked(before.world.stdout)).toContain("manual review")
+
+      const sameDay = yield* run(
+        review,
+        held({ ...before.world.writtenFiles }, {
+          ...options,
+          interactive: true,
+          promptInputs: [[{ text: "0" }, "enter"]]
+        })
+      )
+      expect(sameDay.exit._tag).toBe("Success")
+      expect(output(sameDay.world.stdout)).toContain("review the window it starts in")
+      expect(output(sameDay.world.stdout)).toContain("No entries this review can clear; nothing marked.")
+      expect(sameDay.world.writtenFiles[LEDGER]).toBe(before.world.writtenFiles[LEDGER])
+      const stillHeld = yield* run(
+        agent(["--json", "--only", "jira"]),
+        held({ ...sameDay.world.writtenFiles }, options)
+      )
+      expect(blocked(stillHeld.world.stdout)).toContain("manual review")
+
+      const dayBefore = yield* run(
+        ["sync", "review", "--only", "jira", "--since", "2026-06-30", "--until", "2026-06-30"],
+        held({ ...before.world.writtenFiles }, { ...options, interactive: true, promptInputs: confirm })
+      )
+      expect(dayBefore.exit._tag).toBe("Success")
+      expect(output(dayBefore.world.stdout)).toContain("Marked Jira 2026-06-30..2026-06-30 reviewed")
+      const cleared = yield* run(
+        agent(["--json", "--only", "jira"]),
+        held({ ...dayBefore.world.writtenFiles }, options)
+      )
+      expect(blocked(cleared.world.stdout)).toBeUndefined()
+    }))
+
+  it.effect("rejects a day that is not on the calendar and marks nothing", () =>
+    Effect.gen(function*() {
+      for (const day of ["2026-02-30", "2026-13-01", "0026-07-01"]) {
+        const { exit, world } = yield* run(
+          ["sync", "review", "--only", "jira", "--since", day, "--until", day],
+          held({}, { interactive: true, promptInputs: confirm })
+        )
+        expect(exit._tag).toBe("Failure")
+        if (exit._tag === "Failure") expect(JSON.stringify(exit.cause)).toContain("YYYY-MM-DD")
+        expect(world.writtenFiles[LEDGER]).toBeUndefined()
+      }
     }))
 })
 
@@ -732,13 +884,14 @@ describe("jcf sync reconcile --agent: proposals", () => {
               end: iso(morning + 3600000)
             },
             {
+              id: "partial-clockify",
               description: "[PROJ-1] partial",
               start: iso(afternoon),
               end: iso(afternoon + 1800000)
             }
           ],
           jiraWorklogs: {
-            "PROJ-1": [{ started: iso(afternoon), timeSpentSeconds: 1800 }],
+            "PROJ-1": [{ id: "partial-jira", started: iso(afternoon), timeSpentSeconds: 1800 }],
             "PROJ-2": [{
               id: "corrected-jira",
               comment: `corrected\n${sourceMarker}`,
@@ -769,7 +922,30 @@ describe("jcf sync reconcile --agent: proposals", () => {
                 }
               ],
               pending: [],
-              observedUnbound: [],
+              observedUnbound: [
+                {
+                  provider: "clockify",
+                  scope: CLOCKIFY_SCOPE,
+                  entryId: "partial-clockify",
+                  startMs: afternoon,
+                  fingerprint: entryFingerprint({
+                    endMs: afternoon + 1_800_000,
+                    ticketKey: "PROJ-1",
+                    description: "[PROJ-1] partial"
+                  })
+                },
+                {
+                  provider: "jira",
+                  scope: JIRA_SCOPE,
+                  entryId: "partial-jira",
+                  startMs: afternoon,
+                  fingerprint: entryFingerprint({
+                    endMs: afternoon + 1_800_000,
+                    ticketKey: "PROJ-1",
+                    description: null
+                  })
+                }
+              ],
               bindings: [
                 {
                   provider: "clockify",
@@ -892,7 +1068,9 @@ describe("jcf sync reconcile --agent: proposals", () => {
       expect(chosen).toMatchObject({ jiraDelta: (30 * 60 + IDLE_CAP) - 600 })
     }))
 
-  it.effect("uses the smaller refreshed gap when provider time appears after approval", () =>
+  // Time logged by hand between approval and write lands in a window this run just reviewed. It
+  // could be a copy of what jcf is about to write, so both sides hold for a review instead.
+  it.effect("holds writes when provider time appears in the window after approval", () =>
     Effect.gen(function*() {
       const startMs = at(DAY.year, DAY.month, DAY.day, 10, 0)
       const endMs = startMs + 2700000
@@ -910,12 +1088,10 @@ describe("jcf sync reconcile --agent: proposals", () => {
         })
       )
 
-      expect(world.createdClockifyEntries).toHaveLength(1)
-      expect(
-        new Date(world.createdClockifyEntries[0]!.end ?? 0).getTime() -
-          new Date(world.createdClockifyEntries[0]!.start).getTime()
-      ).toBe(1200000)
-      expect(world.jiraWorklogs).toMatchObject([{ timeSpentSeconds: 1200 }])
+      expect(world.createdClockifyEntries).toEqual([])
+      expect(world.jiraWorklogs).toEqual([])
+      expect(output(world.stdout)).toContain("Clockify: Unlinked earlier provider entries need private manual review")
+      expect(output(world.stdout)).toContain("Jira: Unlinked earlier provider entries need private manual review")
     }))
 
   it.effect("refuses provider writes while another machine writer holds the guard", () =>
@@ -1681,8 +1857,23 @@ describe("jcf sync reconcile --agent: proposals", () => {
           transcripts: branchSession(),
           // Jira already holds 10 of the 30 minutes; Clockify holds none.
           jiraWorklogs: {
-            "PROJ-5662": [{ started: iso(at(DAY.year, DAY.month, DAY.day, 12, 0)), timeSpentSeconds: 600 }]
+            "PROJ-5662": [{
+              id: "earlier-jira",
+              started: iso(at(DAY.year, DAY.month, DAY.day, 12, 0)),
+              timeSpentSeconds: 600
+            }]
           },
+          writtenFiles: seenLedger({
+            jira: [{
+              entryId: "earlier-jira",
+              startMs: at(DAY.year, DAY.month, DAY.day, 12, 0),
+              fingerprint: entryFingerprint({
+                endMs: at(DAY.year, DAY.month, DAY.day, 12, 10),
+                ticketKey: "PROJ-5662",
+                description: null
+              })
+            }]
+          }),
           keep: [true]
         })
       )

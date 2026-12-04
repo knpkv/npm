@@ -1,6 +1,11 @@
 import { expect, it } from "@effect/vitest"
 import { Context, Deferred, Effect, Fiber, Layer } from "effect"
-import { type SourceIdentity, SourceLedger, type SourceWindow } from "../src/services/SourceLedger.js"
+import {
+  type ReviewedEntry,
+  type SourceIdentity,
+  SourceLedger,
+  type SourceWindow
+} from "../src/services/SourceLedger.js"
 import { FAKE_HOME, FAKE_USER_ID, FAKE_WORKSPACE_ID, makeFakeHeadless } from "../src/testing/fakeHeadless.js"
 
 const file = `${FAKE_HOME}/.jcf/source-consumption.v1.json`
@@ -316,15 +321,19 @@ it.effect("first-run migration refuses unmarked provider history and accepts onl
   return withLedger(fake, (ledger) =>
     Effect.gen(function*() {
       const window: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 10_000_000 }
-      const observed = [{ entryId: "legacy-entry", startMs: identity.startMs }]
+      const observed = [{ entryId: "legacy-entry", startMs: identity.startMs, fingerprint: "fp" }]
       expect((yield* Effect.flip(ledger.ensureWindow(window, observed, [])))._tag).toBe("SourceLedgerError")
       expect(fake.world.writtenFiles[file]).toBeUndefined()
       expect(
-        (yield* Effect.flip(ledger.ensureWindow(window, [{ entryId: "invalid-duration", startMs: identity.startMs }], [{
-          ...identity,
-          seconds: 1,
-          entryId: "invalid-duration"
-        }]))).message
+        (yield* Effect.flip(
+          ledger.ensureWindow(window, [{ entryId: "invalid-duration", startMs: identity.startMs, fingerprint: "fp" }], [
+            {
+              ...identity,
+              seconds: 1,
+              entryId: "invalid-duration"
+            }
+          ])
+        )).message
       ).toContain("Invalid consumption ledger update")
       expect(fake.world.writtenFiles[file]).toBeUndefined()
       yield* ledger.ensureWindow(window, observed, [{ ...identity, entryId: "legacy-entry" }])
@@ -340,15 +349,15 @@ it.effect("extends verified coverage for later ordinary entries but rejects new 
       const first: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 2_000_000 }
       const extended: SourceWindow = { ...first, toMs: 4_000_000 }
       const marker = { ...identity, entryId: "legacy-entry" }
-      const prior = { entryId: marker.entryId, startMs: identity.startMs }
+      const prior = { entryId: marker.entryId, startMs: identity.startMs, fingerprint: "fp" }
       yield* ledger.ensureWindow(first, [prior], [marker])
       expect(
         (yield* Effect.flip(ledger.ensureWindow({ ...first, fromMs: -1_000_000 }, [
           prior,
-          { entryId: "older-unmarked-entry", startMs: -500_000 }
+          { entryId: "older-unmarked-entry", startMs: -500_000, fingerprint: "fp" }
         ], [marker]))).message
       ).toContain("manual review")
-      const later = { entryId: "ordinary-later-entry", startMs: 3_000_000 }
+      const later = { entryId: "ordinary-later-entry", startMs: 3_000_000, fingerprint: "fp" }
       yield* ledger.ensureWindow(extended, [prior, later], [marker])
       expect((yield* ledger.read).reviewedWindows).toEqual([first, extended])
       expect((yield* ledger.read).observedUnbound).toEqual([{
@@ -358,7 +367,7 @@ it.effect("extends verified coverage for later ordinary entries but rejects new 
       }])
       expect(
         (yield* Effect.flip(ledger.ensureWindow({ ...first, fromMs: 5_000_000, toMs: 7_000_000 }, [
-          { entryId: "unreviewed-gap-tail", startMs: 6_000_000 }
+          { entryId: "unreviewed-gap-tail", startMs: 6_000_000, fingerprint: "fp" }
         ], []))).message
       ).toContain("manual review")
       const another = { ...extended, toMs: 5_000_000 }
@@ -368,7 +377,7 @@ it.effect("extends verified coverage for later ordinary entries but rejects new 
         (yield* Effect.flip(ledger.ensureWindow({ ...another, toMs: 6_000_000 }, [
           prior,
           later,
-          { entryId: "ambiguous-old-entry", startMs: 1_500_000 }
+          { entryId: "ambiguous-old-entry", startMs: 1_500_000, fingerprint: "fp" }
         ], [marker]))).message
       ).toContain("manual review")
     }))
@@ -377,8 +386,8 @@ it.effect("extends verified coverage for later ordinary entries but rejects new 
 it.effect("remembers an ordinary tail across restart and overlapping extensions without admitting a backdated entry", () => {
   const first = makeFakeHeadless({ writtenFiles: {} })
   const marker = { ...identity, entryId: "marked-entry" }
-  const marked = { entryId: marker.entryId, startMs: identity.startMs }
-  const ordinary = { entryId: "ordinary-entry", startMs: 3_000_000 }
+  const marked = { entryId: marker.entryId, startMs: identity.startMs, fingerprint: "fp" }
+  const ordinary = { entryId: "ordinary-entry", startMs: 3_000_000, fingerprint: "fp" }
   const initial: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 2_000_000 }
   return Effect.gen(function*() {
     yield* withLedger(first, (ledger) =>
@@ -396,7 +405,7 @@ it.effect("remembers an ordinary tail across restart and overlapping extensions 
           ...ordinary
         }])
         const before = restarted.world.writtenFiles[file]
-        const newlyBackdated = { entryId: "new-backdated-entry", startMs: 3_500_000 }
+        const newlyBackdated = { entryId: "new-backdated-entry", startMs: 3_500_000, fingerprint: "fp" }
         expect(
           (yield* Effect.flip(ledger.ensureWindow({ ...initial, toMs: 6_000_000 }, [
             marked,
@@ -414,7 +423,8 @@ it.effect("remembers an ordinary tail across restart and overlapping extensions 
         expect(restarted.world.writtenFiles[file]).toBe(before)
         yield* ledger.ensureWindow({ ...initial, toMs: 6_000_000 }, [marked, ordinary, {
           entryId: "new-forward-tail",
-          startMs: 5_500_000
+          startMs: 5_500_000,
+          fingerprint: "fp"
         }], [marker])
         expect((yield* ledger.read).observedUnbound).toHaveLength(2)
       }))
@@ -426,13 +436,14 @@ it.effect("keeps ordinary observations separate by provider and account", () => 
   const clockify: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 2_000_000 }
   const anotherAccount: SourceWindow = { ...clockify, scope: "synthetic-other-account" }
   const jira: SourceWindow = { ...clockify, provider: "jira", scope: "synthetic-jira-account" }
-  const prior = { entryId: "shared-provider-id", startMs: 1_000 }
+  const prior = { entryId: "shared-provider-id", startMs: 1_000, fingerprint: "fp" }
   return withLedger(fake, (ledger) =>
     Effect.gen(function*() {
       yield* ledger.ensureWindow(clockify, [prior], [{ ...identity, entryId: prior.entryId }])
       yield* ledger.ensureWindow({ ...clockify, toMs: 4_000_000 }, [prior, {
         entryId: "ordinary-tail",
-        startMs: 3_000_000
+        startMs: 3_000_000,
+        fingerprint: "fp"
       }], [{ ...identity, entryId: prior.entryId }])
       for (const other of [anotherAccount, jira]) {
         expect((yield* Effect.flip(ledger.ensureWindow(other, [prior], []))).message).toContain("manual review")
@@ -441,7 +452,8 @@ it.effect("keeps ordinary observations separate by provider and account", () => 
         provider: "clockify",
         scope: identity.scope,
         entryId: "ordinary-tail",
-        startMs: 3_000_000
+        startMs: 3_000_000,
+        fingerprint: "fp"
       }])
     }))
 })
@@ -459,14 +471,14 @@ it.effect("migrates strict v1 state on a successful write without inventing earl
       expect(fake.world.writtenFiles[file]).toBe(v1)
       expect(
         (yield* Effect.flip(ledger.ensureWindow({ ...initial, toMs: 4_000_000 }, [
-          { entryId: marker.entryId, startMs: identity.startMs },
-          { entryId: "unknown-old-entry", startMs: 1_500_000 }
+          { entryId: marker.entryId, startMs: identity.startMs, fingerprint: "fp" },
+          { entryId: "unknown-old-entry", startMs: 1_500_000, fingerprint: "fp" }
         ], [marker]))).message
       ).toContain("manual review")
       expect(fake.world.writtenFiles[file]).toBe(v1)
       yield* ledger.ensureWindow({ ...initial, toMs: 4_000_000 }, [
-        { entryId: marker.entryId, startMs: identity.startMs },
-        { entryId: "ordinary-tail", startMs: 3_000_000 }
+        { entryId: marker.entryId, startMs: identity.startMs, fingerprint: "fp" },
+        { entryId: "ordinary-tail", startMs: 3_000_000, fingerprint: "fp" }
       ], [marker])
       const migrated = yield* ledger.read
       expect(migrated.version).toBe(5)
@@ -476,7 +488,8 @@ it.effect("migrates strict v1 state on a successful write without inventing earl
         provider: "clockify",
         scope: identity.scope,
         entryId: "ordinary-tail",
-        startMs: 3_000_000
+        startMs: 3_000_000,
+        fingerprint: "fp"
       }])
     }))
 })
@@ -498,8 +511,8 @@ it.effect("does not admit a forward tail if v2-to-v3 migration cannot persist", 
   return withLedger(fake, (ledger) =>
     Effect.gen(function*() {
       const result = yield* Effect.flip(ledger.ensureWindow({ ...initial, toMs: 4_000_000 }, [
-        { entryId: marker.entryId, startMs: identity.startMs },
-        { entryId: "ordinary-tail", startMs: 3_000_000 }
+        { entryId: marker.entryId, startMs: identity.startMs, fingerprint: "fp" },
+        { entryId: "ordinary-tail", startMs: 3_000_000, fingerprint: "fp" }
       ], [marker]))
       expect(result._tag).toBe("SourceLedgerError")
       expect(fake.world.writtenFiles[file]).toBe(v2)
@@ -517,7 +530,7 @@ it.effect("leaves an interrupted migration for manual recovery instead of trusti
     Effect.gen(function*() {
       expect(
         (yield* Effect.flip(ledger.ensureWindow({ ...initial, toMs: 4_000_000 }, [
-          { entryId: "ordinary-tail", startMs: 3_000_000 }
+          { entryId: "ordinary-tail", startMs: 3_000_000, fingerprint: "fp" }
         ], [])))._tag
       ).toBe("SourceLedgerError")
       expect(fake.world.writtenFiles[file]).toBe(v1)
@@ -686,8 +699,8 @@ it.effect("holds an unreviewed window until the person marks it reviewed, then a
     Effect.gen(function*() {
       const window: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 4_000_000 }
       const observed = [
-        { entryId: "earlier-entry", startMs: 1_000_000 },
-        { entryId: "later-entry", startMs: 3_000_000 }
+        { entryId: "earlier-entry", startMs: 1_000_000, fingerprint: "seen-earlier" },
+        { entryId: "later-entry", startMs: 3_000_000, fingerprint: "seen-later" }
       ]
       expect((yield* Effect.flip(ledger.ensureWindow(window, observed, []))).message).toContain("manual review")
       expect(fake.world.writtenFiles[file]).toBeUndefined()
@@ -697,9 +710,18 @@ it.effect("holds an unreviewed window until the person marks it reviewed, then a
       // A second entry backdated into the reviewed window after the review still holds.
       expect(
         (yield* Effect.flip(
-          ledger.ensureWindow(window, [...observed, { entryId: "backdated", startMs: 2_000_000 }], [])
+          ledger.ensureWindow(
+            window,
+            [...observed, { entryId: "backdated", startMs: 2_000_000, fingerprint: "fp" }],
+            []
+          )
         ))
           .message
+      ).toContain("manual review")
+      // An entry edited since the review is not what was cleared.
+      const edited = { ...observed[1], entryId: "later-entry", startMs: 3_000_000, fingerprint: "edited" }
+      expect(
+        (yield* Effect.flip(ledger.ensureWindow(window, [observed[0] ?? edited, edited], []))).message
       ).toContain("manual review")
     }))
 })
@@ -712,19 +734,161 @@ it.effect("refuses a review that would unlink a claimed entry or reach outside i
       const claimed = { ...identity, entryId: "claimed-entry" }
       yield* ledger.ensureWindow({ ...window, toMs: 2_000_000 }, [{
         entryId: claimed.entryId,
-        startMs: claimed.startMs
+        startMs: claimed.startMs,
+        fingerprint: "fp"
       }], [
         claimed
       ])
       const before = fake.world.writtenFiles[file]
       expect(
-        (yield* Effect.flip(ledger.markReviewed(window, [{ entryId: "claimed-entry", startMs: identity.startMs }])))
+        (yield* Effect.flip(
+          ledger.markReviewed(window, [{ entryId: "claimed-entry", startMs: identity.startMs, fingerprint: "seen" }])
+        ))
           .message
       ).toBe("A reviewed entry is already linked to a session")
-      expect(
-        (yield* Effect.flip(ledger.markReviewed(window, [{ entryId: "late-entry", startMs: window.toMs }]))).message
-      ).toBe("Invalid provider review window")
+      for (const ordinary of [[{ entryId: "late-entry", startMs: window.toMs, fingerprint: "seen" }], []]) {
+        expect((yield* Effect.flip(ledger.markReviewed(window, ordinary))).message).toBe(
+          "Invalid provider review window"
+        )
+      }
       expect(before).toBeDefined()
+      expect(fake.world.writtenFiles[file]).toBe(before)
+    }))
+})
+
+it.effect("holds a marked entry new to reviewed history unless this ledger reserved that exact write", () => {
+  const fake = makeFakeHeadless({ writtenFiles: {} })
+  const window: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 2_000_000 }
+  const crashed: SourceIdentity = { ...identity, rowId: "2026-07-01:PROJ-3" }
+  const seen = (entryId: string) => ({ entryId, startMs: identity.startMs, fingerprint: "fp" })
+  const bound = { ...identity, entryId: "bound-write" }
+  const typed = { ...identity, entryId: "typed-marker" }
+  return withLedger(fake, (ledger) =>
+    Effect.gen(function*() {
+      yield* ledger.ensureWindow(window, [], [])
+      const before = fake.world.writtenFiles[file]
+      // A marker anyone typed into a provider entry after the review does not vouch for itself.
+      expect((yield* Effect.flip(ledger.ensureWindow(window, [seen(typed.entryId)], [typed]))).reason)
+        .toBe("review-required")
+      expect(fake.world.writtenFiles[file]).toBe(before)
+      yield* ledger.reserve(identity)
+      yield* ledger.bind(identity, bound.entryId)
+      yield* ledger.ensureWindow(window, [seen(bound.entryId)], [bound])
+      expect(
+        (yield* Effect.flip(ledger.ensureWindow(window, [seen(bound.entryId), seen(typed.entryId)], [bound, typed])))
+          .reason
+      ).toBe("review-required")
+      // A write that landed but was never bound still has its reserved identity, which vouches for it.
+      yield* ledger.reserve(crashed)
+      const landed = { ...crashed, entryId: "landed-write" }
+      yield* ledger.ensureWindow(window, [seen(bound.entryId), seen(landed.entryId)], [bound, landed])
+      expect((yield* ledger.read).bindings).toEqual([bound, landed])
+    }))
+})
+
+it.effect("holds an admitted entry edited at the same start and settles an unchanged window without the lock", () => {
+  const window: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 2_000_000 }
+  const extended: SourceWindow = { ...window, toMs: 4_000_000 }
+  const tail = { entryId: "ordinary-tail", startMs: 3_000_000, fingerprint: "seen" }
+  const first = makeFakeHeadless({ writtenFiles: {} })
+  return Effect.gen(function*() {
+    yield* withLedger(first, (ledger) =>
+      Effect.gen(function*() {
+        yield* ledger.ensureWindow(window, [], [])
+        yield* ledger.ensureWindow(extended, [tail], [])
+      }))
+    const before = first.world.writtenFiles[file]
+    const locked = makeFakeHeadless({
+      pidNamespaceInode: 777,
+      writtenFiles: {
+        ...first.world.writtenFiles,
+        [lock]: "held",
+        "/proc/self/stat": "456 (synthetic) R",
+        "/proc/456/stat": "456 (synthetic) R"
+      }
+    })
+    yield* withLedger(locked, (ledger) =>
+      Effect.gen(function*() {
+        yield* ledger.ensureWindow(extended, [tail], [])
+        yield* ledger.ensureWindow(window, [], [])
+        expect(
+          (yield* Effect.flip(ledger.ensureWindow(extended, [{ ...tail, fingerprint: "edited" }], []))).reason
+        ).toBe("review-required")
+        expect(
+          (yield* Effect.flip(ledger.ensureWindow({ ...extended, toMs: 6_000_000 }, [tail, {
+            entryId: "later-entry",
+            startMs: 5_000_000,
+            fingerprint: "seen"
+          }], []))).message
+        ).toContain("manual recovery")
+        expect(locked.world.writtenFiles[file]).toBe(before)
+        expect(locked.world.writtenFiles[lock]).toBe("held")
+      }))
+  })
+})
+
+it.effect("holds an entry noted before fingerprints were kept until it is reviewed again", () => {
+  const window: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 4_000_000 }
+  const legacy = JSON.stringify({
+    version: 5,
+    reviewedWindows: [window],
+    pending: [],
+    bindings: [],
+    observedUnbound: [{ provider: "clockify", scope: identity.scope, entryId: "noted-entry", startMs: 3_000_000 }],
+    replacementIntents: []
+  })
+  const fake = makeFakeHeadless({ writtenFiles: { [file]: legacy } })
+  return withLedger(fake, (ledger) =>
+    Effect.gen(function*() {
+      const entry = { entryId: "noted-entry", startMs: 3_000_000, fingerprint: "seen" }
+      expect((yield* Effect.flip(ledger.ensureWindow(window, [entry], []))).reason).toBe("review-required")
+      expect(fake.world.writtenFiles[file]).toBe(legacy)
+      yield* ledger.markReviewed(window, [entry])
+      yield* ledger.ensureWindow(window, [entry], [])
+    }))
+})
+
+it.effect("admits jcf's own by-hand entry in reviewed history only while it is unchanged, and never over a claim", () => {
+  const window: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 4_000_000 }
+  const fake = makeFakeHeadless({ writtenFiles: {} })
+  return withLedger(fake, (ledger) =>
+    Effect.gen(function*() {
+      const earlier = { entryId: "earlier-entry", startMs: 3_000_000, fingerprint: "seen-earlier" }
+      yield* ledger.markReviewed(window, [earlier])
+      const own = { entryId: "own-entry", startMs: 1_000_000, fingerprint: "written" }
+      // Without the note, an entry backdated into reviewed history holds.
+      expect((yield* Effect.flip(ledger.ensureWindow(window, [earlier, own], []))).reason).toBe("review-required")
+      yield* ledger.noteOwnWrite("clockify", identity.scope, own)
+      yield* ledger.ensureWindow(window, [earlier, own], [])
+      // Noting it again changes nothing; noting it differently is refused.
+      const noted = fake.world.writtenFiles[file]
+      yield* ledger.noteOwnWrite("clockify", identity.scope, own)
+      expect(fake.world.writtenFiles[file]).toBe(noted)
+      expect(
+        (yield* Effect.flip(ledger.noteOwnWrite("clockify", identity.scope, { ...own, fingerprint: "other" })))
+          .message
+      ).toBe("An own provider entry was already noted differently")
+      // Edited after jcf wrote it, it holds like any reviewed entry.
+      expect(
+        (yield* Effect.flip(ledger.ensureWindow(window, [earlier, { ...own, fingerprint: "edited" }], []))).reason
+      ).toBe("review-required")
+      // The note is per provider account: the same ID elsewhere is still unknown.
+      expect(
+        (yield* Effect.flip(
+          ledger.ensureWindow({ ...window, provider: "jira" }, [own], [])
+        )).reason
+      ).toBe("review-required")
+      yield* ledger.reserve(identity)
+      yield* ledger.bind(identity, "claimed-entry")
+      const before = fake.world.writtenFiles[file]
+      const refused: ReadonlyArray<readonly [ReviewedEntry, string]> = [
+        [{ ...own, entryId: "claimed-entry" }, "An own provider entry is already linked to a session"],
+        [{ ...own, entryId: "blank", fingerprint: "" }, "Invalid own provider entry"],
+        [{ ...own, entryId: " " }, "Invalid own provider entry"]
+      ]
+      for (const [entry, message] of refused) {
+        expect((yield* Effect.flip(ledger.noteOwnWrite("clockify", identity.scope, entry))).message).toBe(message)
+      }
       expect(fake.world.writtenFiles[file]).toBe(before)
     }))
 })
