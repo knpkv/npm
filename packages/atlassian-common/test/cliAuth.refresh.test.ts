@@ -318,6 +318,7 @@ const losingRaceClient = (status: number, body: string, landed: OAuthToken = rot
 
 const invalidGrant = () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 })
 const tooManyRequests = () => new Response("Too Many Requests", { status: 429 })
+const revoked = () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 403 })
 const granted = (name: string, expiresIn: number) =>
   new Response(
     JSON.stringify({
@@ -616,38 +617,89 @@ describe("Atlassian CLI token refresh", () => {
       })
     ))
 
-  // This instance refreshed B into A earlier and remembers it. Now A is rejected and a stale save puts B
-  // back: following B must not save and follow A again from that memory, which only repeats A's refusal.
-  it.live("asks for a login when a stale save restores a token this instance already refreshed", () =>
+  // This instance refreshed A into G earlier and remembers it. Now G is rejected and a stale save puts A
+  // back. Following A must not save G from that memory: that writes a rejected token over the stored one,
+  // and a failed write would replace the rejection with its own error. Nor may it follow G again, which
+  // only repeats G's refusal. No profile is written after the stale save.
+  it.live.each([
+    { name: "the store accepts writes", failWrite: false },
+    { name: "the next profiles write fails", failWrite: true }
+  ])(
+    "asks for a login when a stale save restores a token this instance already refreshed ($name)",
+    ({ failWrite }) =>
+      withMemoryHome(
+        Effect.gen(function*() {
+          const failNext = yield* Ref.make(false)
+          const store = memoryStore(undefined, failNextProfilesWrite(failNext))
+          yield* seedMemory(store, expiredToken)
+          const sent = yield* Ref.make<ReadonlyArray<string>>([])
+          const client = scriptedClient(sent, (refreshToken, attempt) =>
+            attempt > 1
+              ? Effect.succeed(tooManyRequests())
+              : refreshToken === "rotating-refresh"
+              ? Effect.succeed(granted("grant-1", 0))
+              : saveProfileToken(TOOL, expiredToken).pipe(
+                Effect.provide(store),
+                Effect.andThen(Ref.set(failNext, failWrite)),
+                Effect.as(invalidGrant())
+              ))
+          const auth = yield* memoryAuth(store, client)
+
+          const first = yield* auth.getAccessToken()
+          const error = yield* auth.getAccessToken().pipe(Effect.flip)
+
+          expect(Redacted.value(first)).toBe("grant-1-access")
+          expect(error).toMatchObject({ _tag: "LoginExpiredError", cause: { status: 400 } })
+          expect(yield* Ref.get(sent)).toEqual(["rotating-refresh", "grant-1-refresh"])
+          const stored = yield* loadActiveProfileToken(TOOL).pipe(Effect.provide(store))
+          expect(stored?.refresh_token).toBe("rotating-refresh")
+          expect(yield* Ref.get(failNext)).toBe(failWrite)
+        })
+      )
+  )
+
+  // As above, but a fresh login lands right after the recovery read took A. Before asking for a login, the
+  // caller pointed back at G reads the store once more and uses the fresh login.
+  it.live("uses a login stored after the recovery read when the refresh ends on a token it tried", () =>
     withMemoryHome(
       Effect.gen(function*() {
-        const store = memoryStore()
+        const { pauseNextRead, store } = yield* pausingStore
         yield* seedMemory(store, expiredToken)
+        const recovery = yield* Deferred.make<Effect.Success<typeof pauseNextRead>>()
         const sent = yield* Ref.make<ReadonlyArray<string>>([])
         const client = scriptedClient(sent, (refreshToken, attempt) =>
           attempt > 1
             ? Effect.succeed(tooManyRequests())
             : refreshToken === "rotating-refresh"
             ? Effect.succeed(granted("grant-1", 0))
-            : saveProfileToken(TOOL, expiredToken).pipe(Effect.provide(store), Effect.as(invalidGrant())))
+            : saveProfileToken(TOOL, expiredToken).pipe(
+              Effect.provide(store),
+              Effect.andThen(pauseNextRead),
+              Effect.flatMap((paused) => Deferred.succeed(recovery, paused)),
+              Effect.as(invalidGrant())
+            ))
         const auth = yield* memoryAuth(store, client)
 
-        const first = yield* auth.getAccessToken()
-        const error = yield* auth.getAccessToken().pipe(Effect.flip)
+        yield* auth.getAccessToken()
+        const second = yield* auth.getAccessToken().pipe(Effect.forkChild({ startImmediately: true }))
+        const paused = yield* Deferred.await(recovery)
+        yield* paused.reached // the recovery read holds A
+        yield* saveProfileToken(TOOL, reloggedToken).pipe(Effect.provide(store))
+        yield* paused.resume
 
-        expect(Redacted.value(first)).toBe("grant-1-access")
-        expect(error._tag).toBe("LoginExpiredError")
+        expect(Redacted.value(yield* Fiber.join(second))).toBe("relogin-access")
         expect(yield* Ref.get(sent)).toEqual(["rotating-refresh", "grant-1-refresh"])
       })
     ))
 
-  // C1's grant for A is rejected and it follows B, whose refresh C2 already owns. B is rejected too and a
-  // stale save puts A back. C2 never tried A and refreshes it; C1 did, so it asks for a login instead of
-  // following A again, whether it joined C2's claim or claimed B after it.
+  // C1's grant for A is revoked (403) and it follows B, whose refresh C2 already owns: C1 joins that claim.
+  // B is rejected (400) and a stale save puts A back. C2 never tried A and refreshes it; C1 did, so it asks
+  // for a login with B's rejection, the last grant on its path, instead of following A again. Had C1
+  // claimed B itself after C2 released it, it would have found A with only its own 403 to report.
   it.live("asks for a login when a joined refresh ends on a token the caller already tried", () =>
     withMemoryHome(
       Effect.gen(function*() {
-        const store = memoryStore()
+        const { pauseNextRead, store } = yield* pausingStore
         yield* seedMemory(store, expiredToken)
         const aIssued = yield* Deferred.make<void>()
         const aRelease = yield* Deferred.make<void>()
@@ -660,7 +712,7 @@ describe("Atlassian CLI token refresh", () => {
             : refreshToken === "rotating-refresh"
             ? Deferred.succeed(aIssued, undefined).pipe(
               Effect.andThen(Deferred.await(aRelease)),
-              Effect.as(invalidGrant())
+              Effect.as(revoked())
             )
             : Deferred.succeed(bIssued, undefined).pipe(
               Effect.andThen(Deferred.await(bRelease)),
@@ -674,11 +726,14 @@ describe("Atlassian CLI token refresh", () => {
         yield* saveProfileToken(TOOL, { ...rotatedToken, expires_at: 0 }).pipe(Effect.provide(store))
         const c2 = yield* auth.getAccessToken().pipe(Effect.flip, Effect.forkChild({ startImmediately: true }))
         yield* Deferred.await(bIssued)
+        const recovery = yield* pauseNextRead
         yield* Deferred.succeed(aRelease, undefined)
-        yield* Effect.sleep("50 millis") // C1 follows B and waits on C2's claim
+        yield* recovery.reached // C1's recovery read holds B
+        yield* recovery.resume
+        yield* Effect.yieldNow // C1 runs on from that read into C2's claim before this fiber resumes
         yield* Deferred.succeed(bRelease, undefined)
 
-        expect((yield* Fiber.join(c1))._tag).toBe("LoginExpiredError")
+        expect(yield* Fiber.join(c1)).toMatchObject({ _tag: "LoginExpiredError", cause: { status: 400 } })
         expect(yield* Fiber.join(c2)).toMatchObject({ _tag: "OAuthError", status: 429 })
         expect(yield* Ref.get(sent)).toEqual(["rotating-refresh", "rotated-elsewhere-refresh", "rotating-refresh"])
       })
@@ -686,11 +741,12 @@ describe("Atlassian CLI token refresh", () => {
 
   // C1's grant for A is rate-limited and it follows B; C3 starts on B and joins that claim. B is rejected
   // and the store holds A again, logged in afresh with a minute left. Both callers use it: C1 tried A's
-  // refresh token, but A's access token works, and C3 never tried A at all.
+  // refresh token, but A's access token works, and C3 never tried A at all. A login stored after C1's
+  // recovery read reaches neither: C3 takes A from the joined claim, not from a read of its own.
   it.live("hands every caller of a joined refresh the stored token whose access token still works", () =>
     withMemoryHome(
       Effect.gen(function*() {
-        const store = memoryStore()
+        const { pauseNextRead, store } = yield* pausingStore
         yield* seedMemory(store, expiredToken)
         const now = yield* Clock.currentTimeMillis
         const restored = { ...expiredToken, access_token: "restored-access", expires_at: now + 60_000 }
@@ -714,9 +770,16 @@ describe("Atlassian CLI token refresh", () => {
 
         const c1 = yield* auth.getAccessToken().pipe(Effect.forkChild({ startImmediately: true }))
         yield* Deferred.await(bIssued)
+        const start = yield* pauseNextRead
         const c3 = yield* auth.getAccessToken().pipe(Effect.forkChild({ startImmediately: true }))
-        yield* Effect.sleep("50 millis") // C3 reads B and waits on C1's claim
+        yield* start.reached // C3's read holds B
+        yield* start.resume
+        yield* Effect.yieldNow // C3 runs on from that read into C1's claim before this fiber resumes
+        const recovery = yield* pauseNextRead
         yield* Deferred.succeed(bRelease, undefined)
+        yield* recovery.reached // C1's recovery read holds the restored A
+        yield* saveProfileToken(TOOL, reloggedToken).pipe(Effect.provide(store))
+        yield* recovery.resume
 
         expect(Redacted.value(yield* Fiber.join(c1))).toBe("restored-access")
         expect(Redacted.value(yield* Fiber.join(c3))).toBe("restored-access")
