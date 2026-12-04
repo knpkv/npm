@@ -129,7 +129,7 @@ const makeReadClient = (
   streamPullRequests: () => Stream.empty
 })
 
-const ClaudeResultFixture = Schema.Struct({
+export const ClaudeResultFixture = Schema.Struct({
   is_error: Schema.Boolean,
   result: Schema.optional(Schema.String),
   structured_output: Schema.Unknown,

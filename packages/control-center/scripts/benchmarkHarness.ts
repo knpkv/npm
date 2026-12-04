@@ -116,7 +116,7 @@ export const ControlCenterBenchmarkMachine = Schema.Struct({
 /** Decoded machine metadata carried by every benchmark report. */
 export type ControlCenterBenchmarkMachine = typeof ControlCenterBenchmarkMachine.Type
 
-const BenchmarkOperationOutcome = Schema.Struct({
+export const BenchmarkOperationOutcome = Schema.Struct({
   batchCount: PositiveInteger,
   maximumBatchSize: PositiveInteger,
   processedCount: PositiveInteger,
