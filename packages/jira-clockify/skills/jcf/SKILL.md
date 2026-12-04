@@ -210,5 +210,9 @@ jcf watch claude --interval 60
    proposals to the user; only they should decide which rows to write. `--ticket <keys> --yes`
    writes every offered row for those keys in the window, so use it only when the user approves all
    of them (a sprint, a release). If they picked some rows (one day of a ticket), narrow `--since`
-   and `--until` to exactly those days first.
+   and `--until` to exactly those days first. `--yes` recomputes the rows rather than replaying the
+   preview: a `--ticket` preview's split is approximate, and a session that ended after the preview
+   is new. So the write can differ from what the user approved. Get the approval for the tickets
+   and days, then compare each row the `--yes` run prints with the preview and report every
+   difference (a new row, another amount) to the user.
    There is no attribution cache, so a `--json` preview first pays every Coding Agent call twice.
