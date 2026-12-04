@@ -48,14 +48,16 @@ it("authenticates streamed reads and sends real engine stages before the retaine
         })).join("\n")
     }
   })
+  // The handler is built before the first request, so the week is reviewed before any read.
+  const seeded = Layer.effectDiscard(reviewSeededWeek(new Date(2026, 8, 7, 12))).pipe(Layer.provide(fake.layer))
   const app = application.pipe(
     Layer.provide(fake.layer),
+    Layer.provide(seeded),
     Layer.provideMerge(Layer.succeed(OwnerSession.OwnerSession, secrets)),
     Layer.provide(Etag.layer),
     Layer.provideMerge(NodeServices.layer),
     Layer.provide(HttpPlatform.layer.pipe(Layer.provide(NodeServices.layer)))
   )
-  await Effect.runPromise(reviewSeededWeek(new Date(2026, 8, 7, 12)).pipe(Effect.provide(fake.layer)))
   const web = HttpRouter.toWebHandler(app, { disableLogger: true })
   try {
     // No code exists until one is minted, which the server does only once it is listening.

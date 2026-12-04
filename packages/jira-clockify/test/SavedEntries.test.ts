@@ -6,8 +6,13 @@ import * as TestClock from "effect/testing/TestClock"
 import { marker } from "../src/agent/sourceConsumption.js"
 import { make as providerSnapshots, ProviderSnapshotError } from "../src/services/ProviderSnapshots.js"
 import { ReconcileService } from "../src/services/ReconcileService.js"
-import { layer as savedLayer, type RecordedEntry, SavedEntries } from "../src/services/SavedEntries.js"
-import { SourceLedger, SourceLedgerError } from "../src/services/SourceLedger.js"
+import {
+  jiraWorklogDescription,
+  layer as savedLayer,
+  type RecordedEntry,
+  SavedEntries
+} from "../src/services/SavedEntries.js"
+import { entryFingerprint, SourceLedger, SourceLedgerError } from "../src/services/SourceLedger.js"
 import { FAKE_HOME, makeFakeHeadless } from "../src/testing/fakeHeadless.js"
 import { localDay } from "../src/utils/time.js"
 
@@ -274,6 +279,66 @@ describe("saved entries", () => {
       expect(fake.world.updatedJiraWorklogs).toEqual([])
       expect(fake.world.updatedClockifyEntries).toEqual([])
     }).pipe(Effect.provide(fake.layer))
+  })
+
+  it.effect("writes link targets, card URLs and media into Jira text, so a changed card changes the fingerprint", () => {
+    const comment = (cardUrl: string) => ({
+      type: "doc",
+      version: 1,
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "see " },
+            { type: "inlineCard", attrs: { url: cardUrl } },
+            { type: "text", text: " and " },
+            { type: "text", text: "docs", marks: [{ type: "link", attrs: { href: "https://docs.example/a" } }] },
+            { type: "text", text: " " },
+            {
+              type: "text",
+              text: "https://same.example",
+              marks: [{ type: "link", attrs: { href: "https://same.example" } }]
+            }
+          ]
+        },
+        { type: "mediaSingle", content: [{ type: "media", attrs: { type: "file", id: "media-1" } }] },
+        { type: "blockCard", attrs: {} }
+      ]
+    })
+    // The same document with every object's keys in another order.
+    const reordered = (cardUrl: string) => ({
+      content: [
+        {
+          content: [
+            { text: "see ", type: "text" },
+            { attrs: { url: cardUrl }, type: "inlineCard" },
+            { text: " and ", type: "text" },
+            { marks: [{ attrs: { href: "https://docs.example/a" }, type: "link" }], text: "docs", type: "text" },
+            { text: " ", type: "text" },
+            {
+              marks: [{ attrs: { href: "https://same.example" }, type: "link" }],
+              text: "https://same.example",
+              type: "text"
+            }
+          ],
+          type: "paragraph"
+        },
+        { content: [{ attrs: { id: "media-1", type: "file" }, type: "media" }], type: "mediaSingle" },
+        { attrs: {}, type: "blockCard" }
+      ],
+      version: 1,
+      type: "doc"
+    })
+    const fingerprint = (description: string | null) => entryFingerprint({ endMs, ticketKey: "PROJ-1", description })
+    return Effect.gen(function*() {
+      const first = yield* jiraWorklogDescription(comment("https://jira.example/browse/PROJ-1"))
+      expect(first).toBe(
+        "see https://jira.example/browse/PROJ-1 and docs (https://docs.example/a) https://same.example\n[media media-1]\n[card]"
+      )
+      expect(yield* jiraWorklogDescription(reordered("https://jira.example/browse/PROJ-1"))).toBe(first)
+      const moved = yield* jiraWorklogDescription(comment("https://jira.example/browse/PROJ-2"))
+      expect(fingerprint(moved)).not.toBe(fingerprint(first))
+    })
   })
 
   it.effect("reads ADF mention and emoji labels with exact whitespace and preserves raw ADF on time-only edits", () => {

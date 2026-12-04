@@ -136,8 +136,12 @@ cleared by reviewing the window it starts in. A marked entry that appears after 
 system also holds unless jcf reserved that exact write itself. Entries jcf writes by hand itself (a
 web manual entry, a classic copy) count as reviewed while unchanged, from the first run on. A Jira
 write counts only after jcf reads it back from the same site and account it wrote to and finds it as
-written; a login switched mid-run, an edit in between, or a reply without a worklog ID leaves it held.
-Anything else added to reviewed history holds. Ticket keys and descriptions are printed with control
+written; after a login switched mid-run, an edit in between, or a reply without a worklog ID it counts
+like an entry added by hand: it holds within days already reviewed, and on later days it is ordinary
+time. Anything else added to reviewed history holds. A first run on a system that holds keeps the
+session markers it saw then; a marked entry added while it waits needs a write jcf reserved. Jira
+comment text includes link targets, card URLs and media references, so changing a link or card counts
+as rewording. Ticket keys and descriptions are printed with control
 and bidirectional characters shown as `\u{…}`, so an entry cannot redraw the screen you count from.
 
 It runs only when input and output are both a terminal, which stops an agent or a pipe from reading
@@ -238,11 +242,12 @@ edits, including removal of the source suffix, do not reset its consumed seconds
 read still observes genuine duration changes and deletions. The suffix can import a legacy entry on
 first read, but text alone does not override an existing ID binding.
 
-The same private file now stores version 5: it also remembers the IDs and original starts of ordinary
+The same private file now stores version 6: it also remembers the IDs and original starts of ordinary
 entries seen in a newly reviewed forward interval, separately by provider and account. Repeated or
 overlapping review can recognize those entries. A new unmarked entry in older coverage or a changed
 start for a remembered ID needs manual review; the tool does not infer its origin from a timestamp.
-Versions 1 through 4 upgrade only on a successful atomic write. Versions 1 and 2 load without
+It also records which provider accounts jcf has read once, so a first run that holds keeps only the
+session markers it saw. Versions 1 through 5 upgrade only on a successful atomic write. Versions 1 and 2 load without
 inventing ordinary entries; earlier versions never invent replacement intents or Jira creation
 checkpoints. New Clockify evidence is scoped to the configured endpoint, workspace, and user verified by
 that credential. Older Clockify scopes cannot prove the endpoint: affected windows, observations,
@@ -250,12 +255,14 @@ pending intents, and bindings remain intact and held for private manual review. 
 the endpoint nor editing a description turns them into a fresh empty account. Jira evidence remains
 independent.
 
-First use with earlier unmarked entries fails closed. Review the affected provider/window privately,
-back up the ledger, then record the exact reviewed window, provider/account-scoped ordinary entry
-IDs and starts, and any recoverable entry-ID bindings in its versioned JSON. If those facts cannot
-be recovered, leave the window held; do not guess links or paste account and entry IDs into tickets
-or logs. A pending intent means a create may have succeeded before its ID was recorded: verify the provider entry before
-resolving it, or leave the window held. Removing the ledger or pending intent is not a safe retry.
+First use with earlier unmarked entries fails closed. Clear it with `jcf sync review` for that
+provider and window (see above); never edit the ledger by hand to review ordinary entries. Two cases
+need private hand work instead. A pending intent means a create may have succeeded before its ID was
+recorded: verify the provider entry before resolving it, or leave the window held. Older Clockify
+scopes that cannot prove the endpoint: back up the ledger, then move only entry-ID bindings you can
+verify under the current scope; if those facts cannot be recovered, leave the window held. Do not
+guess links or paste account and entry IDs into tickets or logs. Removing the ledger or pending
+intent is not a safe retry.
 On Linux, a lock whose recorded process has ended in the same PID namespace can be recovered under
 an exclusive recovery guard. Legacy, unreadable, or uncertain locks and leftover temporary ledger
 files still need private manual review; never remove a lock while its holder may be running.

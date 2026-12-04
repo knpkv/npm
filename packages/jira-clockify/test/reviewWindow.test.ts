@@ -87,8 +87,29 @@ describe("reviewLines", () => {
     expect(lines[1]).toContain("PROJ-1\\u{7}")
     expect(lines[1]).toContain("ok\\u{1b}[2Jcleared\\u{9b}31m \\u{202e}evil\\u{2066}x\\u{200f}")
     for (const line of lines) {
-      expect(line).not.toMatch(/[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/u)
+      expect(line).not.toMatch(/[\p{Cc}\p{Bidi_Control}]/u)
     }
     expect(printable("Zoë 東京 🚀 – ok")).toBe("Zoë 東京 🚀 – ok")
+  })
+
+  // Every Unicode bidi control, the Arabic letter mark included, is escaped; Arabic letters around
+  // it stay readable.
+  it.each([
+    0x061c,
+    0x200e,
+    0x200f,
+    0x202a,
+    0x202b,
+    0x202c,
+    0x202d,
+    0x202e,
+    0x2066,
+    0x2067,
+    0x2068,
+    0x2069
+  ])("escapes bidi control code point %i next to Arabic text", (codePoint) => {
+    expect(printable(`مرحبا${String.fromCodePoint(codePoint)}عالم`)).toBe(
+      `مرحبا\\u{${codePoint.toString(16)}}عالم`
+    )
   })
 })

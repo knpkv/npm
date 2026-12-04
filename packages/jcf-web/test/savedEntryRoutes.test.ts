@@ -162,8 +162,11 @@ const makeApplication = async (options: {
       })
     })
   ).pipe(Layer.provide(fake.layer))
+  // The handler is built before the first request, so the week is reviewed before any read.
+  const seeded = Layer.effectDiscard(reviewSeededWeek(new Date(2026, 8, 7, 12))).pipe(Layer.provide(fake.layer))
   const app = application.pipe(
     Layer.provide(updates),
+    Layer.provide(seeded),
     Layer.provide(attributor),
     Layer.provide(engine),
     Layer.provide(fake.layer),
@@ -173,7 +176,6 @@ const makeApplication = async (options: {
     Layer.provide(HttpPlatform.layer.pipe(Layer.provide(NodeServices.layer))),
     Layer.provide(clockLayer)
   )
-  await Effect.runPromise(reviewSeededWeek(new Date(2026, 8, 7, 12)).pipe(Effect.provide(fake.layer)))
   const web = HttpRouter.toWebHandler(app, { disableLogger: true })
   const get = (path: string) =>
     web.handler(new Request(`${origin}${path}`, { headers: { cookie: secrets.sessionCookie } }))

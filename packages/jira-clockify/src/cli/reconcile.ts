@@ -58,6 +58,20 @@ const isYmd = (s: string): boolean => {
   return days !== undefined && day >= 1 && day <= days
 }
 
+const MINUTE_MS = 60_000
+const DAY_MS = 24 * 60 * MINUTE_MS
+
+/**
+ * Whether `atMs` cleanly splits the local days before `day` from `day` and later: within a day either
+ * side, every minute before it is an earlier day and every minute from it on is `day` or later. A
+ * clock turned back across midnight (Goose Bay's 1988-10-30 00:01 back to 22:01) breaks this, and a
+ * window ending or starting there would leave part of a day it names outside, or take in part of a
+ * day it does not.
+ */
+const cleanDayEdge = (atMs: number, day: string): boolean =>
+  Array.from({ length: (2 * DAY_MS) / MINUTE_MS }, (_, i) => atMs - DAY_MS + i * MINUTE_MS)
+    .every((t) => (t < atMs) === (localDay(new Date(t)) < day))
+
 /**
  * Resolve the reconcile window from flags (local-day aligned, half-open `[from, to)`):
  * `--since/--until` (custom) wins, else `--week` (last 7 days incl. today), else today.
@@ -82,7 +96,17 @@ export const resolvePeriod = (opts: {
     // rather than quietly covering a day the person did not type.
     const skipped = [fromDay, toDay].find((day) => localDay(startOfDay(day)) !== day)
     if (skipped !== undefined) return { error: `${skipped} does not exist in this time zone.` }
-    return { from: startOfDay(fromDay), to: endExclusive(toDay) }
+    const from = startOfDay(fromDay)
+    const to = endExclusive(toDay)
+    // A day the clock re-entered after midnight comes in two pieces; refuse it as a bound rather
+    // than cover half of it.
+    const split = !cleanDayEdge(from.getTime(), fromDay) ?
+      fromDay
+      : !cleanDayEdge(to.getTime(), localDay(to)) ?
+      toDay
+      : undefined
+    if (split !== undefined) return { error: `${split} is split in two by a clock change in this time zone.` }
+    return { from, to }
   }
   if (opts.week) {
     const todayStart = startOfDay(localDay(today))

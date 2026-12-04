@@ -3652,7 +3652,7 @@ describe("jcf sync reconcile <direction>", () => {
     jiraCreatedAtMs: Schema.optionalKey(Schema.Number)
   }))
   const decodeLedgerEvidence = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({
-    version: Schema.Literal(5),
+    version: Schema.Literal(6),
     reviewedWindows: Schema.Array(Schema.Unknown),
     pending: Schema.Array(LedgerIdentityEvidence),
     bindings: Schema.Array(LedgerBindingEvidence),

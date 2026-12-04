@@ -43,7 +43,7 @@ const notCleared = {
  */
 export const printable = (text: string): string =>
   text.replace(
-    /[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,
+    /[\p{Cc}\p{Bidi_Control}]/gu,
     (char) => `\\u{${char.codePointAt(0)?.toString(16) ?? ""}}`
   )
 

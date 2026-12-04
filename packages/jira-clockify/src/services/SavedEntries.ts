@@ -72,7 +72,13 @@ const providerError = (cause: unknown) => {
 interface AdfNode {
   readonly type: string
   readonly text?: string
-  readonly attrs?: { readonly text?: string; readonly shortName?: string }
+  readonly attrs?: {
+    readonly text?: string
+    readonly shortName?: string
+    readonly url?: string
+    readonly id?: string
+  }
+  readonly marks?: ReadonlyArray<{ readonly type: string; readonly attrs?: { readonly href?: string } }>
   readonly content?: ReadonlyArray<AdfNode>
 }
 const AdfNode: Schema.Codec<AdfNode> = Schema.Struct({
@@ -80,21 +86,40 @@ const AdfNode: Schema.Codec<AdfNode> = Schema.Struct({
   text: Schema.optionalKey(Schema.String),
   attrs: Schema.optionalKey(Schema.Struct({
     text: Schema.optionalKey(Schema.String),
-    shortName: Schema.optionalKey(Schema.String)
+    shortName: Schema.optionalKey(Schema.String),
+    url: Schema.optionalKey(Schema.String),
+    id: Schema.optionalKey(Schema.String)
   })),
+  marks: Schema.optionalKey(Schema.Array(Schema.Struct({
+    type: Schema.String,
+    attrs: Schema.optionalKey(Schema.Struct({ href: Schema.optionalKey(Schema.String) }))
+  }))),
   content: Schema.optionalKey(Schema.Array(Schema.suspend(() => AdfNode)))
 })
 
+const cardTypes: ReadonlyArray<string> = ["inlineCard", "blockCard", "embedCard"]
+
 /**
  * Read text and mention/emoji labels without trimming or inserting spaces between inline nodes.
- * Missing labels get explicit markers. Cards, media and other embeds have no text representation
- * here; time-only edits retain them because the update omits the original comment entirely.
+ * Missing labels get explicit markers. Link targets, card URLs and media references are written out
+ * too: this text is what a review shows and what an entry's fingerprint compares, so a changed link
+ * or card holds a reviewed entry like changed words do. Formatting alone (bold, panels) changes
+ * nothing shown and is not compared. Time-only edits keep the original ADF because the update omits
+ * the comment entirely.
  */
 const adfText = (node: AdfNode): string => {
-  if (node.text !== undefined) return node.text
+  if (node.text !== undefined) {
+    const href = node.marks?.find((mark) => mark.type === "link")?.attrs?.href
+    return href === undefined || href === node.text ? node.text : `${node.text} (${href})`
+  }
   if (node.type === "hardBreak") return "\n"
   if (node.type === "mention") return node.attrs?.text ?? "[mention]"
   if (node.type === "emoji") return node.attrs?.text ?? node.attrs?.shortName ?? "[emoji]"
+  if (cardTypes.includes(node.type)) return node.attrs?.url ?? "[card]"
+  if (node.type === "media") {
+    const reference = node.attrs?.url ?? node.attrs?.id
+    return reference === undefined ? "[media]" : `[media ${reference}]`
+  }
   const separator = node.type === "doc" || node.type === "bulletList" || node.type === "orderedList" ? "\n" : ""
   return (node.content ?? []).map(adfText).join(separator)
 }

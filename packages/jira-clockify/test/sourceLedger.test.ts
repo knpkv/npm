@@ -147,7 +147,7 @@ it.effect("keeps a Jira provider-created checkpoint with the exact binding acros
     yield* withLedger(restarted, (ledger) =>
       Effect.gen(function*() {
         const stored = yield* ledger.read
-        expect(stored.version).toBe(5)
+        expect(stored.version).toBe(6)
         expect(stored.pending).toEqual([])
         expect(stored.bindings).toEqual([{
           ...jiraIdentity,
@@ -172,7 +172,7 @@ it.effect("migrates old bindings without inventing a Jira checkpoint or releasin
   return withLedger(fake, (ledger) =>
     Effect.gen(function*() {
       const loaded = yield* ledger.read
-      expect(loaded.version).toBe(5)
+      expect(loaded.version).toBe(6)
       expect(loaded.bindings).toEqual([oldBinding])
       expect(loaded.pending).toEqual([pending])
       expect(fake.world.writtenFiles[file]).toBe(original)
@@ -271,7 +271,7 @@ it.effect("preserves all four legacy Clockify evidence classes through a strict 
   return withLedger(fake, (ledger) =>
     Effect.gen(function*() {
       const loaded = yield* ledger.read
-      expect(loaded.version).toBe(5)
+      expect(loaded.version).toBe(6)
       expect(loaded.reviewedWindows).toEqual([window])
       expect(loaded.observedUnbound).toHaveLength(1)
       expect(loaded.pending).toEqual([oldIdentity])
@@ -318,27 +318,94 @@ it.effect("does not repeat a pending remote write or treat malformed storage as 
 
 it.effect("first-run migration refuses unmarked provider history and accepts only verified markers", () => {
   const fake = makeFakeHeadless({ writtenFiles: {} })
+  const window: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 10_000_000 }
+  const observed = [{ entryId: "legacy-entry", startMs: identity.startMs, fingerprint: "fp" }]
+  const unmarked = makeFakeHeadless({ writtenFiles: {} })
+  return withLedger(unmarked, (ledger) =>
+    Effect.gen(function*() {
+      expect((yield* Effect.flip(ledger.ensureWindow(window, observed, []))).reason).toBe("review-required")
+      expect((yield* ledger.read).reviewedWindows).toEqual([])
+    })).pipe(Effect.andThen(withLedger(fake, (ledger) =>
+      Effect.gen(function*() {
+        expect(
+          (yield* Effect.flip(
+            ledger.ensureWindow(
+              window,
+              [{ entryId: "invalid-duration", startMs: identity.startMs, fingerprint: "fp" }],
+              [
+                {
+                  ...identity,
+                  seconds: 1,
+                  entryId: "invalid-duration"
+                }
+              ]
+            )
+          )).message
+        ).toContain("Invalid consumption ledger update")
+        expect(fake.world.writtenFiles[file]).toBeUndefined()
+        yield* ledger.ensureWindow(window, observed, [{ ...identity, entryId: "legacy-entry" }])
+        expect((yield* ledger.read).bindings).toEqual([{ ...identity, entryId: "legacy-entry" }])
+        expect((yield* ledger.read).reviewedWindows).toEqual([window])
+      }))))
+})
+
+it.effect("a held first scan keeps the markers it saw and holds a marker typed while it waits", () => {
+  const window: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 10_000_000 }
+  const typed: SourceIdentity = {
+    ...identity,
+    rowId: "2026-07-01:PROJ-3",
+    sourceStartMs: 2_000_000,
+    startMs: 2_000_000,
+    endMs: 2_600_000,
+    seconds: 600
+  }
+  const legacy = { entryId: "legacy-entry", startMs: identity.startMs, fingerprint: "fp" }
+  const plain = { entryId: "plain-entry", startMs: typed.startMs, fingerprint: "fp" }
+  const legacyMarker = { ...identity, entryId: legacy.entryId }
+  const typedMarker = { ...typed, entryId: plain.entryId }
+  const fake = makeFakeHeadless({ writtenFiles: {} })
   return withLedger(fake, (ledger) =>
     Effect.gen(function*() {
-      const window: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 10_000_000 }
-      const observed = [{ entryId: "legacy-entry", startMs: identity.startMs, fingerprint: "fp" }]
-      expect((yield* Effect.flip(ledger.ensureWindow(window, observed, [])))._tag).toBe("SourceLedgerError")
-      expect(fake.world.writtenFiles[file]).toBeUndefined()
-      expect(
-        (yield* Effect.flip(
-          ledger.ensureWindow(window, [{ entryId: "invalid-duration", startMs: identity.startMs, fingerprint: "fp" }], [
-            {
-              ...identity,
-              seconds: 1,
-              entryId: "invalid-duration"
-            }
-          ])
-        )).message
-      ).toContain("Invalid consumption ledger update")
-      expect(fake.world.writtenFiles[file]).toBeUndefined()
-      yield* ledger.ensureWindow(window, observed, [{ ...identity, entryId: "legacy-entry" }])
-      expect((yield* ledger.read).bindings).toEqual([{ ...identity, entryId: "legacy-entry" }])
-      expect((yield* ledger.read).reviewedWindows).toEqual([window])
+      expect((yield* Effect.flip(ledger.ensureWindow(window, [legacy, plain], [legacyMarker]))).reason)
+        .toBe("review-required")
+      const held = yield* ledger.read
+      expect(held.bindings).toEqual([legacyMarker])
+      expect(held.scannedScopes).toEqual([{ provider: "clockify", scope: identity.scope }])
+      expect(held.reviewedWindows).toEqual([])
+      const before = fake.world.writtenFiles[file]
+      // Typing a marker into the entry that held does not make it a first-scan import.
+      expect((yield* Effect.flip(ledger.ensureWindow(window, [legacy, plain], [legacyMarker, typedMarker]))).reason)
+        .toBe("review-required")
+      expect(fake.world.writtenFiles[file]).toBe(before)
+    }))
+})
+
+it.effect("keeps a v5 ledger's replacement intents when it reads it as v6", () => {
+  const intent = {
+    _tag: "Pending",
+    provider: "jira",
+    scope: "jira-scope",
+    entryId: "original",
+    originalTicketKey: "PROJ-1",
+    ticketKey: "PROJ-2",
+    startMs: 1_000,
+    endMs: 2_000,
+    description: "moved"
+  }
+  const stored = JSON.stringify({
+    version: 5,
+    reviewedWindows: [],
+    pending: [],
+    bindings: [],
+    observedUnbound: [],
+    replacementIntents: [intent]
+  })
+  return withLedger(makeFakeHeadless({ writtenFiles: { [file]: stored } }), (ledger) =>
+    Effect.gen(function*() {
+      const read = yield* ledger.read
+      expect(read.version).toBe(6)
+      expect(read.replacementIntents).toEqual([intent])
+      expect(read.scannedScopes).toEqual([])
     }))
 })
 
@@ -466,7 +533,7 @@ it.effect("migrates strict v1 state on a successful write without inventing earl
   return withLedger(fake, (ledger) =>
     Effect.gen(function*() {
       const loaded = yield* ledger.read
-      expect(loaded.version).toBe(5)
+      expect(loaded.version).toBe(6)
       expect(loaded.observedUnbound).toEqual([])
       expect(fake.world.writtenFiles[file]).toBe(v1)
       expect(
@@ -481,7 +548,7 @@ it.effect("migrates strict v1 state on a successful write without inventing earl
         { entryId: "ordinary-tail", startMs: 3_000_000, fingerprint: "fp" }
       ], [marker])
       const migrated = yield* ledger.read
-      expect(migrated.version).toBe(5)
+      expect(migrated.version).toBe(6)
       expect(migrated.pending).toEqual([identity])
       expect(migrated.bindings).toEqual([marker])
       expect(migrated.observedUnbound).toEqual([{
@@ -708,7 +775,10 @@ it.effect("holds an unreviewed window until the person marks it reviewed, then a
         { entryId: "later-entry", startMs: 3_000_000, fingerprint: "seen-later" }
       ]
       expect((yield* Effect.flip(ledger.ensureWindow(window, observed, []))).message).toContain("manual review")
-      expect(fake.world.writtenFiles[file]).toBeUndefined()
+      // The hold only ends the first scan; nothing it saw becomes reviewed.
+      const held = yield* ledger.read
+      expect(held.reviewedWindows).toEqual([])
+      expect(held.observedUnbound).toEqual([])
       yield* ledger.markReviewed(window, observed)
       expect((yield* ledger.read).reviewedWindows).toEqual([window])
       yield* ledger.ensureWindow(window, observed, [])

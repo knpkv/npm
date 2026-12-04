@@ -405,8 +405,13 @@ export interface FakeHeadlessOptions {
   readonly afterClockifyWrite?: ((world: FakeWorld) => void) | undefined
   /** Test-only boundary after Jira accepts a worklog POST and before its response reaches jcf. */
   readonly afterJiraWrite?:
-    | ((world: FakeWorld, posted: { readonly issueKey: string; readonly id: string }) => void)
+    | ((
+      world: FakeWorld,
+      posted: { readonly issueKey: string; readonly id: string; readonly cloudId: string | undefined }
+    ) => void)
     | undefined
+  /** Test-only boundary after Jira answers who is logged in, before jcf acts on the answer. */
+  readonly afterJiraCurrentUserRead?: ((world: FakeWorld) => void) | undefined
   /** Make the running-timer safety read fail before a timer command can proceed. */
   readonly clockifyRunningTimerReadFails?: boolean | undefined
   /**
@@ -1314,7 +1319,11 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
             timeSpentSeconds,
             ...(payload.comment !== undefined && { comment: payload.comment })
           }])
-          options.afterJiraWrite?.(world, { issueKey, id: entryId })
+          options.afterJiraWrite?.(world, {
+            issueKey,
+            id: entryId,
+            cloudId: request.url.match(/\/ex\/jira\/([^/]+)\//u)?.[1]
+          })
           return jsonResponse(request, 201, options.jiraPostOmitsId === true ? {} : { id: entryId })
         }
         if (worklogMatch !== null) {
@@ -1404,10 +1413,12 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
             if (world.jiraCurrentUserReadFailuresRemaining > 0) world.jiraCurrentUserReadFailuresRemaining--
             return jsonResponse(request, 500, { errorMessages: ["Current user unavailable"] })
           }
-          return jsonResponse(request, 200, {
+          const currentUser = jsonResponse(request, 200, {
             accountId: world.jiraAuth.accountId,
             displayName: "Fake User"
           })
+          options.afterJiraCurrentUserRead?.(world)
+          return currentUser
         }
         if (request.url.includes("/search/jql")) {
           if (world.jiraSearchFailuresRemaining > 0) {

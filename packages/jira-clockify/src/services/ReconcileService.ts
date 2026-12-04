@@ -1652,7 +1652,8 @@ export const layer = Layer.effect(
      * A by-hand write (web manual entry, classic copy) has no session to bind to, so the next scan
      * would see it as an unreviewed later entry and hold. Note it, read back exactly as a scan reads
      * it, as known ordinary time. The write already happened: a failed note is a warning, never a
-     * failed write a caller might retry, and the entry then holds until `jcf sync review`.
+     * failed write a caller might retry. The entry then counts like one added by hand: it holds within
+     * days already reviewed until `jcf sync review`, and on later days it is ordinary unknown time.
      */
     const noteOwnWrite = Effect.fn("ReconcileService.noteOwnWrite")(
       function*(provider: "clockify" | "jira", scope: string, entry: RecordedEntry) {
@@ -1665,14 +1666,17 @@ export const layer = Layer.effect(
     )
 
     const ownWriteUnnoted = Effect.fn("ReconcileService.ownWriteUnnoted")(function*(cause: unknown) {
-      yield* Effect.logWarning("jcf wrote this entry but could not note it; it holds until `jcf sync review`", cause)
+      yield* Effect.logWarning(
+        "jcf wrote this entry but could not note it; it counts like one added by hand and may hold until `jcf sync review`",
+        cause
+      )
     })
 
     /**
      * Notes a by-hand Jira worklog only when it is provably the one just posted: the Jira login is the
      * one read before the POST and still current after it, and the worklog read back through that
-     * login still has the posted start, duration and comment. Anything else (another site, an edit
-     * in between, no ID) is left to hold until `jcf sync review`.
+     * login still has the posted start (to the millisecond), duration and comment. Anything else (another site, an edit
+     * in between, no ID) is left unnoted and counts like an entry added by hand.
      */
     const noteOwnJiraWrite = Effect.fn("ReconcileService.noteOwnJiraWrite")(
       function*(pinned: JiraWriteSnapshot | null, params: WorklogParams, entryId: string | undefined) {
@@ -1692,7 +1696,7 @@ export const layer = Layer.effect(
           Effect.flatMap(jiraWorklogDescription)
         )
         if (
-          Math.floor(startMs / 1000) !== Math.floor(params.startedAt.getTime() / 1000) ||
+          startMs !== params.startedAt.getTime() ||
           worklog.timeSpentSeconds !== params.durationSeconds ||
           description !== (params.comment ?? null)
         ) return yield* ownWriteUnnoted("The Jira worklog changed after it was posted")
@@ -1781,7 +1785,9 @@ export const layer = Layer.effect(
           durationSeconds: seconds,
           comment: comment !== undefined && comment.trim() !== "" ? comment.trim() : "Reconciled from Clockify"
         }
-        const posted = identity === undefined || writeSnapshot === null
+        // The verified client posts and reads back, so a login switched mid-write cannot redirect the
+        // POST to another site while the read-back still checks the first one.
+        const posted = writeSnapshot === null
           ? yield* timer.logWorklog(params)
           : yield* postJiraWorklog(writeSnapshot.client, params)
         if (identity === undefined) {

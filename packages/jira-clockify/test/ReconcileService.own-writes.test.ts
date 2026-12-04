@@ -85,6 +85,30 @@ describe("jcf's own by-hand writes", () => {
       }))
   })
 
+  // A→B→A: the login moves to B after jcf verified A and moves back before the read-back. The POST
+  // must still go to A, the site jcf verified, so the read-back describes the worklog it wrote.
+  const postedTo: Array<string | undefined> = []
+  let identityReads = 0
+  const bounced = fixture({
+    jiraWorklogsByCloudId: { "cloud-other": {} },
+    afterJiraCurrentUserRead: (world) => {
+      identityReads++
+      if (identityReads === 1) world.jiraAuth.cloudId = "cloud-other"
+    },
+    afterJiraWrite: (world, posted) => {
+      postedTo.push(posted.cloudId)
+      world.jiraAuth.cloudId = bouncedHome
+    }
+  })
+  const bouncedHome = bounced.world.jiraAuth.cloudId
+  it.layer(bounced.layer)("when the Jira login moves away and back during the write", (it) => {
+    it.effect("posts to the verified site and notes that worklog", () =>
+      Effect.gen(function*() {
+        expect(yield* notedJira).toEqual({ posted: "Posted", noted: ["wl-created-0"] })
+        expect(postedTo).toEqual([bouncedHome])
+      }))
+  })
+
   const edited = fixture({
     afterJiraWrite: (world, posted) => {
       world.setJiraWorklogs({
@@ -96,6 +120,46 @@ describe("jcf's own by-hand writes", () => {
     it.effect("posts but notes nothing, so the edit holds for review", () =>
       Effect.gen(function*() {
         expect(yield* notedJira).toEqual({ posted: "Posted", noted: [] })
+      }))
+  })
+
+  // Half a second later is a different start, even though both fall in the same second.
+  const nudged = fixture({
+    afterJiraWrite: (world, posted) => {
+      world.setJiraWorklogs({
+        [posted.issueKey]: [{
+          ...reviewWorklog,
+          id: posted.id,
+          started: new Date(startMs + 500).toISOString(),
+          timeSpentSeconds: 900
+        }]
+      })
+    }
+  })
+  it.layer(nudged.layer)("when the worklog start moves by half a second before the read-back", (it) => {
+    it.effect("notes nothing", () =>
+      Effect.gen(function*() {
+        expect(yield* notedJira).toEqual({ posted: "Posted", noted: [] })
+      }))
+  })
+
+  // Jira answers in the site's offset; the same instant written another way is still the write.
+  const offset = fixture({
+    afterJiraWrite: (world, posted) => {
+      world.setJiraWorklogs({
+        [posted.issueKey]: [{
+          ...reviewWorklog,
+          id: posted.id,
+          started: "2026-06-23T12:00:00.000+0200",
+          timeSpentSeconds: 900
+        }]
+      })
+    }
+  })
+  it.layer(offset.layer)("when Jira returns the posted start in another offset", (it) => {
+    it.effect("notes it", () =>
+      Effect.gen(function*() {
+        expect(yield* notedJira).toEqual({ posted: "Posted", noted: ["wl-created-0"] })
       }))
   })
 

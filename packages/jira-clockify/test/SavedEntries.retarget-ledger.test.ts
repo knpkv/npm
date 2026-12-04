@@ -22,11 +22,12 @@ const original: RecordedEntry = {
   description: "[PROJ-1] ordinary work"
 }
 const reviewed: LedgerFile = {
-  version: 5,
+  version: 6,
   reviewedWindows: [{ provider: "clockify", scope, fromMs: period.from.getTime(), toMs: period.to.getTime() }],
   pending: [],
   bindings: [],
   replacementIntents: [],
+  scannedScopes: [],
   observedUnbound: [{ provider: "clockify", scope, entryId: original.id, startMs }]
 }
 
