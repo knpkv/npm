@@ -4,7 +4,7 @@ import { JiraApiClient } from "@knpkv/jira-api-client"
 import type { Schema } from "effect"
 import { Deferred, Effect, Fiber, Layer, Result } from "effect"
 import * as TestClock from "effect/testing/TestClock"
-import { marker, sourceReferences } from "../src/agent/sourceConsumption.js"
+import { marker, markers } from "../src/agent/sourceConsumption.js"
 import { make as providerSnapshots, ProviderSnapshotError } from "../src/services/ProviderSnapshots.js"
 import { ReconcileService } from "../src/services/ReconcileService.js"
 import {
@@ -72,7 +72,6 @@ const reviewedEntry = Effect.fn("test.reviewedEntry")(function*(entry: RecordedE
   const scope = entry.source === "jira" ? jira.ledgerScope : clockify.scope
   yield* ledger.ensureWindow(
     { provider: entry.source, scope, fromMs: period.from.getTime(), toMs: period.to.getTime() },
-    [],
     []
   )
   yield* ledger.reserve({
@@ -400,7 +399,7 @@ describe("saved entries", () => {
     })
   })
 
-  it.effect("reads a source marker only from typed text, never from a link target, card, media or mention", () => {
+  it.effect("keeps a source marker only from typed text, never from a link target, card, media or mention", () => {
     const forged = marker("row-1", startMs)
     const paragraph = (content: ReadonlyArray<Schema.Json>): Schema.Json => ({
       type: "doc",
@@ -418,10 +417,10 @@ describe("saved entries", () => {
         ]
       ) {
         const description = yield* jiraWorklogDescription(paragraph([node]))
-        expect(sourceReferences(description ?? "")).toEqual([])
+        expect(markers(description ?? "")).toEqual([])
       }
       const typed = yield* jiraWorklogDescription(paragraph([{ type: "text", text: forged }]))
-      expect(sourceReferences(typed ?? "")).toEqual([{ rowId: "row-1", sourceStartMs: startMs }])
+      expect(markers(typed ?? "")).toEqual([forged])
     })
   })
 

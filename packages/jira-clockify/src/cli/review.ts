@@ -31,7 +31,6 @@ const providerName = { clockify: "Clockify", jira: "Jira" } satisfies Record<
 >
 
 const notCleared = {
-  marker: "carries a session marker no link claims; stays held",
   linked: "already linked to a session",
   outside: "starts outside the window; review the window it starts in"
 } satisfies Record<Exclude<ReviewEntry["status"], "ordinary">, string>

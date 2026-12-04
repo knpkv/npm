@@ -51,7 +51,8 @@ export const recordedSecondsInBlock = (
   return Math.min(block.seconds, coveredMs / 1000)
 }
 
-const sourceMarkerPattern = /\[jcf-source:([^\]]+)\]/g
+// Markers are machine-written without whitespace, so a line break or space always ends one.
+const sourceMarkerPattern = /\[jcf-source:([^\]\s]+)\]/g
 
 /** Complete durable markers already present in a provider description. */
 export const markers = (
@@ -77,31 +78,6 @@ export const blockKey = (rowId: string, sourceStartMs: number): string => JSON.s
 /** Provider-visible correlation retained when a person changes the attributed ticket. */
 export const marker = (rowId: string, sourceStartMs: number): string =>
   `[jcf-source:${encodeURIComponent(rowId)}:${String(sourceStartMs)}]`
-
-const parsedMarker = (
-  value: string
-): { readonly key: string; readonly rowId: string; readonly sourceStartMs: number } | undefined => {
-  const separator = value.lastIndexOf(":")
-  if (separator < 0) return undefined
-  const sourceStartMs = Number(value.slice(separator + 1))
-  if (!Number.isFinite(sourceStartMs)) return undefined
-  try {
-    const rowId = decodeURIComponent(value.slice(0, separator))
-    return { key: blockKey(rowId, sourceStartMs), rowId, sourceStartMs }
-  } catch {
-    return undefined
-  }
-}
-
-/** Legacy migration hints only; descriptions never replace an existing provider-ID binding. */
-export const sourceReferences = (description: string): ReadonlyArray<{
-  readonly rowId: string
-  readonly sourceStartMs: number
-}> =>
-  [...description.matchAll(sourceMarkerPattern)].flatMap((match) => {
-    const parsed = match[1] === undefined ? undefined : parsedMarker(match[1])
-    return parsed === undefined ? [] : [{ rowId: parsed.rowId, sourceStartMs: parsed.sourceStartMs }]
-  })
 
 interface MarkedEntry {
   readonly entryEndMs: number
@@ -139,57 +115,67 @@ export const unlinkedClockifyOverlaps = (
   )
 }
 
-/** Marker-bearing provider entries, deduplicated across day slices and omitted from their source row. */
+/**
+ * Seconds of each credited block that ordinary entries on other tickets already cover, per side.
+ *
+ * An entry someone logged by hand on another ticket during a session says that wall-clock time went
+ * there, so the session must not log it again. Entries jcf wrote (bound in the private ledger) are
+ * accounted elsewhere and never hold here; an entry that only carries a source marker is ordinary time
+ * and holds. Overlapping entries are unioned per block, so one entry repeated across day slices counts
+ * once.
+ */
+export const otherTicketOverlaps = (
+  blocks: ReadonlyArray<{ readonly startMs: number; readonly endMs: number; readonly seconds: number }>,
+  recorded: ReadonlyArray<RecordedRow>,
+  ticketKey: string,
+  resolved: ReadonlyArray<ResolvedEntry> = []
+): ReadonlyArray<ConsumedSeconds> => {
+  const bound = new Set(resolved.map((entry) => `${entry.source}\u0000${entry.id}`))
+  // A repeated entry needs no dedupe: recordedSecondsInBlock unions overlapping time.
+  const foreign = recorded.flatMap((row) =>
+    row.ticketKey === undefined || row.ticketKey === ticketKey ?
+      [] :
+      row.intervals.flatMap(({ entry }) =>
+        entry === undefined || bound.has(`${entry.source}\u0000${entry.id}`) ? [] : [entry]
+      )
+  )
+  return blocks.map((block) => ({
+    clockify: recordedSecondsInBlock(block, foreign, "clockify"),
+    jira: recordedSecondsInBlock(block, foreign, "jira")
+  }))
+}
+
+/**
+ * Entries the private ledger binds to a session block, deduplicated across day slices and omitted from
+ * their source row. Only a binding counts: a source marker in the text links nothing.
+ */
 const markedEntries = (
   recorded: ReadonlyArray<RecordedRow>,
-  resolved?: ReadonlyArray<ResolvedEntry>
+  resolved: ReadonlyArray<ResolvedEntry>
 ): ReadonlyArray<MarkedEntry> => {
   const discovered: Array<MarkedEntry> = []
   const seen = new Set<string>()
-  const byId = new Map((resolved ?? []).map((entry) => [`${entry.source}\u0000${entry.id}`, entry]))
+  const byId = new Map(resolved.map((entry) => [`${entry.source}\u0000${entry.id}`, entry]))
   for (const row of recorded) {
     for (const interval of row.intervals) {
       const entry = interval.entry
       if (entry === undefined) continue
       const bound = byId.get(`${entry.source}\u0000${entry.id}`)
-      if (bound !== undefined) {
-        const key = blockKey(bound.rowId, bound.sourceStartMs)
-        const seenKey = `${entry.source}\u0000${entry.id}\u0000${key}`
-        if (!seen.has(seenKey) && `${row.day}:${row.ticketKey}` !== bound.rowId) {
-          seen.add(seenKey)
-          discovered.push({
-            entryEndMs: bound.endMs,
-            entryStartMs: bound.startMs,
-            id: entry.id,
-            key,
-            rowId: bound.rowId,
-            seconds: Math.max(0, (bound.endMs - bound.startMs) / 1000),
-            source: entry.source,
-            sourceStartMs: bound.sourceStartMs
-          })
-        }
-        continue
-      }
-      // Once a private ledger was read, editable prose cannot create an unverified source link.
-      if (resolved !== undefined) continue
-      if (entry?.description === null || entry?.description === undefined) continue
-      for (const match of entry.description.matchAll(sourceMarkerPattern)) {
-        const parsed = match[1] === undefined ? undefined : parsedMarker(match[1])
-        if (parsed === undefined || `${row.day}:${row.ticketKey}` === parsed.rowId) continue
-        const seenKey = `${entry.source}\u0000${entry.id}\u0000${parsed.key}`
-        if (seen.has(seenKey)) continue
-        seen.add(seenKey)
-        discovered.push({
-          entryEndMs: entry.endMs,
-          entryStartMs: entry.startMs,
-          id: entry.id,
-          key: parsed.key,
-          rowId: parsed.rowId,
-          seconds: Math.max(0, (entry.endMs - entry.startMs) / 1000),
-          source: entry.source,
-          sourceStartMs: parsed.sourceStartMs
-        })
-      }
+      if (bound === undefined) continue
+      const key = blockKey(bound.rowId, bound.sourceStartMs)
+      const seenKey = `${entry.source}\u0000${entry.id}\u0000${key}`
+      if (seen.has(seenKey) || `${row.day}:${row.ticketKey}` === bound.rowId) continue
+      seen.add(seenKey)
+      discovered.push({
+        entryEndMs: bound.endMs,
+        entryStartMs: bound.startMs,
+        id: entry.id,
+        key,
+        rowId: bound.rowId,
+        seconds: Math.max(0, (bound.endMs - bound.startMs) / 1000),
+        source: entry.source,
+        sourceStartMs: bound.sourceStartMs
+      })
     }
   }
   return discovered
@@ -212,7 +198,7 @@ export const consumptionForBlocks = (
     readonly sourceStartMs?: number | undefined
   }>,
   sides: { readonly clockify: boolean; readonly jira: boolean } = { clockify: true, jira: true },
-  resolved?: ReadonlyArray<ResolvedEntry>
+  resolved: ReadonlyArray<ResolvedEntry> = []
 ): ReadonlyArray<ConsumedSeconds> => {
   const result = blocks.map((): ConsumedSeconds => ({ clockify: 0, jira: 0 }))
   for (const entry of markedEntries(recorded, resolved)) {
@@ -259,7 +245,7 @@ export const reconcile = (
   recorded: ReadonlyArray<RecordedRow>,
   previous: Consumption = new Map(),
   sides: { readonly clockify: boolean; readonly jira: boolean } = { clockify: true, jira: true },
-  resolved?: ReadonlyArray<ResolvedEntry>
+  resolved: ReadonlyArray<ResolvedEntry> = []
 ): Consumption => {
   const discovered: Consumption = new Map()
   for (const entry of markedEntries(recorded, resolved)) {

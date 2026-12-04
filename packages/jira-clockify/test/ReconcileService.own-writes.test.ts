@@ -3,7 +3,7 @@
  * the next session run must not hold it as an unreviewed later entry in reviewed history.
  */
 import { describe, expect, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, type Schema } from "effect"
 import * as TestClock from "effect/testing/TestClock"
 import { ReconcileService } from "../src/services/ReconcileService.js"
 import { SourceLedger } from "../src/services/SourceLedger.js"
@@ -59,7 +59,11 @@ describe("jcf's own by-hand writes", () => {
   })
 
   // The worklog as jcf posted it below, so a read-back of it from any site matches what was sent.
-  const reviewWorklog = { id: "wl-created-0", comment: "review", started: new Date(startMs).toISOString() }
+  const reviewWorklog = {
+    id: "wl-created-0",
+    comment: { type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text: "review" }] }] },
+    started: new Date(startMs).toISOString()
+  }
   const postAndNote = Effect.fn("test.postAndNote")(function*(seconds: number, comment: string) {
     const reconcile = yield* ReconcileService
     const ledger = yield* SourceLedger
@@ -235,6 +239,42 @@ describe("jcf's own by-hand writes", () => {
     it.effect("notes nothing", () =>
       Effect.gen(function*() {
         expect(yield* postAndNote(900, "Docs (https://docs.example)")).toEqual({ posted: "Posted", noted: [] })
+      }))
+  })
+
+  // The read-back must be the document jcf sent, not just the same words: a line break turned into a
+  // separate break node reads the same but is another comment.
+  const readBack = (comment: Schema.Json) =>
+    fixture({
+      afterJiraWrite: (world, posted) => {
+        world.setJiraWorklogs({
+          [posted.issueKey]: [{ ...reviewWorklog, id: posted.id, timeSpentSeconds: 900, comment }]
+        })
+      }
+    })
+  const split = readBack({
+    type: "doc",
+    version: 1,
+    content: [{
+      type: "paragraph",
+      content: [{ type: "text", text: "one" }, { type: "hardBreak" }, { type: "text", text: "two" }]
+    }]
+  })
+  it.layer(split.layer)("when the posted line break reads back as a break node", (it) => {
+    it.effect("notes nothing", () =>
+      Effect.gen(function*() {
+        expect(yield* postAndNote(900, "one\ntwo")).toEqual({ posted: "Posted", noted: [] })
+      }))
+  })
+  const reordered = readBack({
+    content: [{ content: [{ text: "one\ntwo", type: "text" }], type: "paragraph" }],
+    version: 1,
+    type: "doc"
+  })
+  it.layer(reordered.layer)("when the posted document reads back with its keys in another order", (it) => {
+    it.effect("notes it", () =>
+      Effect.gen(function*() {
+        expect(yield* postAndNote(900, "one\ntwo")).toEqual({ posted: "Posted", noted: ["wl-created-0"] })
       }))
   })
 })

@@ -13,29 +13,49 @@ import {
 import { MINIMUM_WRITE_SECONDS } from "../shared/writePlanning.js"
 import { buildWeekPlan, type HeldPlan } from "./WeekPlan.js"
 
-/** Metadata must agree with its retained provider. A description edit may change its ticket prefix. */
-export const findSavedEntry = (plan: HeldPlan, request: DescribeSavedEntryRequest): SavedEntry | undefined => {
+/** The provider entry the retained week read, with the evidence its saved summary leaves out. */
+const findRecordedEntry = (
+  plan: HeldPlan,
+  entry: { readonly source: SavedEntry["source"]; readonly id: string }
+): ReconcileService.RecordedEntry | undefined =>
+  [
+    ...plan.report.recorded.flatMap((row) => row.intervals.map((interval) => interval.entry)),
+    ...plan.report.unlinkedClockify.map((slice) => slice.entry)
+  ].find((candidate) => candidate !== undefined && candidate.source === entry.source && candidate.id === entry.id)
+
+/**
+ * The retained entry a request names: its handle from the browser's copy, and the evidence only the
+ * server keeps, so a provider write compares the stored comment. Metadata must agree with its retained provider. A description edit may change
+ * its ticket prefix.
+ */
+export const findSavedEntry = (
+  plan: HeldPlan,
+  request: DescribeSavedEntryRequest
+): (SavedEntry & ReconcileService.RecordedEntry) | undefined => {
   if (plan.plan.scope !== "both" && plan.plan.scope !== request.source) return undefined
   const matches = (entry: SavedEntry) => entry.source === request.source && entry.id === request.entryId
-  for (const row of plan.plan.rows) {
-    for (const interval of row.intervals) {
-      if (
-        interval.entry !== undefined && interval.source === request.source &&
-        matches(interval.entry)
-      ) return interval.entry
-    }
-  }
-  return plan.plan.unlinkedClockify.find(({ entry }) =>
-    entry !== undefined && entry.source === "clockify" && matches(entry)
-  )?.entry
+  const copy =
+    plan.plan.rows.flatMap((row) => row.intervals).find((interval) =>
+      interval.entry !== undefined && interval.source === request.source && matches(interval.entry)
+    )?.entry ?? plan.plan.unlinkedClockify.find(({ entry }) =>
+      entry !== undefined && entry.source === "clockify" && matches(entry)
+    )?.entry
+  if (copy === undefined) return undefined
+  const recorded = findRecordedEntry(plan, copy)
+  return recorded === undefined ? copy : { ...recorded, revision: copy.revision }
 }
 
-/** Provider refreshes keep the handle only when every expected field still describes the same entry. */
+/**
+ * Provider refreshes keep the handle only when every expected field still describes the same entry.
+ * Evidence counts too: a Jira comment reworded only in its formatting reads the same as text, and a
+ * write must still refuse a handle issued before that change.
+ */
 export const retainedEntryRevision = (plan: HeldPlan, entry: ReconcileService.RecordedEntry, fresh: string): string => {
   const previous = findSavedEntry(plan, { planId: plan.planId, source: entry.source, entryId: entry.id })
   return previous !== undefined && previous.source === entry.source && previous.id === entry.id &&
       previous.ticketKey === entry.ticketKey && previous.startMs === entry.startMs &&
-      previous.endMs === entry.endMs && previous.description === entry.description
+      previous.endMs === entry.endMs && previous.description === entry.description &&
+      findRecordedEntry(plan, entry)?.evidence === entry.evidence
     ? previous.revision
     : fresh
 }

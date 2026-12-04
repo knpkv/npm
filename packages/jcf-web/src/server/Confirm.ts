@@ -212,7 +212,7 @@ const confirmAgainst = (
       provenance: freshPrepared.provenance,
       summary
     })
-    // The suffix helps import legacy writes. The private provider-ID binding remains authoritative
+    // The suffix is text only. The private provider-ID binding links the entry to its session, also
     // when a saved entry is relabeled or its description is edited outside jcf.
     const providerWrite: PlannedWrite = write._tag === "NothingOwed"
       ? {

@@ -4,7 +4,7 @@ import * as OwnerSession from "@knpkv/browser-pairing/owner-session"
 import { ReconcileService, SavedEntries, SessionAttributor, SourceConsumption } from "@knpkv/jira-clockify"
 import { FAKE_HOME, type FakeHeadlessOptions, makeFakeHeadless } from "@knpkv/jira-clockify/testing.js"
 import { Clock, Deferred, Effect, Layer, Schema } from "effect"
-import { Etag, HttpPlatform, HttpRouter } from "effect/http"
+import { Etag, HttpClient, HttpClientRequest, HttpPlatform, HttpRouter } from "effect/http"
 import { TestClock } from "effect/testing"
 import { readWeekStream } from "../src/client/api.js"
 import { application } from "../src/server/HttpApplication.js"
@@ -53,8 +53,6 @@ const makeApplication = async (options: {
   /** A provider review hold the engine read reports, as an unlinked earlier entry would. */
   readonly writeBlocked?: ReconcileService.SessionProposalReport["writeBlocked"]
   readonly nowMs?: number
-  /** Seeded entries carry session markers: the first scan runs before the seeded review. */
-  readonly scanFirst?: boolean
 } = {}) => {
   const nowMs = options.nowMs
   const clock = nowMs === undefined ? undefined : await Effect.runPromise(Effect.scoped(TestClock.make()))
@@ -165,7 +163,7 @@ const makeApplication = async (options: {
     })
   ).pipe(Layer.provide(fake.layer))
   // The handler is built before the first request, so the week is reviewed before any read.
-  const seeded = Layer.effectDiscard(reviewSeededWeek(new Date(2026, 8, 7, 12), { scanFirst: options.scanFirst })).pipe(
+  const seeded = Layer.effectDiscard(reviewSeededWeek(new Date(2026, 8, 7, 12))).pipe(
     Layer.provide(fake.layer)
   )
   const app = application.pipe(
@@ -473,7 +471,6 @@ it.each<SavedEntry["source"]>(["jira", "clockify"])(
 it("preserves a corrected entry's source marker through Generate and Save", async () => {
   const sourceMarker = SourceConsumption.marker("2026-09-07:PROJ-5777", new Date(at(10)).getTime())
   const app = await makeApplication({
-    scanFirst: true,
     fake: {
       writtenFiles: {},
       clockifyEntries: [{
@@ -506,13 +503,12 @@ it("preserves a corrected entry's source marker through Generate and Save", asyn
 })
 
 it.each<SavedEntry["source"]>(["jira", "clockify"])(
-  "keeps a corrected %s source marker when its visible description is replaced",
+  "keeps a corrected %s entry's source marker text when its visible description is replaced",
   async (source) => {
     const sourceStartMs = new Date(at(10)).getTime()
     const sourceEnd = new Date(new Date(at(11)).getTime() + 300000).toISOString()
     const sourceMarker = SourceConsumption.marker("2026-09-07:PROJ-5777", sourceStartMs)
     const app = await makeApplication({
-      scanFirst: true,
       fake: {
         writtenFiles: {},
         clockifyEntries: source === "clockify"
@@ -532,8 +528,6 @@ it.each<SavedEntry["source"]>(["jira", "clockify"])(
     })
     try {
       const plan = await app.read()
-      const before = plan.rows.find((row) => row.ticketKey === "PROJ-5777")?.proposal
-      expect(source === "clockify" ? before?.clockifyDelta : before?.jiraDelta).toBe(0)
       const entry = entryFor(plan, source)
       const visibleDescription = "Updated corrected work"
 
@@ -545,10 +539,6 @@ it.each<SavedEntry["source"]>(["jira", "clockify"])(
         ? app.fake.world.updatedClockifyEntries[0]?.payload.description
         : JSON.stringify(app.fake.world.updatedJiraWorklogs[0]?.payload.comment)
       expect(providerPayload).toContain(sourceMarker)
-
-      const refreshed = await app.read()
-      const after = refreshed.rows.find((row) => row.ticketKey === "PROJ-5777")?.proposal
-      expect(source === "clockify" ? after?.clockifyDelta : after?.jiraDelta).toBe(0)
     } finally {
       await app.web.dispose()
     }
@@ -1093,6 +1083,79 @@ it("preserves unchanged revisions across refresh and expires snapshots changed a
     expect(app.calls.updates).toHaveLength(1)
     expect((await app.post("/api/entries/update", edit(changed, external, "[PROJ-5662] Fresh after refresh"))).status)
       .toBe(200)
+  } finally {
+    await app.web.dispose()
+  }
+})
+
+// A Jira comment can change at the provider only in its formatting: the text, and so the saved
+// summary, reads the same. The handle issued before that change still expires, so a delete or edit
+// made from the old read is refused before Jira is touched.
+it("expires a Jira handle when only the comment's formatting changed at the provider", async () => {
+  const comment = (marks: ReadonlyArray<{ readonly type: string }>) => ({
+    type: "doc",
+    version: 1,
+    content: [{ type: "paragraph", content: [{ type: "text", text: "Review", marks }] }]
+  })
+  const app = await makeApplication({
+    fake: { jiraWorklogs: { "PROJ-5662": [{ started: at(10), timeSpentSeconds: 3600, comment: comment([]) }] } }
+  })
+  try {
+    const plan = await app.read()
+    const entry = entryFor(plan, "jira")
+    const unchanged = await readWeekStream(await app.get(`/api/week/recorded?planId=${plan.planId}`), () => {})
+    expect(entryFor(unchanged, "jira").revision).toBe(entry.revision)
+
+    await Effect.runPromise(
+      Effect.gen(function*() {
+        const client = yield* HttpClient.HttpClient
+        yield* client.execute(
+          HttpClientRequest.put(
+            `https://api.atlassian.com/ex/jira/cloud-fake/rest/api/3/issue/PROJ-5662/worklog/${entry.id}`
+          ).pipe(
+            HttpClientRequest.bodyText(JSON.stringify({ comment: comment([{ type: "strong" }]) }), "application/json")
+          )
+        )
+      }).pipe(Effect.provide(app.fake.layer))
+    )
+    const changed = await readWeekStream(await app.get(`/api/week/recorded?planId=${plan.planId}`), () => {})
+    const reformatted = entryFor(changed, "jira")
+    expect(reformatted.description).toBe(entry.description)
+    expect(reformatted.revision).not.toBe(entry.revision)
+
+    const removes = app.calls.removes.length
+    const stale = await app.post("/api/entries/delete", { ...identity(plan, entry), revision: entry.revision })
+    expect(stale.status).toBe(409)
+    expect(app.calls.removes).toHaveLength(removes)
+    expect(app.fake.world.deletedJiraWorklogs).toEqual([])
+  } finally {
+    await app.web.dispose()
+  }
+})
+
+// The NDJSON week stream is written by hand, not encoded through the response schema, so the server
+// projects each provider entry itself. A Jira comment with a mention has evidence and marker text that
+// differ from its description; neither leaves the server.
+it("streams a rich Jira entry with its summary and handle only", async () => {
+  const comment = {
+    type: "doc",
+    version: 1,
+    content: [{
+      type: "paragraph",
+      content: [{ type: "text", text: "Review with " }, { type: "mention", attrs: { id: "u-1", text: "@Ann" } }]
+    }]
+  }
+  const app = await makeApplication({
+    fake: { jiraWorklogs: { "PROJ-5662": [{ started: at(10), timeSpentSeconds: 3600, comment }] } }
+  })
+  try {
+    const plan = await app.read()
+    const raw = await (await app.get(`/api/week/recorded?planId=${plan.planId}`)).text()
+    expect(raw).not.toContain("\"evidence\"")
+    const streamed = await readWeekStream(new Response(raw), () => {})
+    const entry = entryFor(streamed, "jira")
+    expect(entry.description).toBe("Review with @Ann")
+    expect(entry.revision).toBe(entryFor(plan, "jira").revision)
   } finally {
     await app.web.dispose()
   }

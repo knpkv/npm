@@ -25,7 +25,7 @@ const entry = (
 })
 
 describe("classifyReviewEntries", () => {
-  it("marks only unclaimed, unmarked entries inside the window as ordinary", () => {
+  it("marks unclaimed entries inside the window as ordinary, old session markers included", () => {
     const linked: SourceBinding = {
       provider: "jira",
       scope: "jira-scope",
@@ -41,7 +41,7 @@ describe("classifyReviewEntries", () => {
       [
         entry("ordinary", 1_500_000),
         entry("ordinary", 1_500_000),
-        entry("marker", 1_200_000, "work [jcf-source:2026-07-01%3APROJ-1:1]"),
+        entry("old-marker", 1_200_000, "work [jcf-source:2026-07-01%3APROJ-1:1]"),
         entry("linked", 1_100_000),
         entry("outside", 999_999),
         entry("clockify-side", 1_300_000, "manual time", "clockify")
@@ -52,7 +52,7 @@ describe("classifyReviewEntries", () => {
     expect(classified.map((item) => [item.id, item.status])).toEqual([
       ["outside", "outside"],
       ["linked", "linked"],
-      ["marker", "marker"],
+      ["old-marker", "ordinary"],
       ["ordinary", "ordinary"]
     ])
   })

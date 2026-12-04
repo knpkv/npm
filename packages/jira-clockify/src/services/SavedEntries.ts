@@ -104,18 +104,22 @@ const AdfNode: Schema.Codec<AdfNode> = Schema.Struct({
 
 const cardTypes: ReadonlyArray<string> = ["inlineCard", "blockCard", "embedCard"]
 
+// Paragraph-like nodes hold one line of inline content; every other container stacks its children.
+const inlineContainers: ReadonlyArray<string> = ["paragraph", "heading", "codeBlock"]
+const childSeparator = (node: AdfNode) => inlineContainers.includes(node.type) ? "" : "\n"
+
 // Text taken from node attributes, never typed by a person: brackets are escaped so a link target,
 // card URL or mention can never read as a `[jcf-source:…]` marker.
 const attribute = (value: string) => value.replaceAll("[", "%5B").replaceAll("]", "%5D")
 const attributeOr = (value: string | undefined, missing: string) => value === undefined ? missing : attribute(value)
 
 /**
- * Read text and mention/emoji labels without trimming or inserting spaces between inline nodes.
- * Missing labels get explicit markers. Link targets, card URLs and media references are written out
- * too: this text is what a review shows and what an entry's fingerprint compares, so a changed link
- * or card holds a reviewed entry like changed words do. Formatting alone (bold, panels) changes
- * nothing shown and is not compared. Time-only edits keep the original ADF because the update omits
- * the comment entirely.
+ * Read text and mention/emoji labels without trimming or inserting spaces between inline nodes;
+ * blocks (paragraphs, list items, headings) go on separate lines. Missing labels get explicit markers.
+ * Link targets, card URLs and media references are written out too, so a review shows a changed link
+ * or card like changed words. Formatting alone (bold, panels) changes nothing shown; the fingerprint
+ * compares the canonical comment, so it still counts there. Time-only edits keep the original ADF
+ * because the update omits the comment entirely.
  */
 const adfText = (node: AdfNode): string => {
   if (node.text !== undefined) {
@@ -130,36 +134,18 @@ const adfText = (node: AdfNode): string => {
     const reference = node.attrs?.url ?? node.attrs?.id
     return reference === undefined ? "[media]" : `[media ${attribute(reference)}]`
   }
-  const separator = node.type === "doc" || node.type === "bulletList" || node.type === "orderedList" ? "\n" : ""
-  return (node.content ?? []).map(adfText).join(separator)
+  return (node.content ?? []).map(adfText).join(childSeparator(node))
 }
 
 /** Jira comments can be absent, plain strings, or ADF; malformed documents are a provider failure. */
+const decodeComment = (comment: Schema.Json) =>
+  Schema.decodeUnknownEffect(Schema.Union([Schema.String, AdfNode]))(comment).pipe(Effect.mapError(providerError))
+
 export const jiraWorklogDescription = Effect.fn("SavedEntries.jiraWorklogDescription")(
   function*(comment: Schema.Json | undefined) {
     if (comment === undefined || comment === null) return null
-    const decoded = yield* Schema.decodeUnknownEffect(Schema.Union([Schema.String, AdfNode]))(comment).pipe(
-      Effect.mapError(providerError)
-    )
+    const decoded = yield* decodeComment(comment)
     return Predicate.isString(decoded) ? decoded : adfText(decoded)
-  }
-)
-
-const plainTypes: ReadonlyArray<string> = ["doc", "paragraph", "text", "hardBreak"]
-const isPlainAdf = (node: AdfNode): boolean =>
-  plainTypes.includes(node.type) && (node.marks ?? []).length === 0 && (node.content ?? []).every(isPlainAdf)
-
-/**
- * True when a Jira comment is only words: absent, a string, or ADF of paragraphs and unformatted
- * text. Its description then says all it holds, so an equal description is an equal comment.
- */
-export const jiraWorklogIsPlain = Effect.fn("SavedEntries.jiraWorklogIsPlain")(
-  function*(comment: Schema.Json | undefined) {
-    if (comment === undefined || comment === null) return true
-    const decoded = yield* Schema.decodeUnknownEffect(Schema.Union([Schema.String, AdfNode]))(comment).pipe(
-      Effect.mapError(providerError)
-    )
-    return Predicate.isString(decoded) || isPlainAdf(decoded)
   }
 )
 
@@ -189,10 +175,11 @@ const canonicalJson = (value: Schema.Json): string => JSON.stringify(sortedJson(
  */
 export const jiraWorklogText = Effect.fn("SavedEntries.jiraWorklogText")(
   function*(comment: Schema.Json | undefined) {
-    const description = yield* jiraWorklogDescription(comment)
-    return comment === undefined || comment === null ?
-      { description } :
-      { description, evidence: canonicalJson(comment) }
+    if (comment === undefined || comment === null) return { description: null }
+    const decoded = yield* decodeComment(comment)
+    const evidence = canonicalJson(comment)
+    if (Predicate.isString(decoded)) return { description: decoded, evidence }
+    return { description: adfText(decoded), evidence }
   }
 )
 

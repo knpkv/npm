@@ -21,6 +21,7 @@ import type {
   NotMineRowResponse,
   OwnershipMode,
   RecordedIntervalResponse,
+  SavedEntry,
   WeekPlanResponse,
   WeekRowResponse,
   WeekScopeName
@@ -260,6 +261,20 @@ export const withProjectedConsumption = (held: HeldPlan, consumption: HeldPlan["
 })
 
 /**
+ * The browser's copy of a provider entry: its summary fields and handle only. Evidence stays on the
+ * server, where conflict checks read it.
+ */
+const savedEntry = (entry: ReconcileService.RecordedEntry, revision: string): SavedEntry => ({
+  revision,
+  id: entry.id,
+  source: entry.source,
+  ticketKey: entry.ticketKey,
+  startMs: entry.startMs,
+  endMs: entry.endMs,
+  description: entry.description
+})
+
+/**
  * Build the week the browser draws from one report.
  *
  * Rows are keyed by `(Issue Key, day)` and sorted by Issue Key then day, so a re-read after a write
@@ -308,7 +323,7 @@ export const buildWeekPlan = (options: {
       if (interval.entry === undefined) return projected
       return {
         ...projected,
-        entry: { ...interval.entry, revision: options.entryRevision?.(interval.entry) ?? options.planId }
+        entry: savedEntry(interval.entry, options.entryRevision?.(interval.entry) ?? options.planId)
       }
     })
   }
@@ -391,7 +406,7 @@ export const buildWeekPlan = (options: {
         { entry, ...slice }
       ) => {
         if (entry === undefined) return slice
-        return { ...slice, entry: { ...entry, revision: options.entryRevision?.(entry) ?? options.planId } }
+        return { ...slice, entry: savedEntry(entry, options.entryRevision?.(entry) ?? options.planId) }
       }),
       scope: options.scope,
       sessionCount: options.report.sessionCount,

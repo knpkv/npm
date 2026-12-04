@@ -21,7 +21,6 @@ import {
   ticketKeyFromPath,
   ticketMentionCounts
 } from "../src/agent/sessions.js"
-import { marker } from "../src/agent/sourceConsumption.js"
 
 // Timezone-independent: build instants from local components so a day boundary is a *local*
 // midnight wherever the suite runs.
@@ -1026,6 +1025,61 @@ describe("buildSessionProposals", () => {
     expect(proposals[0]).toMatchObject({ clockifyDelta: 3600, jiraDelta: 3600 })
   })
 
+  describe("an entry on another ticket", () => {
+    const startMs = at(2026, 7, 1, 10, 30)
+    const entry = (source: "clockify" | "jira", description = "logged elsewhere") => ({
+      source,
+      id: `${source}-1`,
+      startMs,
+      endMs: startMs + 1800_000,
+      description
+    })
+    const bucket = (ticketKey: string, description?: string) => ({
+      ticketKey,
+      day: "2026-07-01",
+      clockifySeconds: 1800,
+      jiraSeconds: 1800,
+      intervals: [{ entry: entry("clockify", description) }, { entry: entry("jira", description) }]
+    })
+    const propose = (
+      recorded: ReadonlyArray<ReturnType<typeof bucket>>,
+      sourceEntries: Parameters<typeof buildSessionProposals>[2]["sourceEntries"] = []
+    ) => buildSessionProposals(credit(3600), recorded, { minimumSeconds: 60, excludedDays: [], sourceEntries })[0]
+
+    it("holds the session time it covers on both sides", () => {
+      expect(propose([bucket("PROJ-2")])).toMatchObject({
+        clockifyDelta: 1800,
+        jiraDelta: 1800,
+        blocks: [{ clockifyConsumedSeconds: 1800, jiraConsumedSeconds: 1800 }]
+      })
+    })
+
+    it("counts an entry repeated in several rows once", () => {
+      expect(propose([bucket("PROJ-2"), bucket("PROJ-3")])).toMatchObject({ clockifyDelta: 1800, jiraDelta: 1800 })
+    })
+
+    it("leaves entries linked to a session to their own accounting, and holds an old marker entry", () => {
+      const sources: ReadonlyArray<"clockify" | "jira"> = ["clockify", "jira"]
+      const bound = sources.map((source) => ({
+        source,
+        id: `${source}-1`,
+        rowId: "2026-07-01:PROJ-2",
+        sourceStartMs: startMs,
+        startMs,
+        endMs: startMs + 1800_000
+      }))
+      expect(propose([bucket("PROJ-2")], bound)).toMatchObject({ clockifyDelta: 3600, jiraDelta: 3600 })
+      expect(propose([bucket("PROJ-2", "fix [jcf-source:unparsed]")])).toMatchObject({
+        clockifyDelta: 1800,
+        jiraDelta: 1800
+      })
+    })
+
+    it("does not count the session's own ticket twice", () => {
+      expect(propose([bucket("PROJ-1")])).toMatchObject({ clockifyDelta: 1800, jiraDelta: 1800 })
+    })
+  })
+
   it("keeps an overlapping ordinary unlinked entry ambiguous instead of consuming its seconds", () => {
     const startMs = at(2026, 7, 1, 10, 0)
     const proposals = buildSessionProposals(credit(3600), [], {
@@ -1113,10 +1167,10 @@ describe("buildSessionProposals", () => {
     expect(proposals).toEqual([])
   })
 
-  it("subtracts corrected-ticket source markers and reopens only removed time", () => {
+  it("subtracts a corrected-ticket entry bound to the session, and an unbound one still holds as another ticket's time", () => {
     const startMs = at(2026, 7, 1, 10, 0)
     const sources: ReadonlyArray<"clockify" | "jira"> = ["clockify", "jira"]
-    const recorded = (seconds: number, marked: boolean) => [{
+    const recorded = (seconds: number) => [{
       ticketKey: "PROJ-2",
       day: "2026-07-01",
       clockifySeconds: seconds,
@@ -1127,63 +1181,47 @@ describe("buildSessionProposals", () => {
           id: `${source}-corrected`,
           startMs,
           endMs: startMs + seconds * 1000,
-          description: marked ? marker("2026-07-01:PROJ-1", startMs) : "ordinary corrected-ticket entry"
+          description: "corrected-ticket entry"
         }
       }))
     }]
-    expect(buildSessionProposals(credit(3600), recorded(3600, true), {
+    const bound = (seconds: number) =>
+      sources.map((source) => ({
+        source,
+        id: `${source}-corrected`,
+        rowId: "2026-07-01:PROJ-1",
+        sourceStartMs: startMs,
+        startMs,
+        endMs: startMs + seconds * 1000
+      }))
+    expect(buildSessionProposals(credit(3600), recorded(3600), {
+      minimumSeconds: 60,
+      excludedDays: [],
+      sourceEntries: bound(3600)
+    })).toEqual([])
+    expect(
+      buildSessionProposals(credit(3600), recorded(1800), {
+        minimumSeconds: 60,
+        excludedDays: [],
+        sourceEntries: bound(1800)
+      })[0]
+    ).toMatchObject({ clockifyDelta: 1800, jiraDelta: 1800 })
+    // Unbound, the entry is ordinary time on PROJ-2 over the session, so it still holds.
+    expect(buildSessionProposals(credit(3600), recorded(3600), {
       minimumSeconds: 60,
       excludedDays: []
     })).toEqual([])
     expect(
-      buildSessionProposals(credit(3600), recorded(1800, true), {
-        minimumSeconds: 60,
-        excludedDays: []
-      })[0]
-    ).toMatchObject({ clockifyDelta: 1800, jiraDelta: 1800 })
-    expect(
-      buildSessionProposals(credit(3600), recorded(3600, false), {
-        minimumSeconds: 60,
-        excludedDays: []
-      })[0]
-    ).toMatchObject({ clockifyDelta: 3600, jiraDelta: 3600 })
-    expect(
-      buildSessionProposals(credit(3600), [{ ...recorded(1800, true)[0]!, ticketKey: "PROJ-1" }], {
+      buildSessionProposals(credit(3600), [{ ...recorded(1800)[0]!, ticketKey: "PROJ-1" }], {
         minimumSeconds: 60,
         excludedDays: []
       })[0]
     ).toMatchObject({ clockifyDelta: 1800, jiraDelta: 1800 })
   })
 
-  it("does not accept editable source markers as authority when the private ledger is present", () => {
-    const startMs = at(2026, 7, 1, 10, 0)
-    const recorded: Parameters<typeof buildSessionProposals>[1] = [{
-      ticketKey: "PROJ-2",
-      day: "2026-07-01",
-      clockifySeconds: 3600,
-      jiraSeconds: 0,
-      intervals: [{
-        entry: {
-          source: "clockify",
-          id: "unbound-entry",
-          startMs,
-          endMs: startMs + 3_600_000,
-          description: marker("2026-07-01:PROJ-1", startMs)
-        }
-      }]
-    }]
-    expect(
-      buildSessionProposals(credit(3600), recorded, {
-        minimumSeconds: 60,
-        excludedDays: [],
-        sourceEntries: []
-      })[0]
-    ).toMatchObject({ clockifyDelta: 3600 })
-  })
-
-  it("keeps a clipped watch marker consumed when a later read widens its source block", () => {
+  it("keeps a clipped bound entry consumed when a later read widens its source block", () => {
     const blockStartMs = at(2026, 7, 1, 9, 0)
-    const markerStartMs = at(2026, 7, 1, 9, 30)
+    const boundStartMs = at(2026, 7, 1, 9, 30)
     const sources: ReadonlyArray<"clockify" | "jira"> = ["clockify", "jira"]
     const widened: ReadonlyArray<TicketDayCredit> = [{
       ...credit(3600)[0]!,
@@ -1200,20 +1238,28 @@ describe("buildSessionProposals", () => {
         entry: {
           source,
           id: `${source}-clipped`,
-          startMs: markerStartMs,
+          startMs: boundStartMs,
           endMs: at(2026, 7, 1, 10, 0),
-          description: marker("2026-07-01:PROJ-1", markerStartMs)
+          description: "corrected"
         }
       }))
     }]
+    const sourceEntries = sources.map((source) => ({
+      source,
+      id: `${source}-clipped`,
+      rowId: "2026-07-01:PROJ-1",
+      sourceStartMs: boundStartMs,
+      startMs: boundStartMs,
+      endMs: at(2026, 7, 1, 10, 0)
+    }))
 
-    expect(buildSessionProposals(widened, corrected, { minimumSeconds: 60, excludedDays: [] })[0])
+    expect(buildSessionProposals(widened, corrected, { minimumSeconds: 60, excludedDays: [], sourceEntries })[0])
       .toMatchObject({ clockifyDelta: 1800, jiraDelta: 1800 })
   })
 
-  it("assigns a clipped marker to one source stretch", () => {
+  it("assigns a clipped bound entry to one source stretch", () => {
     const morningStartMs = at(2026, 7, 1, 9, 0)
-    const markerStartMs = at(2026, 7, 1, 9, 30)
+    const boundStartMs = at(2026, 7, 1, 9, 30)
     const afternoonStartMs = at(2026, 7, 1, 14, 0)
     const source: "clockify" | "jira" = "clockify"
     const split: ReadonlyArray<TicketDayCredit> = [{
@@ -1234,14 +1280,22 @@ describe("buildSessionProposals", () => {
         entry: {
           source,
           id: "clockify-clipped",
-          startMs: markerStartMs,
+          startMs: boundStartMs,
           endMs: at(2026, 7, 1, 10, 0),
-          description: marker("2026-07-01:PROJ-1", markerStartMs)
+          description: "corrected"
         }
       }]
     }]
+    const sourceEntries = [{
+      source,
+      id: "clockify-clipped",
+      rowId: "2026-07-01:PROJ-1",
+      sourceStartMs: boundStartMs,
+      startMs: boundStartMs,
+      endMs: at(2026, 7, 1, 10, 0)
+    }]
 
-    const proposal = buildSessionProposals(split, corrected, { minimumSeconds: 60, excludedDays: [] })[0]
+    const proposal = buildSessionProposals(split, corrected, { minimumSeconds: 60, excludedDays: [], sourceEntries })[0]
     expect(proposal).toMatchObject({ clockifyDelta: 5400, jiraDelta: 7200 })
     expect(proposal?.blocks).toMatchObject([
       { clockifyConsumedSeconds: 1800 },

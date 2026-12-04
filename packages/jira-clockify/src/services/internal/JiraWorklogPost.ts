@@ -25,23 +25,27 @@ export const postedSeconds = (durationSeconds: number) => Math.max(60, Math.floo
 /** The comment Jira is sent: an empty comment is left out, so it reads back as none. */
 export const postedComment = (comment: string | undefined) => comment === undefined || comment === "" ? null : comment
 
+/** The ADF document Jira is sent for a comment, or none; a read-back must return exactly this. */
+export const postedCommentDocument = (comment: string | undefined) => {
+  const text = postedComment(comment)
+  return text === null ? undefined : {
+    type: "doc",
+    version: 1,
+    content: [{ type: "paragraph", content: [{ type: "text", text }] }]
+  }
+}
+
 export const postJiraWorklog = (jira: Pick<JiraApiClientContract, "addWorklog">, params: WorklogParams) =>
   Effect.gen(function*() {
     const timeSpent = postedSeconds(params.durationSeconds)
-    const comment = postedComment(params.comment)
+    const comment = postedCommentDocument(params.comment)
     const started = params.startedAt.toISOString().replace("Z", "+0000")
     yield* Effect.logDebug(`Jira worklog: ${params.ticketKey} ${timeSpent}s`)
     return yield* jira.addWorklog(params.ticketKey, {
       payload: {
         started,
         timeSpentSeconds: timeSpent,
-        ...(comment !== null && {
-          comment: {
-            type: "doc",
-            version: 1,
-            content: [{ type: "paragraph", content: [{ type: "text", text: comment }] }]
-          }
-        })
+        ...(comment !== undefined && { comment })
       }
     }).pipe(
       Effect.map((worklog): JiraWorklogOutcome => ({ _tag: "Posted", entryId: worklog.id })),

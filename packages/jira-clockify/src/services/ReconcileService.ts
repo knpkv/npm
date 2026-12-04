@@ -61,7 +61,7 @@ import { localDay, nextLocalMidnight, splitIntervalByLocalDay } from "../utils/t
 import { AgentSessionReader } from "./AgentSessionReader.js"
 import { ConfigService } from "./ConfigService.js"
 import { HomeDirectory } from "./HomeDirectory.js"
-import { postedComment, postedSeconds, postJiraWorklog } from "./internal/JiraWorklogPost.js"
+import { postedCommentDocument, postedSeconds, postJiraWorklog } from "./internal/JiraWorklogPost.js"
 import { retryTransport } from "./internal/retryTransport.js"
 import { JiraAccess } from "./JiraAccess.js"
 import { readJiraDeletionEvidence } from "./ProviderDeletion.js"
@@ -71,7 +71,7 @@ import {
   type JiraWriteState,
   make as makeProviderSnapshots
 } from "./ProviderSnapshots.js"
-import { jiraWorklogIsPlain, jiraWorklogText, type RecordedEntry } from "./SavedEntries.js"
+import { jiraWorklogText, type RecordedEntry } from "./SavedEntries.js"
 import {
   type AttributionChoice,
   type CandidateFact,
@@ -80,9 +80,8 @@ import {
 } from "./SessionAttributor.js"
 import {
   checkUpdate,
-  closeBootstrap,
   entryFingerprint,
-  firstScanPending,
+  type LedgerFile as SourceLedgerFile,
   reviewWindow,
   type SourceBinding,
   type SourceIdentity,
@@ -489,11 +488,10 @@ export interface RefreshRecordedOptions {
 
 /**
  * How the review command treats one provider entry it shows. Only `ordinary` entries are marked
- * reviewed: a `marker` entry carries a session marker no binding claims and stays held, a `linked`
- * entry is already bound to a session, and an `outside` entry starts outside the window and is shown
- * for context only.
+ * reviewed: a `linked` entry is already bound to a session, and an `outside` entry starts outside the
+ * window and is shown for context only. A source marker in the text makes no difference.
  */
-export type ReviewStatus = "ordinary" | "marker" | "linked" | "outside"
+export type ReviewStatus = "ordinary" | "linked" | "outside"
 
 /** One provider entry as the review command shows it. */
 export interface ReviewEntry {
@@ -532,8 +530,6 @@ export const classifyReviewEntries = (
   const status = (entry: RecordedEntry): ReviewStatus =>
     bound.has(entry.id)
       ? "linked"
-      : entry.description !== null && SourceConsumption.markers(entry.description).length > 0
-      ? "marker"
       : entry.startMs < window.fromMs || entry.startMs >= window.toMs
       ? "outside"
       : "ordinary"
@@ -891,7 +887,7 @@ export const layer = Layer.effect(
     const sourceLedger = yield* SourceLedger
     // One ledger reader at a time in this process: a scan's ledger read, provider read and window
     // check, or a review confirmation's re-read and mark, finish before the next one starts, so a
-    // scope's first scan cannot be decided from a read another scan or review has already moved on.
+    // window is never checked against a read another scan or review has already moved on.
     const ledgerPermit = yield* Semaphore.make(1)
 
     const provideGuard = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -1480,13 +1476,10 @@ export const layer = Layer.effect(
         const stored = yield* sourceLedger.read.pipe(
           Effect.mapError((cause) => new ReconcileError({ message: cause.message, cause }))
         )
-        const hasMarker = sourceEntries.some((entry) =>
-          entry.description !== null && SourceConsumption.markers(entry.description).length > 0
-        )
         const mayBeBound = sourceEntries.some((entry) =>
           stored.bindings.some((binding) => binding.provider === sourceProvider && binding.entryId === entry.id)
         )
-        if (!hasMarker && !mayBeBound) return { _tag: "Ordinary" }
+        if (!mayBeBound) return { _tag: "Ordinary" }
 
         if (jiraSnapshot === null) {
           return {
@@ -1502,13 +1495,7 @@ export const layer = Layer.effect(
         const verifiedSource = stored.bindings.filter((binding) =>
           binding.provider === sourceProvider && binding.scope === sourceScope && sourceIds.has(binding.entryId)
         )
-        if (
-          verifiedSource.length === 0 ||
-          sourceEntries.some((entry) =>
-            entry.description !== null && SourceConsumption.markers(entry.description).length > 0 &&
-            !verifiedSource.some((binding) => binding.entryId === entry.id)
-          )
-        ) {
+        if (verifiedSource.length === 0) {
           return { _tag: "Refused", message: "Direction source marker is not verified by the private ledger" }
         }
         const sourceKeys = new Map(
@@ -1706,8 +1693,7 @@ export const layer = Layer.effect(
         if (
           startMs !== params.startedAt.getTime() ||
           worklog.timeSpentSeconds !== postedSeconds(params.durationSeconds) ||
-          !(yield* jiraWorklogIsPlain(comment)) ||
-          text.description !== postedComment(params.comment)
+          text.evidence !== (yield* jiraWorklogText(postedCommentDocument(params.comment))).evidence
         ) return yield* ownWriteUnnoted("The Jira worklog changed after it was posted")
         yield* noteOwnWrite("jira", pinned.ledgerScope, {
           id: worklog.id,
@@ -2236,9 +2222,14 @@ export const layer = Layer.effect(
       pinnedJiraState?: JiraWriteState,
       /**
        * A Jira tally taken under `pinnedJiraState` earlier in the same read, with the issue keys it
-       * was required to cover. Reused only when it covers every key this refresh needs.
+       * was required to cover and the ledger it was read against. Reused only when it covers every
+       * key this refresh needs and the ledger is unchanged.
        */
-      preReadJira?: { readonly tally: JiraTallyRows; readonly requiredKeys: ReadonlyArray<string> }
+      preReadJira?: {
+        readonly tally: JiraTallyRows
+        readonly requiredKeys: ReadonlyArray<string>
+        readonly ledger: SourceLedgerFile
+      }
     ) {
       const ignoredTickets = new Set((yield* config.get).sessionIgnoredTickets)
       const ignored = [...new Map([
@@ -2260,18 +2251,11 @@ export const layer = Layer.effect(
       const previewLedger = options?.previewLedger === true ? yield* Ref.make(stored) : undefined
       const ensureWindow: typeof sourceLedger.ensureWindow = previewLedger === undefined
         ? sourceLedger.ensureWindow
-        : (window, observed, markerBindings, legacyScope) =>
+        : (window, observed, legacyScope) =>
           Ref.get(previewLedger).pipe(
-            Effect.flatMap((current) => reviewWindow(current, window, observed, markerBindings, legacyScope)),
+            Effect.flatMap((current) => reviewWindow(current, window, observed, legacyScope)),
             Effect.flatMap(checkUpdate),
-            Effect.flatMap((next) => Ref.set(previewLedger, next)),
-            // As a full run: a held first scan still keeps the markers it saw.
-            Effect.catch((error) =>
-              error.reason !== "review-required" ? Effect.fail(error) : Ref.update(
-                previewLedger,
-                (current) => closeBootstrap(current, window, markerBindings, legacyScope)
-              ).pipe(Effect.andThen(Effect.fail(error)))
-            )
+            Effect.flatMap((next) => Ref.set(previewLedger, next))
           )
       const clockifySnapshot = sides.clockify ? yield* clockifyWriteSnapshot : null
       if (clockifySnapshot !== null) {
@@ -2320,28 +2304,34 @@ export const layer = Layer.effect(
           ...(options?.jiraIssueKeys ?? [])
         ])
       ]
+      // The pre-read ran before this permit, and the tally can settle the review window. Every jcf
+      // write reserves and then binds in the ledger, so an unchanged ledger means no jcf write
+      // landed since; a changed one means Jira is read afresh here.
+      const reusedJira = preReadJira !== undefined && JSON.stringify(preReadJira.ledger) === JSON.stringify(stored)
+        ? preReadJira
+        : undefined
       // Covered means read directly or found holding my time; anything else is read fresh, so reuse
       // is an optimization the result never depends on.
       const covered = new Set([
-        ...(preReadJira?.requiredKeys ?? []),
-        ...(preReadJira?.tally.rows ?? []).map((row) => row.ticketKey),
-        ...(preReadJira?.tally.unseen ?? [])
+        ...(reusedJira?.requiredKeys ?? []),
+        ...(reusedJira?.tally.rows ?? []).map((row) => row.ticketKey),
+        ...(reusedJira?.tally.unseen ?? [])
       ])
       // Keys the pre-read did not cover — usually tickets the agent or a split chose — are read on
       // their own and merged. They held none of my time in the pre-read's search, so their rows
       // cannot duplicate it. If the top-up fails, the refresh falls back to a full read.
       const missingKeys = jiraIssueKeys.filter((key) => !covered.has(key))
-      const topUp = preReadJira === undefined || pinnedJiraState === undefined || missingKeys.length === 0
+      const topUp = reusedJira === undefined || pinnedJiraState === undefined || missingKeys.length === 0
         ? undefined
         : yield* Effect.result(jiraTally(period, missingKeys, jiraSnapshot, "required-only"))
-      const jiraPreRead = preReadJira === undefined || pinnedJiraState === undefined
+      const jiraPreRead = reusedJira === undefined || pinnedJiraState === undefined
         ? undefined
         : missingKeys.length === 0
-        ? preReadJira.tally
+        ? reusedJira.tally
         : topUp?._tag === "Success"
         ? {
-          rows: [...preReadJira.tally.rows, ...topUp.success.rows],
-          unseen: [...preReadJira.tally.unseen, ...topUp.success.unseen]
+          rows: [...reusedJira.tally.rows, ...topUp.success.rows],
+          unseen: [...reusedJira.tally.unseen, ...topUp.success.unseen]
         }
         : undefined
       const [{ jiraUnseen, recorded, unlinkedClockify }, excludedDays] = yield* Effect.all([
@@ -2384,47 +2374,6 @@ export const layer = Layer.effect(
           entries.filter((entry) => entry.source === provider)
             .map((entry) => [entry.id, entry])
         ).values()]
-        const markerBindings = observed.flatMap(
-          (entry): ReadonlyArray<SourceIdentity & { readonly entryId: string }> => {
-            const references = entry.description === null ? [] : SourceConsumption.sourceReferences(entry.description)
-            if (references.length !== 1 || entry.ticketKey === null) return []
-            const reference = references[0]
-            if (reference === undefined) return []
-            const sourceCredit = previous.attributed.find((credit) =>
-              `${credit.day}:${credit.ticketKey}` === reference.rowId
-            )
-            if (
-              sourceCredit === undefined ||
-              !sourceCredit.blocks.some((block) =>
-                reference.sourceStartMs >= (block.sourceStartMs ?? block.startMs) &&
-                reference.sourceStartMs < block.endMs
-              )
-            ) return []
-            return [{
-              provider,
-              scope,
-              entryId: entry.id,
-              rowId: reference.rowId,
-              sourceStartMs: reference.sourceStartMs,
-              startMs: entry.startMs,
-              endMs: entry.endMs,
-              seconds: (entry.endMs - entry.startMs) / 1000,
-              ticketKey: entry.ticketKey
-            }]
-          }
-        )
-        const verified = [
-          ...stored.bindings.filter((binding) =>
-            binding.provider === provider && binding.scope === scope &&
-            observed.some((entry) => entry.id === binding.entryId)
-          ),
-          ...markerBindings.filter((binding) =>
-            !stored.bindings.some((knownBinding) =>
-              knownBinding.provider === provider && knownBinding.scope === scope &&
-              knownBinding.entryId === binding.entryId
-            )
-          )
-        ]
         yield* ensureWindow(
           {
             provider,
@@ -2437,7 +2386,6 @@ export const layer = Layer.effect(
             startMs: entry.startMs,
             fingerprint: entryFingerprint(entry)
           })),
-          verified,
           provider === "clockify" ? clockifySnapshot?.legacyScope : undefined
         ).pipe(
           Effect.catchTag("SourceLedgerError", (cause) => {
@@ -2451,20 +2399,6 @@ export const layer = Layer.effect(
       const verifiedLedger = yield* (previewLedger === undefined ? sourceLedger.read : Ref.get(previewLedger)).pipe(
         Effect.mapError((cause) => new ReconcileError({ message: cause.message, cause }))
       )
-      if (previous.attributed.length > 0) {
-        for (const entry of entries) {
-          const scope = entry.source === "clockify" ? clockifyScope : jiraScope
-          if (
-            scope !== null && entry.description !== null &&
-            SourceConsumption.markers(entry.description).length > 0 &&
-            !verifiedLedger.bindings.some((binding) =>
-              binding.provider === entry.source && binding.entryId === entry.id && binding.scope === scope
-            )
-          ) {
-            writeBlocked[entry.source] = "An unlinked source marker needs private manual review before session writes"
-          }
-        }
-      }
       const sourceEntries: ReadonlyArray<SourceConsumption.ResolvedEntry> = verifiedLedger.bindings.filter((binding) =>
         binding.provider === "clockify" ? binding.scope === clockifyScope : binding.scope === jiraScope
       ).flatMap((binding) => {
@@ -2558,7 +2492,7 @@ export const layer = Layer.effect(
             ])
           ]
           const tally = yield* Effect.result(jiraTally(period, requiredKeys, rankingSnapshot))
-          return tally._tag === "Success" ? { tally: tally.success, requiredKeys } : undefined
+          return tally._tag === "Success" ? { tally: tally.success, requiredKeys, ledger: stored } : undefined
         })
         const ranking = rankingSnapshot !== undefined
           ? yield* readRankingFacts(
@@ -2718,14 +2652,6 @@ export const layer = Layer.effect(
         ...unlinkedClockify.flatMap((slice) => slice.entry === undefined ? [] : [slice.entry])
       ]
       const classified = classifyReviewEntries(entries, window, stored.bindings)
-      // Marking the window reviewed ends the scope's first scan, which alone binds markers unreserved.
-      if (firstScanPending(stored, window) && classified.some((entry) => entry.status === "marker")) {
-        return yield* new ReconcileError({
-          message: `${
-            provider === "jira" ? "Jira" : "Clockify"
-          } entries here carry session markers no scan has linked yet; run \`jcf sync reconcile --agent claude --only ${provider}\` over the same days first (without --ticket), then review again`
-        })
-      }
       return { window, legacyScope: clockifySnapshot?.legacyScope, entries: classified }
     })
 

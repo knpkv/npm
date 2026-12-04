@@ -2174,47 +2174,6 @@ it.effect("refuses an unbound editable source marker in an already reviewed wind
   }).pipe(Effect.provide(fake.layer))
 })
 
-it.effect("imports only provider-ID-backed legacy source suffixes on a first read", () => {
-  const source = SourceConsumption.marker(rowId(TICKET, DAY), at(10, 0))
-  const fake = makeFakeHeadless(baseOptions({
-    writtenFiles: {},
-    clockifyEntries: [{
-      id: "legacy-clockify",
-      description: `[${OTHER_TICKET}] prior confirmed work\n${source}`,
-      start: iso(at(10, 0)),
-      end: iso(at(11, 0))
-    }],
-    jiraWorklogs: {
-      [OTHER_TICKET]: [{
-        id: "legacy-jira",
-        started: iso(at(10, 0)),
-        timeSpentSeconds: 3600,
-        comment: source
-      }]
-    }
-  }))
-  return Effect.gen(function*() {
-    yield* TestClock.setTime(HISTORICAL_NOW)
-    const plan = yield* readPlan
-    expect(rowFor(plan, TICKET, DAY)?.proposal?.blocks[0]?.consumed).toEqual({ clockify: 3600, jira: 3600 })
-    const stored = fake.world.writtenFiles[`${FAKE_HOME}/.jcf/source-consumption.v1.json`]
-    expect(stored).toBeDefined()
-    fake.world.setClockifyEntries([{
-      id: "legacy-clockify",
-      description: `[${OTHER_TICKET}] revised`,
-      start: iso(at(10, 0)),
-      end: iso(at(11, 0))
-    }])
-    fake.world.setJiraWorklogs({
-      [OTHER_TICKET]: [{ id: "legacy-jira", started: iso(at(10, 0)), timeSpentSeconds: 3600, comment: "revised" }]
-    })
-    const revised = yield* readPlan
-    expect(rowFor(revised, TICKET, DAY)?.proposal?.blocks[0]?.consumed).toEqual({ clockify: 3600, jira: 3600 })
-    expect(fake.world.createdClockifyEntries).toEqual([])
-    expect(fake.world.jiraWorklogs).toEqual([])
-  }).pipe(Effect.provide(fake.layer))
-})
-
 it.effect("holds an uncertain provider create when its private receipt cannot be stored", () => {
   const ledgerPath = `${FAKE_HOME}/.jcf/source-consumption.v1.json`
   const unwritablePaths: Array<string> = []

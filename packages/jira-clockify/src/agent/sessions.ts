@@ -400,11 +400,11 @@ export interface CreditedBlock {
   readonly sourceStartMs?: number | undefined
   /** Position within one source cluster, for server-held allocation accounting only. */
   readonly allocationIndex?: number | undefined
-  /** Provider seconds already written under a corrected ticket for this source block. */
+  /** Provider seconds already covered: written under a corrected ticket, or by another ticket's entry. */
   readonly clockifyConsumedSeconds?: number | undefined
   /** Ordinary unlinked provider time intersects this block; its source is not known. */
   readonly clockifyRefusal?: "unlinked-overlap" | undefined
-  /** Provider seconds already written under a corrected ticket for this source block. */
+  /** Provider seconds already covered: written under a corrected ticket, or by another ticket's entry. */
   readonly jiraConsumedSeconds?: number | undefined
 }
 
@@ -1307,8 +1307,16 @@ export const buildSessionProposals = (
         options.consumptionRows ?? [],
         options.sourceEntries
       )
+      const elsewhere = SourceConsumption.otherTicketOverlaps(
+        credit.blocks,
+        consumptionRows,
+        credit.ticketKey,
+        options.sourceEntries
+      )
       const blocks: ReadonlyArray<CreditedBlock> = credit.blocks.map((block, index) => {
-        const held = heldByBlock[index] ?? { clockify: 0, jira: 0 }
+        const corrected = heldByBlock[index] ?? { clockify: 0, jira: 0 }
+        const other = elsewhere[index] ?? { clockify: 0, jira: 0 }
+        const held = { clockify: corrected.clockify + other.clockify, jira: corrected.jira + other.jira }
         return {
           ...block,
           ...(sides.clockify && ambiguousClockify[index] && { clockifyRefusal: "unlinked-overlap" }),

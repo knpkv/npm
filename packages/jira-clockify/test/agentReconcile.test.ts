@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
@@ -169,6 +170,9 @@ const baseOptions = (overrides: FakeHeadlessOptions = {}): FakeHeadlessOptions =
 
 const CLOCKIFY_SCOPE = JSON.stringify(["clockify-v3", "https://api.clockify.me/api", FAKE_WORKSPACE_ID, FAKE_USER_ID])
 const JIRA_SCOPE = JSON.stringify(["cloud-fake", FAKE_ACCOUNT_ID])
+
+/** The stored ledger as far as a test that adds a binding to it reads it. */
+const GapLedger = Schema.Struct({ bindings: Schema.Array(Schema.Json) })
 
 // The fake's default ledger (all history reviewed) plus the ordinary entries that review saw. A
 // reviewed window is checked again on every run, so seeded history has to be history it saw.
@@ -477,6 +481,48 @@ describe("jcf sync review", () => {
       expect(jsonProposals(after.world.stdout)[0]?.writeBlocked?.jira).toContain("manual review")
     }))
 
+  // Review says an entry is not session work. A person who logged the session on another ticket
+  // would then see it logged twice, so time another ticket's entry covers is held back.
+  describe("an entry on another ticket", () => {
+    const session = at(DAY.year, DAY.month, DAY.day, 10, 0)
+    const onOther = (started: number) => ({
+      "PROJ-2": [{ id: "10001", started: iso(started), timeSpentSeconds: 35 * 60, comment: "logged elsewhere" }]
+    })
+    const reviewedThenWritten = (started: number) =>
+      Effect.gen(function*() {
+        const options = (writtenFiles: Record<string, string>, extra: FakeHeadlessOptions = {}) =>
+          held(writtenFiles, { jiraWorklogs: onOther(started), ...extra })
+        const before = yield* run(agent(["--json", "--only", "jira"]), options({}))
+        const offered = jsonProposals(before.world.stdout)
+        const marked = yield* run(
+          review,
+          options({ ...before.world.writtenFiles }, {
+            interactive: true,
+            promptInputs: confirm
+          })
+        )
+        expect(marked.exit._tag).toBe("Success")
+        const write = yield* run(agent(["--yes", "--only", "jira"]), options({ ...marked.world.writtenFiles }))
+        expect(write.exit._tag).toBe("Success")
+        return { offered, world: write.world }
+      })
+
+    it.effect("holds the session time it covers, so a reviewed entry is not logged again", () =>
+      Effect.gen(function*() {
+        const { offered, world } = yield* reviewedThenWritten(session)
+        expect(offered.filter((proposal) => proposal.ticketKey === "PROJ-5662")).toEqual([])
+        expect(world.jiraWorklogs).toEqual([])
+      }))
+
+    it.effect("holds nothing when it lies outside the session", () =>
+      Effect.gen(function*() {
+        const { offered, world } = yield* reviewedThenWritten(session - 2 * 60 * 60 * 1000)
+        expect(offered[0]?.writeBlocked?.jira).toContain("manual review")
+        expect(world.jiraWorklogs).toHaveLength(1)
+        expect(world.jiraWorklogs[0]?.issueKey).toBe("PROJ-5662")
+      }))
+  })
+
   it.effect("holds again when a reviewed entry is edited afterwards: longer, reworded or on another ticket", () =>
     Effect.gen(function*() {
       const ledger = yield* reviewed
@@ -607,57 +653,6 @@ describe("jcf sync review", () => {
         if (exit._tag === "Failure") expect(JSON.stringify(exit.cause)).toContain("YYYY-MM-DD")
         expect(world.writtenFiles[LEDGER]).toBeUndefined()
       }
-    }))
-
-  // Marking a window reviewed ends the scope's first scan, the only one that binds markers unreserved,
-  // so a review before any scan would leave this marker holding for good.
-  it.effect("refuses a review before the first scan while a marker is unlinked, and accepts it after", () =>
-    Effect.gen(function*() {
-      // A marker the session's own block vouches for: the first scan binds it.
-      const markedStart = at(DAY.year, DAY.month, DAY.day, 10, 0)
-      const marked = {
-        id: "10009",
-        started: iso(markedStart),
-        timeSpentSeconds: 600,
-        comment: `logged\n${SourceConsumption.marker("2026-07-01:PROJ-5662", markedStart)}`
-      }
-      const options = { jiraWorklogs: { "PROJ-5662": [manual, marked] } }
-      const first = yield* run(review, held({}, { ...options, interactive: true, promptInputs: confirm }))
-      expect(first.exit._tag).toBe("Failure")
-      if (first.exit._tag === "Failure") {
-        expect(JSON.stringify(first.exit.cause)).toContain("jcf sync reconcile --agent claude --only jira")
-      }
-      expect(first.world.writtenFiles[LEDGER]).toBeUndefined()
-
-      const scan = yield* run(agent(["--json", "--only", "jira"]), held({}, options))
-      expect(blocked(scan.world.stdout)).toContain("manual review")
-      const after = yield* run(
-        review,
-        held({ ...scan.world.writtenFiles }, { ...options, interactive: true, promptInputs: confirm })
-      )
-      expect(after.exit._tag).toBe("Success")
-      expect(output(after.world.stdout)).toContain("Marked Jira 2026-07-01..2026-07-01 reviewed")
-      const cleared = yield* run(agent(["--json", "--only", "jira"]), held({ ...after.world.writtenFiles }, options))
-      expect(blocked(cleared.world.stdout)).toBeUndefined()
-    }))
-
-  // A held first scan keeps the markers it saw; a --ticket preview must report the same hold, not
-  // call the marker it would have kept unlinked.
-  it.effect("a held first scan reports the same hold in a --ticket preview as in a full run", () =>
-    Effect.gen(function*() {
-      const markedStart = at(DAY.year, DAY.month, DAY.day, 10, 0)
-      const marked = {
-        id: "10009",
-        started: iso(markedStart),
-        timeSpentSeconds: 600,
-        comment: `logged\n${SourceConsumption.marker("2026-07-01:PROJ-5662", markedStart)}`
-      }
-      const options = { jiraWorklogs: { "PROJ-5662": [manual, marked] } }
-      const full = yield* run(agent(["--json", "--only", "jira"]), held({}, options))
-      const preview = yield* run(agent(["--json", "--only", "jira", "--ticket", "PROJ-5662"]), held({}, options))
-      expect(blocked(full.world.stdout)).toContain("Unlinked earlier provider entries")
-      expect(blocked(preview.world.stdout)).toBe(blocked(full.world.stdout))
-      expect(preview.world.writtenFiles[LEDGER]).toBeUndefined()
     }))
 })
 
@@ -3218,59 +3213,6 @@ describe("jcf sync reconcile --agent: attribution", () => {
         expect(preview.world.writtenFiles[ledgerPath]).toBe(seeded)
         expect(target(preview.world.stdout)).toBe(overlap.preview)
       }))
-
-    // Keeping the review in memory must not skip the checks a persisted review runs: a binding the
-    // ledger schema rejects fails the preview exactly as it fails the full run. The Jira scope has no
-    // reviewed history, so its first scan binds the marker unreserved and the schema sees the binding.
-    it.effect("a preview rejects a ledger binding a full run rejects", () =>
-      Effect.gen(function*() {
-        const ledgerPath = `${FAKE_HOME}/.jcf/source-consumption.v1.json`
-        const morning = hour(10)
-        const seeded = JSON.stringify({
-          version: 3,
-          reviewedWindows: [
-            {
-              provider: "clockify",
-              scope: JSON.stringify(["clockify-v3", "https://api.clockify.me/api", FAKE_WORKSPACE_ID, FAKE_USER_ID]),
-              fromMs: 0,
-              toMs: hour(0)
-            }
-          ],
-          pending: [],
-          bindings: [],
-          observedUnbound: []
-        })
-        const zeroSecondMarked = (timeSpentSeconds: number) =>
-          baseOptions({
-            transcripts: {
-              "work/s-zero.jsonl": transcript({
-                sessionId: "zero",
-                cwd: `${WORK_ROOT}/zero`,
-                gitBranch: "feat/PROJ-1-zero",
-                events: steady(morning, 55)
-              })
-            },
-            jiraWorklogs: {
-              "PROJ-1": [{
-                id: "marked-jira",
-                comment: `logged\n${SourceConsumption.marker("2026-07-01:PROJ-1", morning)}`,
-                started: iso(morning),
-                timeSpentSeconds
-              }]
-            },
-            writtenFiles: { [ledgerPath]: seeded }
-          })
-        const rejected = (
-          result: {
-            readonly exit: Exit.Exit<unknown, unknown>
-            readonly world: { readonly stderr: ReadonlyArray<string> }
-          }
-        ) => Exit.isFailure(result.exit) && output(result.world.stderr).includes("Invalid consumption ledger update")
-        const full = yield* run(agent(["--json"]), zeroSecondMarked(0))
-        const preview = yield* run(agent(["--json", "--ticket", "PROJ-1"]), zeroSecondMarked(0))
-        const accepted = yield* run(agent(["--json", "--ticket", "PROJ-1"]), zeroSecondMarked(1800))
-        expect([rejected(full), rejected(preview), accepted.exit._tag]).toEqual([true, true, "Success"])
-      }))
   })
 
   it.effect("filters an ignored branch key from the agent candidates and accepts a different evidenced ticket", () =>
@@ -3365,7 +3307,7 @@ describe("jcf sync reconcile --agent: attribution", () => {
   })
 
   // Two scans sharing one service: the second waits for the first to finish reading and checking the
-  // ledger, so a scope's first scan is never decided twice from the same stale read.
+  // ledger, so a window is never checked twice against the same stale read.
   it.effect("runs one ledger scan at a time in one service", () => {
     const options = baseOptions({
       transcripts: {
@@ -3407,6 +3349,70 @@ describe("jcf sync reconcile --agent: attribution", () => {
         expect(gated.world.jiraWorklogReadsHeld).toBe(2 * heldByFirst)
       }).pipe(Effect.provide(gated.layer))
     })
+  })
+
+  // The Jira tally is read before attribution, outside the ledger permit, and a refresh can settle
+  // the review window from it. A jcf write landing in that gap changes the ledger, so the refresh reads Jira
+  // again rather than settling on a tally that misses the new worklog.
+  it.effect("reads Jira again under the permit when a write landed after the pre-read", () => {
+    const start = at(DAY.year, DAY.month, DAY.day, 10, 0)
+    const fake = makeFakeHeadless(baseOptions({
+      transcripts: {
+        "work/worked.jsonl": transcript({
+          sessionId: "worked",
+          cwd: `${WORK_ROOT}/worked`,
+          gitBranch: "feat/PROJ-9-work",
+          events: steady(start, 30)
+        })
+      }
+    }))
+    const ledgerPath = `${FAKE_HOME}/.jcf/source-consumption.v1.json`
+    const period = {
+      from: new Date(at(DAY.year, DAY.month, DAY.day, 0, 0)),
+      to: new Date(at(DAY.year, DAY.month, DAY.day + 1, 0, 0))
+    }
+    // Another writer in the gap: it posts a worklog and binds it in the ledger.
+    const writeInGap = (client: HttpClient.HttpClient) =>
+      Effect.gen(function*() {
+        yield* client.execute(
+          HttpClientRequest.post("https://api.atlassian.com/ex/jira/cloud-fake/rest/api/3/issue/PROJ-9/worklog").pipe(
+            HttpClientRequest.bodyText(
+              JSON.stringify({ started: iso(start), timeSpentSeconds: 600 }),
+              "application/json"
+            )
+          )
+        )
+        const file = fake.world.writtenFiles[ledgerPath] ?? ""
+        const whole = yield* Schema.decodeUnknownEffect(
+          Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
+        )(
+          file
+        )
+        const { bindings } = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(GapLedger))(file)
+        fake.world.writtenFiles[ledgerPath] = JSON.stringify({
+          ...whole,
+          bindings: [...bindings, {
+            provider: "jira",
+            scope: JIRA_SCOPE,
+            rowId: `2026-07-01:PROJ-9`,
+            sourceStartMs: start,
+            startMs: start,
+            endMs: start + 600_000,
+            seconds: 600,
+            ticketKey: "PROJ-9",
+            entryId: "wl-created-0"
+          }]
+        })
+      }).pipe(Effect.orDie)
+    return Effect.gen(function*() {
+      yield* TestClock.setTime(HISTORICAL_NOW)
+      const service = yield* ReconcileService
+      const client = yield* HttpClient.HttpClient
+      const report = yield* service.proposeFromSessions(period, {
+        onProgress: (progress) => progress._tag === "ReadingRecordedTime" ? writeInGap(client) : Effect.void
+      })
+      expect(report.recorded.find((row) => row.ticketKey === "PROJ-9")).toMatchObject({ jiraSeconds: 600 })
+    }).pipe(Effect.provide(fake.layer))
   })
 
   const integrationSession = transcript({
@@ -5642,27 +5648,6 @@ describe("jcf sync reconcile <direction>", () => {
       expect(world.jiraWorklogs).toHaveLength(1)
       expect(world.jiraWorklogs[0]?.issueKey).toBe("PROJ-10")
       expect(output(world.stdout)).toContain("more than one verified source block")
-    }))
-
-  it.effect("refuses an editable direction marker with no private binding", () =>
-    Effect.gen(function*() {
-      const startMs = at(DAY.year, DAY.month, DAY.day, 12, 0)
-      const { world } = yield* run(
-        ["sync", "reconcile", "clockify-to-jira", ...SINCE],
-        baseOptions({
-          clockifyEntries: [{
-            id: "unbound-marker",
-            description: `[PROJ-9] note\n${SourceConsumption.marker("2026-07-01:SOURCE-X", startMs)}`,
-            start: iso(startMs),
-            end: iso(startMs + 3_600_000)
-          }],
-          keep: [true],
-          writtenFiles: ledgerWith([])
-        })
-      )
-
-      expect(world.jiraWorklogs).toEqual([])
-      expect(output(world.stdout)).toContain("not verified by the private ledger")
     }))
 
   for (const direction of directions) {

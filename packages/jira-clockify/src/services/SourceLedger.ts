@@ -41,8 +41,6 @@ const Binding = LegacyBinding.pipe(Schema.fieldsAssign({
   jiraCreatedAtMs: Schema.optionalKey(jiraCreatedAtMs)
 }))
 export interface SourceBinding extends Schema.Schema.Type<typeof Binding> {}
-// A binding the stored ledger accepts: what a held first scan may keep from the markers it saw.
-const isStorableBinding = (binding: SourceBinding): boolean => Schema.is(Binding)(binding) && validDuration(binding)
 
 const ReviewedWindow = Schema.Struct({
   provider: Schema.Literals(["clockify", "jira"]),
@@ -160,25 +158,16 @@ const V5LedgerFile = Schema.Struct({
   replacementIntents: Schema.Array(ReplacementIntent)
 })
 
-/** A provider scope whose first scan held: its unreserved markers were taken then, and none since. */
-const ScannedScope = Schema.Struct({
-  provider: Identity.fields.provider,
-  scope: Schema.NonEmptyString
-})
-
 const LedgerFile = Schema.Struct({
   ...V5LedgerFile.fields,
-  version: Schema.Literal(6),
-  scannedScopes: Schema.Array(ScannedScope)
+  version: Schema.Literal(6)
 }).check(Schema.makeFilter((value) => {
   const keys = value.bindings.map((binding) => JSON.stringify([binding.provider, binding.scope, binding.entryId]))
   const observedKeys = value.observedUnbound.map((entry) =>
     JSON.stringify([entry.provider, entry.scope, entry.entryId])
   )
   const replacementScopes = value.replacementIntents.map((entry) => JSON.stringify([entry.provider, entry.scope]))
-  const scannedScopes = value.scannedScopes.map((entry) => JSON.stringify([entry.provider, entry.scope]))
   return new Set(replacementScopes).size === replacementScopes.length &&
-    new Set(scannedScopes).size === scannedScopes.length &&
     value.replacementIntents.every((entry) =>
       entry.endMs > entry.startMs &&
       (entry._tag === "Pending"
@@ -203,8 +192,7 @@ const empty: LedgerFile = {
   pending: [],
   bindings: [],
   observedUnbound: [],
-  replacementIntents: [],
-  scannedScopes: []
+  replacementIntents: []
 }
 const decodeStored = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
@@ -221,8 +209,7 @@ const decode = (content: string) =>
           ...stored,
           version: 6,
           observedUnbound: stored.version === 1 ? [] : stored.observedUnbound,
-          replacementIntents: stored.version === 5 ? stored.replacementIntents : [],
-          scannedScopes: []
+          replacementIntents: stored.version === 5 ? stored.replacementIntents : []
         })
     )
   )
@@ -278,7 +265,6 @@ export interface SourceLedgerContract {
   readonly ensureWindow: (
     window: SourceWindow,
     observed: ReadonlyArray<ObservedEntry>,
-    markerBindings: ReadonlyArray<SourceBinding>,
     legacyScope?: string
   ) => Effect.Effect<void, SourceLedgerError>
   /** Persist a person's private review of one provider window; see {@link markReviewed}. */
@@ -333,25 +319,20 @@ export const checkUpdate = (next: LedgerFile): Effect.Effect<LedgerFile, SourceL
   )
 
 /**
- * Records one provider window as reviewed, binding its source-marked entries and noting the rest as
- * ordinary, each with its fingerprint. Pure over the ledger: `ensureWindow` persists the result, and a
- * preview applies it in memory so a narrowed run never leaves its partial view in the ledger. Returns
- * `current` itself when the window adds nothing, so a caller can skip the write.
+ * Records one provider window as reviewed, noting every entry no ledger binding claims as ordinary,
+ * each with its fingerprint. Only bindings count as session writes: an entry carrying a source marker
+ * but no binding is ordinary time like any other. Pure over the ledger: `ensureWindow` persists the
+ * result, and a preview applies it in memory so a narrowed run never leaves its partial view in the
+ * ledger. Returns `current` itself when the window adds nothing, so a caller can skip the write.
  *
  * Holds with `review-required` when an entry already noted changed its start or fingerprint (or was
- * noted before fingerprints were kept), when a new ordinary entry is not later than everything already
- * reviewed, or, once the scope has any reviewed history, when a new marked entry has no pending write
- * of exactly that segment: a marker is text anyone can type, so only a write this ledger reserved
- * vouches for it, before or after the reviewed days. One reservation vouches for one entry: two new
- * entries naming the same reservation both hold. Only a scope's first scan binds markers unreserved;
- * when that scan holds, `ensureWindow` keeps the markers it saw through {@link closeBootstrap}, so a
- * marker typed while the hold waits needs a reserved write like any later one.
+ * noted before fingerprints were kept), or when a new ordinary entry is not later than everything
+ * already reviewed.
  */
 export const reviewWindow = Effect.fn("SourceLedger.reviewWindow")(function*(
   current: LedgerFile,
   window: SourceWindow,
   observed: ReadonlyArray<ObservedEntry>,
-  markerBindings: ReadonlyArray<SourceBinding>,
   legacyScope?: string
 ) {
   if (window.provider === "clockify" && legacyScope !== undefined) {
@@ -367,46 +348,24 @@ export const reviewWindow = Effect.fn("SourceLedger.reviewWindow")(function*(
     known.provider === window.provider && known.scope === window.scope
   )
   const latestReviewedEnd = priorWindows.reduce((latest, known) => Math.max(latest, known.toMs), -Infinity)
-  const bootstrapOpen = firstScanPending(current, window)
-  const knownBindings = [...current.bindings, ...markerBindings].filter((binding) =>
-    binding.provider === window.provider && binding.scope === window.scope
+  const knownBoundIds = new Set(
+    current.bindings.filter((binding) => binding.provider === window.provider && binding.scope === window.scope)
+      .map((binding) => binding.entryId)
   )
-  const knownBoundIds = new Set(knownBindings.map((binding) => binding.entryId))
-  const previousOrdinary = current.observedUnbound.filter((entry) =>
-    entry.provider === window.provider && entry.scope === window.scope
-  )
-  const ordinaryById = new Map(previousOrdinary.map((entry) => [entry.entryId, entry]))
-  if (
-    new Set(observed.map((entry) => entry.entryId)).size !== observed.length ||
-    markerBindings.some((binding) =>
-      binding.provider !== window.provider || binding.scope !== window.scope ||
-      binding.entryId.trim() === "" ||
-      ordinaryById.has(binding.entryId)
-    ) ||
-    observed.some((entry) => {
-      const known = ordinaryById.get(entry.entryId)
-      // A reviewed entry stays cleared only while it is what the person saw.
-      return known !== undefined && (known.startMs !== entry.startMs || known.fingerprint !== entry.fingerprint)
-    })
-  ) {
-    return yield* new SourceLedgerError({
-      message: "Unlinked earlier provider entries need private manual review before session writes",
-      reason: "review-required"
-    })
-  }
-  const newBindings = markerBindings.filter((binding) =>
-    !current.bindings.some((known) =>
-      known.provider === binding.provider &&
-      known.scope === binding.scope && known.entryId === binding.entryId
-    )
+  const ordinaryById = new Map(
+    current.observedUnbound.filter((entry) => entry.provider === window.provider && entry.scope === window.scope)
+      .map((entry) => [entry.entryId, entry])
   )
   const newlyOrdinary = observed.filter((entry) =>
     !knownBoundIds.has(entry.entryId) && !ordinaryById.has(entry.entryId)
   )
-  // Which reservation vouches for each new marker; one reservation is one write, so it vouches once.
-  const claims = newBindings.map((binding) => current.pending.findIndex((pending) => sameIdentity(pending, binding)))
   if (
-    claims.some((claim) => !bootstrapOpen && (claim === -1 || claims.indexOf(claim) !== claims.lastIndexOf(claim))) ||
+    new Set(observed.map((entry) => entry.entryId)).size !== observed.length ||
+    observed.some((entry) => {
+      const known = ordinaryById.get(entry.entryId)
+      // A reviewed entry stays cleared only while it is what the person saw.
+      return known !== undefined && (known.startMs !== entry.startMs || known.fingerprint !== entry.fingerprint)
+    }) ||
     newlyOrdinary.some((entry) =>
       priorWindows.length === 0 || window.fromMs > latestReviewedEnd ||
       entry.startMs < latestReviewedEnd ||
@@ -419,11 +378,10 @@ export const reviewWindow = Effect.fn("SourceLedger.reviewWindow")(function*(
     })
   }
   const covered = priorWindows.some((known) => known.fromMs <= window.fromMs && known.toMs >= window.toMs)
-  if (covered && newBindings.length === 0 && newlyOrdinary.length === 0) return current
+  if (covered && newlyOrdinary.length === 0) return current
   const next: LedgerFile = {
     ...current,
     reviewedWindows: covered ? current.reviewedWindows : [...current.reviewedWindows, window],
-    bindings: [...current.bindings, ...newBindings],
     observedUnbound: [
       ...current.observedUnbound,
       ...newlyOrdinary.map((entry) => ({
@@ -437,53 +395,6 @@ export const reviewWindow = Effect.fn("SourceLedger.reviewWindow")(function*(
   }
   return next
 })
-
-const scanned = (current: LedgerFile, window: SourceWindow): boolean =>
-  current.scannedScopes.some((known) => known.provider === window.provider && known.scope === window.scope)
-
-/**
- * True while a scope has neither a reviewed window nor a scan: its first scan still binds the markers
- * it sees without a reserved write. The review command checks it, because marking a window reviewed
- * ends that first scan, and markers it has not bound yet would then hold for good.
- */
-export const firstScanPending = (current: LedgerFile, window: SourceWindow): boolean =>
-  !scanned(current, window) &&
-  !current.reviewedWindows.some((known) => known.provider === window.provider && known.scope === window.scope)
-
-/**
- * Ends a scope's first scan after it held: binds the markers that scan saw (the ones it would have
- * bound had it passed) and records the scope as scanned, so {@link reviewWindow} asks every later
- * marker for a reserved write. Returns `current` when the scope already has reviewed or scanned
- * history, or when an earlier Clockify scope still waits for review. A marker on an entry already
- * noted as ordinary, already bound, named by more than one marker, or one the ledger cannot store
- * (no length, say) is left out: it stays unlinked, so later scans hold on it.
- */
-export const closeBootstrap = (
-  current: LedgerFile,
-  window: SourceWindow,
-  markerBindings: ReadonlyArray<SourceBinding>,
-  legacyScope?: string
-): LedgerFile => {
-  const inScope = (entry: { readonly provider: string; readonly scope: string }) =>
-    entry.provider === window.provider && entry.scope === window.scope
-  if (
-    scanned(current, window) || current.reviewedWindows.some(inScope) ||
-    (window.provider === "clockify" && legacyScope !== undefined && hasLegacyClockify(current, legacyScope))
-  ) return current
-  const taken = new Set(
-    [...current.bindings, ...current.observedUnbound].filter(inScope).map((entry) => entry.entryId)
-  )
-  const markerIds = markerBindings.map((binding) => binding.entryId)
-  const admissible = markerBindings.filter((binding) =>
-    inScope(binding) && isStorableBinding(binding) && binding.entryId.trim() !== "" && !taken.has(binding.entryId) &&
-    markerIds.indexOf(binding.entryId) === markerIds.lastIndexOf(binding.entryId)
-  )
-  return {
-    ...current,
-    bindings: [...current.bindings, ...admissible],
-    scannedScopes: [...current.scannedScopes, { provider: window.provider, scope: window.scope }]
-  }
-}
 
 /**
  * Records a window the person reviewed by hand (`jcf sync review`): each listed entry becomes an
@@ -951,32 +862,16 @@ export const layer = Layer.effect(
         })
       )
 
-    const ensureWindow = (
-      window: SourceWindow,
-      observed: ReadonlyArray<ObservedEntry>,
-      markerBindings: ReadonlyArray<SourceBinding>,
-      legacyScope?: string
-    ) =>
+    const ensureWindow = (window: SourceWindow, observed: ReadonlyArray<ObservedEntry>, legacyScope?: string) =>
       // A window that adds nothing is settled from a plain read: a report never takes the lock.
       read.pipe(
         Effect.flatMap((snapshot) =>
-          reviewWindow(snapshot, window, observed, markerBindings, legacyScope).pipe(
+          reviewWindow(snapshot, window, observed, legacyScope).pipe(
             Effect.flatMap((next) =>
               next === snapshot
                 ? Effect.void
-                : update((current) => reviewWindow(current, window, observed, markerBindings, legacyScope))
+                : update((current) => reviewWindow(current, window, observed, legacyScope))
             )
-          )
-        ),
-        // A held first scan still ends the scope's first scan, so the hold cannot be cleared by typing a marker.
-        Effect.catch((error) =>
-          error.reason !== "review-required" ? Effect.fail(error) : read.pipe(
-            Effect.flatMap((snapshot) =>
-              closeBootstrap(snapshot, window, markerBindings, legacyScope) === snapshot
-                ? Effect.void
-                : update((current) => Effect.succeed(closeBootstrap(current, window, markerBindings, legacyScope)))
-            ),
-            Effect.andThen(Effect.fail(error))
           )
         )
       )

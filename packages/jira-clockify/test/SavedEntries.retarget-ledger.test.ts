@@ -27,7 +27,6 @@ const reviewed: LedgerFile = {
   pending: [],
   bindings: [],
   replacementIntents: [],
-  scannedScopes: [],
   observedUnbound: [{ provider: "clockify", scope, entryId: original.id, startMs }]
 }
 

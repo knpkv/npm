@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { type AgentSessions, type IssueFacts, type ReconcileService, SourceConsumption } from "@knpkv/jira-clockify"
+import { type AgentSessions, type IssueFacts, type ReconcileService } from "@knpkv/jira-clockify"
 import { Schema } from "effect"
 import {
   changeSavedEntries,
@@ -162,7 +162,7 @@ describe("evidenceBlockKey", () => {
     expect(evidenceBlockKey("row", later)).not.toBe(evidenceBlockKey("row", initial))
   })
 
-  it("maps a clipped watch marker onto the widened block reconstructed by a week read", () => {
+  it("maps a clipped bound entry onto the widened block reconstructed by a week read", () => {
     const sourceRow = rowId("PROJ-1", "2025-06-16")
     const block = {
       startMs: at(16, 9),
@@ -182,21 +182,21 @@ describe("evidenceBlockKey", () => {
       sourceStartMs: at(16, 9),
       ticketKey: "PROJ-1"
     }
-    const markerStartMs = at(16, 9) + 30 * 60_000
+    const boundStartMs = at(16, 9) + 30 * 60_000
     const sources: ReadonlyArray<"clockify" | "jira"> = ["clockify", "jira"]
     const corrected = recorded({
       clockifySeconds: 1800,
       day: "2025-06-16",
       intervals: sources.map((source) => ({
         source,
-        startMs: markerStartMs,
+        startMs: boundStartMs,
         endMs: at(16, 10),
         entry: {
-          description: SourceConsumption.marker(sourceRow, markerStartMs),
+          description: "corrected",
           endMs: at(16, 10),
           id: `${source}-clipped`,
           source,
-          startMs: markerStartMs,
+          startMs: boundStartMs,
           ticketKey: "PROJ-2"
         }
       })),
@@ -204,7 +204,18 @@ describe("evidenceBlockKey", () => {
       ticketKey: "PROJ-2"
     })
 
-    const consumption = reconcileConsumption(report({ attributed: [credit], recorded: [corrected] }))
+    const consumption = reconcileConsumption(report({
+      attributed: [credit],
+      recorded: [corrected],
+      sourceEntries: sources.map((source) => ({
+        endMs: at(16, 10),
+        id: `${source}-clipped`,
+        rowId: sourceRow,
+        source,
+        sourceStartMs: boundStartMs,
+        startMs: boundStartMs
+      }))
+    }))
     expect(consumption.get(evidenceBlockKey(sourceRow, block))).toEqual({ clockify: 1800, jira: 1800 })
   })
 
