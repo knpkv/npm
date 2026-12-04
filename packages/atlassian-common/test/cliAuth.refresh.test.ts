@@ -23,7 +23,8 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
-import { HttpClient, HttpClientResponse } from "effect/http"
+import type { HttpClientRequest } from "effect/http"
+import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import { PlatformError, SystemError } from "effect/PlatformError"
@@ -298,15 +299,53 @@ const rotatedToken = {
   expires_at: 4_102_444_800_000
 }
 
+// A test client's own failure (a store write it makes) fails the request as a transport error, which is
+// the failure a client may return.
+const transportFailure = (request: HttpClientRequest.HttpClientRequest, cause: unknown) =>
+  new HttpClientError.HttpClientError({ reason: new HttpClientError.TransportError({ request, cause }) })
+
 const losingRaceClient = (status: number, body: string, landed: OAuthToken = rotatedToken) =>
   Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request) =>
       saveProfileToken(TOOL, landed).pipe(
         Effect.provide(storage),
-        Effect.orDie,
-        Effect.as(HttpClientResponse.fromWeb(request, new Response(body, { status })))
+        Effect.as(HttpClientResponse.fromWeb(request, new Response(body, { status }))),
+        Effect.mapError((cause) => transportFailure(request, cause))
       )
+    )
+  )
+
+const invalidGrant = () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 })
+const tooManyRequests = () => new Response("Too Many Requests", { status: 429 })
+const granted = (name: string, expiresIn: number) =>
+  new Response(
+    JSON.stringify({
+      access_token: `${name}-access`,
+      refresh_token: `${name}-refresh`,
+      expires_in: expiresIn,
+      scope: "offline_access",
+      token_type: "Bearer"
+    }),
+    { status: 200, headers: { "content-type": "application/json" } }
+  )
+
+// Answers each refresh request with `answer(refreshToken, attempt)`, where `attempt` counts the requests
+// that carried that refresh token, from 1. `sent` records every refresh token sent, in order.
+const scriptedClient = <E>(
+  sent: Ref.Ref<ReadonlyArray<string>>,
+  answer: (refreshToken: string, attempt: number) => Effect.Effect<Response, E>
+) =>
+  Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request) =>
+      Effect.gen(function*() {
+        const body = request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "{}"
+        const { refresh_token } = decodeRefreshRequest(body)
+        const before = yield* Ref.getAndUpdate(sent, (all) => [...all, refresh_token])
+        const response = yield* answer(refresh_token, before.filter((token) => token === refresh_token).length + 1)
+        return HttpClientResponse.fromWeb(request, response)
+      }).pipe(Effect.mapError((cause) => transportFailure(request, cause)))
     )
   )
 
@@ -422,7 +461,7 @@ describe("Atlassian CLI token refresh", () => {
                 request,
                 new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 })
               )
-            }).pipe(Effect.provide(storage), Effect.orDie)
+            }).pipe(Effect.provide(storage), Effect.mapError((cause) => transportFailure(request, cause)))
           )
         )
 
@@ -472,7 +511,10 @@ describe("Atlassian CLI token refresh", () => {
               const { refresh_token } = decodeRefreshRequest(body)
               yield* Ref.update(sent, (all) => [...all, refresh_token])
               if (refresh_token !== "rotated-elsewhere-refresh") {
-                yield* saveProfileToken(TOOL, expiredReplacement).pipe(Effect.provide(storage), Effect.orDie)
+                yield* saveProfileToken(TOOL, expiredReplacement).pipe(
+                  Effect.provide(storage),
+                  Effect.mapError((cause) => transportFailure(request, cause))
+                )
                 return HttpClientResponse.fromWeb(
                   request,
                   new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 })
@@ -526,7 +568,7 @@ describe("Atlassian CLI token refresh", () => {
               yield* saveProfileToken(
                 TOOL,
                 refresh_token === "rotated-elsewhere-refresh" ? expiredToken : { ...rotatedToken, expires_at: 0 }
-              ).pipe(Effect.provide(storage), Effect.orDie)
+              ).pipe(Effect.provide(storage), Effect.mapError((cause) => transportFailure(request, cause)))
               return HttpClientResponse.fromWeb(
                 request,
                 new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 })
@@ -571,6 +613,114 @@ describe("Atlassian CLI token refresh", () => {
 
         expect(yield* Fiber.join(held)).toMatchObject({ _tag: "OAuthError", status: 429 })
         expect(yield* Ref.get(sent)).toEqual(["rotated-elsewhere-refresh"])
+      })
+    ))
+
+  // This instance refreshed B into A earlier and remembers it. Now A is rejected and a stale save puts B
+  // back: following B must not save and follow A again from that memory, which only repeats A's refusal.
+  it.live("asks for a login when a stale save restores a token this instance already refreshed", () =>
+    withMemoryHome(
+      Effect.gen(function*() {
+        const store = memoryStore()
+        yield* seedMemory(store, expiredToken)
+        const sent = yield* Ref.make<ReadonlyArray<string>>([])
+        const client = scriptedClient(sent, (refreshToken, attempt) =>
+          attempt > 1
+            ? Effect.succeed(tooManyRequests())
+            : refreshToken === "rotating-refresh"
+            ? Effect.succeed(granted("grant-1", 0))
+            : saveProfileToken(TOOL, expiredToken).pipe(Effect.provide(store), Effect.as(invalidGrant())))
+        const auth = yield* memoryAuth(store, client)
+
+        const first = yield* auth.getAccessToken()
+        const error = yield* auth.getAccessToken().pipe(Effect.flip)
+
+        expect(Redacted.value(first)).toBe("grant-1-access")
+        expect(error._tag).toBe("LoginExpiredError")
+        expect(yield* Ref.get(sent)).toEqual(["rotating-refresh", "grant-1-refresh"])
+      })
+    ))
+
+  // C1's grant for A is rejected and it follows B, whose refresh C2 already owns. B is rejected too and a
+  // stale save puts A back. C2 never tried A and refreshes it; C1 did, so it asks for a login instead of
+  // following A again, whether it joined C2's claim or claimed B after it.
+  it.live("asks for a login when a joined refresh ends on a token the caller already tried", () =>
+    withMemoryHome(
+      Effect.gen(function*() {
+        const store = memoryStore()
+        yield* seedMemory(store, expiredToken)
+        const aIssued = yield* Deferred.make<void>()
+        const aRelease = yield* Deferred.make<void>()
+        const bIssued = yield* Deferred.make<void>()
+        const bRelease = yield* Deferred.make<void>()
+        const sent = yield* Ref.make<ReadonlyArray<string>>([])
+        const client = scriptedClient(sent, (refreshToken, attempt) =>
+          attempt > 1
+            ? Effect.succeed(tooManyRequests())
+            : refreshToken === "rotating-refresh"
+            ? Deferred.succeed(aIssued, undefined).pipe(
+              Effect.andThen(Deferred.await(aRelease)),
+              Effect.as(invalidGrant())
+            )
+            : Deferred.succeed(bIssued, undefined).pipe(
+              Effect.andThen(Deferred.await(bRelease)),
+              Effect.andThen(saveProfileToken(TOOL, expiredToken).pipe(Effect.provide(store))),
+              Effect.as(invalidGrant())
+            ))
+        const auth = yield* memoryAuth(store, client)
+
+        const c1 = yield* auth.getAccessToken().pipe(Effect.flip, Effect.forkChild({ startImmediately: true }))
+        yield* Deferred.await(aIssued)
+        yield* saveProfileToken(TOOL, { ...rotatedToken, expires_at: 0 }).pipe(Effect.provide(store))
+        const c2 = yield* auth.getAccessToken().pipe(Effect.flip, Effect.forkChild({ startImmediately: true }))
+        yield* Deferred.await(bIssued)
+        yield* Deferred.succeed(aRelease, undefined)
+        yield* Effect.sleep("50 millis") // C1 follows B and waits on C2's claim
+        yield* Deferred.succeed(bRelease, undefined)
+
+        expect((yield* Fiber.join(c1))._tag).toBe("LoginExpiredError")
+        expect(yield* Fiber.join(c2)).toMatchObject({ _tag: "OAuthError", status: 429 })
+        expect(yield* Ref.get(sent)).toEqual(["rotating-refresh", "rotated-elsewhere-refresh", "rotating-refresh"])
+      })
+    ))
+
+  // C1's grant for A is rate-limited and it follows B; C3 starts on B and joins that claim. B is rejected
+  // and the store holds A again, logged in afresh with a minute left. Both callers use it: C1 tried A's
+  // refresh token, but A's access token works, and C3 never tried A at all.
+  it.live("hands every caller of a joined refresh the stored token whose access token still works", () =>
+    withMemoryHome(
+      Effect.gen(function*() {
+        const store = memoryStore()
+        yield* seedMemory(store, expiredToken)
+        const now = yield* Clock.currentTimeMillis
+        const restored = { ...expiredToken, access_token: "restored-access", expires_at: now + 60_000 }
+        const bIssued = yield* Deferred.make<void>()
+        const bRelease = yield* Deferred.make<void>()
+        const sent = yield* Ref.make<ReadonlyArray<string>>([])
+        const client = scriptedClient(sent, (refreshToken, attempt) =>
+          attempt > 1
+            ? Effect.succeed(tooManyRequests())
+            : refreshToken === "rotating-refresh"
+            ? saveProfileToken(TOOL, { ...rotatedToken, expires_at: 0 }).pipe(
+              Effect.provide(store),
+              Effect.as(tooManyRequests())
+            )
+            : Deferred.succeed(bIssued, undefined).pipe(
+              Effect.andThen(Deferred.await(bRelease)),
+              Effect.andThen(saveProfileToken(TOOL, restored).pipe(Effect.provide(store))),
+              Effect.as(invalidGrant())
+            ))
+        const auth = yield* memoryAuth(store, client)
+
+        const c1 = yield* auth.getAccessToken().pipe(Effect.forkChild({ startImmediately: true }))
+        yield* Deferred.await(bIssued)
+        const c3 = yield* auth.getAccessToken().pipe(Effect.forkChild({ startImmediately: true }))
+        yield* Effect.sleep("50 millis") // C3 reads B and waits on C1's claim
+        yield* Deferred.succeed(bRelease, undefined)
+
+        expect(Redacted.value(yield* Fiber.join(c1))).toBe("restored-access")
+        expect(Redacted.value(yield* Fiber.join(c3))).toBe("restored-access")
+        expect(yield* Ref.get(sent)).toEqual(["rotating-refresh", "rotated-elsewhere-refresh"])
       })
     ))
 
