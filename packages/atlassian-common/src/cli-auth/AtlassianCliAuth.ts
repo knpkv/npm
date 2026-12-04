@@ -268,11 +268,32 @@ const isSpentGrant = (error: OAuthError): boolean =>
 // two reads of the same token.
 const ROTATIONS_KEPT = 32
 
-/** A token a refresh granted, and whether it has reached the profile store. */
+/**
+ * A token a refresh granted, whether it has reached the profile store, and the grant that rejected its
+ * refresh token (`null` until one does).
+ */
 interface Rotation {
   readonly successor: OAuthToken
   readonly saved: boolean
+  readonly rejected: OAuthError | null
 }
+
+/** The rejection recorded for a remembered successor's refresh token, or `null` when none was. */
+const rejectionOf = (known: ReadonlyMap<string, Rotation>, refreshToken: string): OAuthError | null =>
+  [...known.values()].find((rotation) => rotation.successor.refresh_token === refreshToken)?.rejected ?? null
+
+/** Record that Atlassian rejected `refreshToken`, for every remembered successor holding it. */
+const markRejected = (
+  known: ReadonlyMap<string, Rotation>,
+  refreshToken: string,
+  error: OAuthError
+): ReadonlyMap<string, Rotation> =>
+  new Map(
+    [...known].map(([spent, rotation]): readonly [string, Rotation] => [
+      spent,
+      rotation.successor.refresh_token === refreshToken ? { ...rotation, rejected: error } : rotation
+    ])
+  )
 
 /**
  * The newest token granted from `refreshToken`, following each successor's own refresh, or `null` when
@@ -285,15 +306,22 @@ const newestGranted = (known: ReadonlyMap<string, Rotation>, refreshToken: strin
   return newestGranted(known, next.refresh_token, hops + 1) ?? next
 }
 
+/** Whether this instance's rotations lead from refresh token `from`, in one or more grants, to `to`. */
+const leadsTo = (known: ReadonlyMap<string, Rotation>, from: string, to: string, hops = 0): boolean => {
+  const next = known.get(from)?.successor
+  if (next === undefined || hops >= ROTATIONS_KEPT) return false
+  return next.refresh_token === to || leadsTo(known, next.refresh_token, to, hops + 1)
+}
+
 /**
- * Keep at most `ROTATIONS_KEPT` rotations, dropping the oldest saved ones first. A rotation that never
- * reached the store holds the only live refresh token of its login, so it goes only when every kept
- * rotation is unsaved, which takes that many failed saves in a row.
+ * Keep at most `ROTATIONS_KEPT` rotations, dropping the oldest saved or rejected ones first. A rotation
+ * that never reached the store and was never rejected holds the only live refresh token of its login, so
+ * it goes only when every kept rotation is like it, which takes that many failed saves in a row.
  */
 const boundRotations = (known: ReadonlyMap<string, Rotation>): ReadonlyMap<string, Rotation> => {
   if (known.size <= ROTATIONS_KEPT) return known
   const entries = [...known]
-  const oldestSaved = entries.findIndex(([, rotation]) => rotation.saved)
+  const oldestSaved = entries.findIndex(([, rotation]) => rotation.saved || rotation.rejected !== null)
   const drop = oldestSaved === -1 ? 0 : oldestSaved
   return boundRotations(new Map(entries.filter((_, index) => index !== drop)))
 }
@@ -378,7 +406,7 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(
       // failed `auth.json` mirror after it still fails the save, but leaves the rotation marked saved. The
       // write and the mark cannot be interrupted apart: an interrupt between them would leave a stored
       // rotation counted as unsaved, and the table could drop another login's live token in its place.
-      const saveRefreshedToken = (spentRefreshToken: string, token: OAuthToken) =>
+      const writeRefreshedToken = (spentRefreshToken: string, token: OAuthToken) =>
         rotateProfileToken(toolName, spentRefreshToken, token).pipe(
           Effect.tap((rotated) =>
             rotated === null
@@ -387,7 +415,20 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(
           ),
           Effect.uninterruptible,
           Effect.flatMap((rotated) => rotated === null ? Effect.void : mirrorActiveToken(toolName, rotated.store)),
-          withStorage,
+          withStorage
+        )
+      const saveRefreshedToken = (spentRefreshToken: string, token: OAuthToken) =>
+        writeRefreshedToken(spentRefreshToken, token).pipe(serialWrite)
+      // A remembered successor is saved the same way, except one whose refresh token Atlassian has since
+      // rejected: writing it would only replace whatever the store holds with a dead credential. The check
+      // runs under the write permit, so a rejection recorded while this save waited for it still counts.
+      const saveRemembered = (spentRefreshToken: string, token: OAuthToken) =>
+        Ref.get(rotations).pipe(
+          Effect.flatMap((known) =>
+            rejectionOf(known, token.refresh_token) === null
+              ? writeRefreshedToken(spentRefreshToken, token)
+              : Effect.void
+          ),
           serialWrite
         )
       // Another process sharing this store (`jira`, `jcf`, a second `jcf watch`) may have rotated the
@@ -400,15 +441,17 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(
       // been switched to after the rotation landed). Another profile of the same login can hold a separate
       // grant, with other scopes, and is never taken in its place. The replacement is returned however
       // close to expiry it is: whether it still needs a refresh is `moveTo`'s call.
-      const rotatedElsewhere = Effect.fn("AtlassianCliAuth.rotatedElsewhere")(
-        function*(sourceId: string, spent: OAuthToken) {
+      const storedLogin = Effect.fn("AtlassianCliAuth.storedLogin")(
+        function*(sourceId: string, like: OAuthToken) {
           const store = yield* loadProfiles(toolName).pipe(withStorage)
           const stored = store.profiles.find((profile) => profile.id === sourceId)?.token
-          return stored !== undefined &&
-              stored.refresh_token !== spent.refresh_token &&
-              sameLogin(stored, spent)
-            ? stored
-            : null
+          return stored !== undefined && sameLogin(stored, like) ? stored : null
+        }
+      )
+      const rotatedElsewhere = Effect.fn("AtlassianCliAuth.rotatedElsewhere")(
+        function*(sourceId: string, spent: OAuthToken) {
+          const stored = yield* storedLogin(sourceId, spent)
+          return stored?.refresh_token === spent.refresh_token ? null : stored
         }
       )
       const saveConfig = (config: OAuthConfig) => saveOAuthConfig(toolName, config).pipe(withStorage)
@@ -439,12 +482,23 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(
           : Ref.update(rotations, (known) => {
             const next = new Map(known)
             next.delete(spentRefreshToken)
-            next.set(spentRefreshToken, { successor, saved: false })
+            next.set(spentRefreshToken, { successor, saved: false, rejected: null })
             return boundRotations(next)
           })
       const latestRotation = Effect.fn("AtlassianCliAuth.latestRotation")((spent: OAuthToken) =>
         Ref.get(rotations).pipe(Effect.map((known) => newestGranted(known, spent.refresh_token)))
       )
+      const refreshedInto = Effect.fn("AtlassianCliAuth.refreshedInto")((earlier: OAuthToken, later: OAuthToken) =>
+        Ref.get(rotations).pipe(Effect.map((known) => leadsTo(known, earlier.refresh_token, later.refresh_token)))
+      )
+      const rejectionFor = Effect.fn("AtlassianCliAuth.rejectionFor")((token: OAuthToken) =>
+        Ref.get(rotations).pipe(Effect.map((known) => rejectionOf(known, token.refresh_token)))
+      )
+      // Only a rejection of the refresh token itself is kept: any other failure may pass on a retry.
+      const recordRejection = (token: OAuthToken, error: OAuthError) =>
+        isSpentGrant(error)
+          ? Ref.update(rotations, (known) => markRejected(known, token.refresh_token, error))
+          : Effect.void
 
       // The URL is printed before this runs, so a browser that will not open is
       // reported and the wait for the callback continues.
@@ -664,10 +718,14 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(
 
       // A found token is used while its access token works, and refreshed from its own refresh token once
       // it has expired: a grant answered for another token says nothing about it. A remembered successor
-      // (`spent` set) is saved first, unless this caller already tried it: a stale save that put its
-      // predecessor back would otherwise write a rejected token over it. A tried token is not refreshed
-      // again: the store is read once more for a token this caller can still use, and failing that the
-      // refresh ends with `failure`.
+      // (`spent` set) is saved first, unless this caller already tried it and its access token has expired:
+      // the caller has nothing to save then, since a stale save may have put the predecessor back. A tried
+      // successor whose access token still works is saved, and one Atlassian rejected never is (see
+      // `saveRemembered`). A failed save is logged: the successor is still this caller's to use, the next
+      // call saves it again, and the save error would hide why a refresh failed. Expiry is checked again
+      // after the save, which can take long enough for the access token to run out. A tried token is not
+      // refreshed again: the store is read once more for a token this caller can still use, and failing
+      // that the refresh ends with `failure`.
       const moveTo = Effect.fn("AtlassianCliAuth.moveTo")((
         source: AuthProfile,
         next: OAuthToken,
@@ -676,16 +734,22 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(
         failure: OAuthError | null
       ): Effect.Effect<OAuthToken, RefreshError> =>
         Effect.gen(function*() {
-          const expired = yield* isExpiredNow(next)
-          if (expired && tried.has(next.refresh_token)) return yield* lastChance(source, next, tried, failure)
-          if (spent !== null) yield* saveRefreshedToken(spent, next)
-          return expired ? yield* refreshFrom(source, next, tried, failure) : next
+          const isTried = tried.has(next.refresh_token)
+          if (isTried && (yield* isExpiredNow(next))) return yield* lastChance(source, next, tried, failure)
+          if (spent !== null) {
+            yield* saveRemembered(spent, next).pipe(
+              Effect.catch((saveError) => Effect.logWarning(`Could not save a refreshed login: ${saveError.message}`))
+            )
+          }
+          if (!(yield* isExpiredNow(next))) return next
+          return yield* isTried ? lastChance(source, next, tried, failure) : refreshFrom(source, next, tried, failure)
         })
       )
 
       // The caller was pointed back at a token it already tried. Another process may have stored a good one
-      // since the store was last read; otherwise the last rejected grant ends the refresh. A store that
-      // cannot be read is logged and the refresh ends the same way.
+      // since the store was last read, even one with the same refresh token and a fresh access token;
+      // otherwise the last rejected grant ends the refresh. A store that cannot be read is logged and the
+      // refresh ends the same way.
       const lastChance = Effect.fn("AtlassianCliAuth.lastChance")((
         source: AuthProfile,
         cycled: OAuthToken,
@@ -693,7 +757,7 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(
         failure: OAuthError | null
       ): Effect.Effect<OAuthToken, RefreshError> =>
         Effect.gen(function*() {
-          const stored = yield* rotatedElsewhere(source.id, cycled).pipe(
+          const stored = yield* storedLogin(source.id, cycled).pipe(
             Effect.catch((readError) =>
               Effect.logWarning(`Could not read the stored logins after a failed refresh: ${readError.message}`).pipe(
                 Effect.as(null)
@@ -742,8 +806,12 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(
           if (successor !== null) {
             return found(successor, null, token.refresh_token)
           }
+          // Atlassian already rejected this refresh token here: sending it again only repeats the refusal.
+          const rejection = yield* rejectionFor(token)
+          if (rejection !== null) return yield* recoverRefresh(source, token, rejection)
+          // A stored token this instance refreshed into `token` is behind it, not past it: `token`'s save failed.
           const rotated = yield* rotatedElsewhere(source.id, token)
-          if (rotated !== null) return found(rotated, null, null)
+          if (rotated !== null && !(yield* refreshedInto(rotated, token))) return found(rotated, null, null)
           const config = yield* getConfig()
           // stderr, not stdout: this fires from inside layer construction, so it
           // lands ahead of whatever the command prints. On `--json` that used to
@@ -756,7 +824,10 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(
           // token back and report success over the failed mirror.
           return yield* refreshAndPersist(token, config).pipe(
             Effect.map((granted): RefreshStep => ({ _tag: "Granted", token: granted })),
-            Effect.catchTag("OAuthError", (error) => recoverRefresh(source, token, error))
+            Effect.catchTag(
+              "OAuthError",
+              (error) => recordRejection(token, error).pipe(Effect.andThen(recoverRefresh(source, token, error)))
+            )
           )
         })
       )
@@ -790,21 +861,22 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(
             if (source === null) {
               return yield* Effect.fail(authMissing())
             }
-            // A refresh here may have been granted while its save failed, leaving the spent token on disk.
-            // Save its successor again (only while a profile still holds the spent token, so a re-login or
-            // removal stays) and go on from it, refreshing with its refresh token once it has expired too.
+            // A refresh here may have been granted while its save failed, or a stale save put the spent token
+            // back. Go on from its successor as a refresh that found it would: save it (only while a profile
+            // still holds the spent token, so a re-login or removal stays) and use it to its last second,
+            // refreshing with its refresh token once it has expired too.
             const unsaved = yield* latestRotation(source.token)
-            if (unsaved !== null) yield* saveRefreshedToken(source.token.refresh_token, unsaved)
-            const token = unsaved ?? source.token
-
-            // A successor granted here is used to its last second, as a waiter on its refresh would be:
-            // grants shorter than the expiry buffer would otherwise be refreshed again at once.
-            const nowMs = yield* Clock.currentTimeMillis
-            if (!isTokenExpiredAt(token, nowMs, unsaved === null ? undefined : 0)) {
-              return Redacted.make(token.access_token)
+            if (unsaved !== null) {
+              const next = yield* moveTo(source, unsaved, source.token.refresh_token, new Set(), null)
+              return Redacted.make(next.access_token)
             }
 
-            const result = yield* refreshFrom(source, token)
+            const nowMs = yield* Clock.currentTimeMillis
+            if (!isTokenExpiredAt(source.token, nowMs)) {
+              return Redacted.make(source.token.access_token)
+            }
+
+            const result = yield* refreshFrom(source, source.token)
             return Redacted.make(result.access_token)
           })
       )

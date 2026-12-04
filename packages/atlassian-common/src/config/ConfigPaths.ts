@@ -38,9 +38,16 @@ export class HomeDirectoryError extends Data.TaggedError("HomeDirectoryError")<{
   readonly cause?: unknown
 }> {
   override get message(): string {
-    return "Cannot determine home directory: HOME/USERPROFILE not set"
+    return this.cause === undefined
+      ? "Cannot determine home directory: HOME/USERPROFILE not set"
+      : "Cannot determine the config directory: its environment settings could not be read"
   }
 }
+
+// A config source that fails to read (not one that lacks the key) is reported as a typed failure, so
+// callers can handle it like any other storage error.
+const readSetting = <A>(setting: Config.Config<A>): Effect.Effect<A, HomeDirectoryError> =>
+  Effect.mapError(setting, (cause) => new HomeDirectoryError({ cause }))
 
 /**
  * Service for getting the home directory.
@@ -76,7 +83,7 @@ export const HomeDirectoryLive: Layer.Layer<HomeDirectoryTag> = Layer.succeed(
   {
     get: () =>
       Effect.gen(function*() {
-        const opt = yield* Effect.orDie(HomeConfig)
+        const opt = yield* readSetting(HomeConfig)
         return yield* Option.match(opt, {
           onNone: () => Effect.fail(new HomeDirectoryError({})),
           onSome: (home) => Effect.succeed(home)
@@ -102,7 +109,7 @@ export const getConfigDir = (
     const home = yield* homeDir.get()
 
     // Use XDG_CONFIG_HOME if set, otherwise ~/.config
-    const xdgOpt = yield* Effect.orDie(XdgConfigHome)
+    const xdgOpt = yield* readSetting(XdgConfigHome)
     const xdgConfig = Option.getOrElse(xdgOpt, () => pathSvc.join(home, ".config"))
     const baseDir = pathSvc.join(xdgConfig, "atlassian")
 
