@@ -61,16 +61,20 @@ const isYmd = (s: string): boolean => {
 const MINUTE_MS = 60_000
 const DAY_MS = 24 * 60 * MINUTE_MS
 
+// A local day as one comparable number. Unlike the `YYYY-MM-DD` string it still orders past year 9999,
+// where the day after 9999-12-31 is 10000-01-01.
+const dayKey = (at: Date): number => at.getFullYear() * 10_000 + (at.getMonth() + 1) * 100 + at.getDate()
+
 /**
- * Whether `atMs` cleanly splits the local days before `day` from `day` and later: within a day either
- * side, every minute before it is an earlier day and every minute from it on is `day` or later. A
- * clock turned back across midnight (Goose Bay's 1988-10-30 00:01 back to 22:01) breaks this, and a
- * window ending or starting there would leave part of a day it names outside, or take in part of a
- * day it does not.
+ * Whether `atMs` cleanly splits the local days before `day` (a {@link dayKey}) from `day` and later:
+ * within a day either side, every minute before it is an earlier day and every minute from it on is
+ * `day` or later. A clock turned back across midnight (Goose Bay's 1988-10-30 00:01 back to 22:01)
+ * breaks this, and a window ending or starting there would leave part of a day it names outside, or
+ * take in part of a day it does not.
  */
-const cleanDayEdge = (atMs: number, day: string): boolean =>
+const cleanDayEdge = (atMs: number, day: number): boolean =>
   Array.from({ length: (2 * DAY_MS) / MINUTE_MS }, (_, i) => atMs - DAY_MS + i * MINUTE_MS)
-    .every((t) => (t < atMs) === (localDay(new Date(t)) < day))
+    .every((t) => (t < atMs) === (dayKey(new Date(t)) < day))
 
 /**
  * Resolve the reconcile window from flags (local-day aligned, half-open `[from, to)`):
@@ -100,9 +104,9 @@ export const resolvePeriod = (opts: {
     const to = endExclusive(toDay)
     // A day the clock re-entered after midnight comes in two pieces; refuse it as a bound rather
     // than cover half of it.
-    const split = !cleanDayEdge(from.getTime(), fromDay) ?
+    const split = !cleanDayEdge(from.getTime(), dayKey(from)) ?
       fromDay
-      : !cleanDayEdge(to.getTime(), localDay(to)) ?
+      : !cleanDayEdge(to.getTime(), dayKey(to)) ?
       toDay
       : undefined
     if (split !== undefined) return { error: `${split} is split in two by a clock change in this time zone.` }

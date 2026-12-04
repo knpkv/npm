@@ -60,13 +60,14 @@ describe("jcf's own by-hand writes", () => {
 
   // The worklog as jcf posted it below, so a read-back of it from any site matches what was sent.
   const reviewWorklog = { id: "wl-created-0", comment: "review", started: new Date(startMs).toISOString() }
-  const notedJira = Effect.gen(function*() {
+  const postAndNote = Effect.fn("test.postAndNote")(function*(seconds: number, comment: string) {
     const reconcile = yield* ReconcileService
     const ledger = yield* SourceLedger
-    const posted = yield* reconcile.applyToJira("PROJ-3", "2026-06-23", 900, "review", new Date(startMs))
+    const posted = yield* reconcile.applyToJira("PROJ-3", "2026-06-23", seconds, comment, new Date(startMs))
     const noted = (yield* ledger.read).observedUnbound.filter((entry) => entry.provider === "jira")
     return { posted: posted._tag, noted: noted.map((entry) => entry.entryId) }
   })
+  const notedJira = postAndNote(900, "review")
 
   const switched = fixture({
     jiraWorklogsByCloudId: {
@@ -176,7 +177,64 @@ describe("jcf's own by-hand writes", () => {
     it.effect("posts, notes nothing and says why", () =>
       Effect.gen(function*() {
         expect(yield* notedJira).toEqual({ posted: "Posted", noted: [] })
-        expect(noId.world.stderr.join("\n")).toContain("Jira returned no worklog ID")
+        const stderr = noId.world.stderr.join("\n")
+        expect(stderr).toContain("Jira returned no worklog ID")
+        expect(stderr).toContain(
+          "it counts like one added by hand: within days already reviewed it holds until `jcf sync review`, on later days it is ordinary time"
+        )
+      }))
+  })
+
+  // Jira takes at least a minute; a shorter write reads back as the minute jcf actually sent.
+  const short = fixture()
+  it.layer(short.layer)("when a write shorter than a minute reads back as Jira's minute", (it) => {
+    it.effect("notes it", () =>
+      Effect.gen(function*() {
+        expect(yield* postAndNote(30, "review")).toEqual({ posted: "Posted", noted: ["wl-created-0"] })
+        expect(short.world.jiraWorklogs.map((worklog) => worklog.timeSpentSeconds)).toEqual([60])
+      }))
+  })
+
+  const lengthened = fixture({
+    afterJiraWrite: (world, posted) => {
+      world.setJiraWorklogs({ [posted.issueKey]: [{ ...reviewWorklog, id: posted.id, timeSpentSeconds: 61 }] })
+    }
+  })
+  it.layer(lengthened.layer)("when that minute is lengthened by a second before the read-back", (it) => {
+    it.effect("notes nothing", () =>
+      Effect.gen(function*() {
+        expect(yield* postAndNote(30, "review")).toEqual({ posted: "Posted", noted: [] })
+      }))
+  })
+
+  // The same words, but the URL is now a link: the comment changed even though it reads the same.
+  const linked = fixture({
+    afterJiraWrite: (world, posted) => {
+      world.setJiraWorklogs({
+        [posted.issueKey]: [{
+          ...reviewWorklog,
+          id: posted.id,
+          timeSpentSeconds: 900,
+          comment: {
+            type: "doc",
+            version: 1,
+            content: [{
+              type: "paragraph",
+              content: [{
+                type: "text",
+                text: "Docs",
+                marks: [{ type: "link", attrs: { href: "https://docs.example" } }]
+              }]
+            }]
+          }
+        }]
+      })
+    }
+  })
+  it.layer(linked.layer)("when the posted text is turned into a link before the read-back", (it) => {
+    it.effect("notes nothing", () =>
+      Effect.gen(function*() {
+        expect(yield* postAndNote(900, "Docs (https://docs.example)")).toEqual({ posted: "Posted", noted: [] })
       }))
   })
 })

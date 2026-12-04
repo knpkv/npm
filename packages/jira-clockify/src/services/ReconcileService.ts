@@ -61,7 +61,7 @@ import { localDay, nextLocalMidnight, splitIntervalByLocalDay } from "../utils/t
 import { AgentSessionReader } from "./AgentSessionReader.js"
 import { ConfigService } from "./ConfigService.js"
 import { HomeDirectory } from "./HomeDirectory.js"
-import { postJiraWorklog } from "./internal/JiraWorklogPost.js"
+import { postedComment, postedSeconds, postJiraWorklog } from "./internal/JiraWorklogPost.js"
 import { retryTransport } from "./internal/retryTransport.js"
 import { JiraAccess } from "./JiraAccess.js"
 import { readJiraDeletionEvidence } from "./ProviderDeletion.js"
@@ -71,7 +71,7 @@ import {
   type JiraWriteState,
   make as makeProviderSnapshots
 } from "./ProviderSnapshots.js"
-import { jiraWorklogDescription, type RecordedEntry } from "./SavedEntries.js"
+import { jiraWorklogIsPlain, jiraWorklogText, type RecordedEntry } from "./SavedEntries.js"
 import {
   type AttributionChoice,
   type CandidateFact,
@@ -80,7 +80,9 @@ import {
 } from "./SessionAttributor.js"
 import {
   checkUpdate,
+  closeBootstrap,
   entryFingerprint,
+  firstScanPending,
   reviewWindow,
   type SourceBinding,
   type SourceIdentity,
@@ -500,6 +502,8 @@ export interface ReviewEntry {
   readonly startMs: number
   readonly endMs: number
   readonly description: string | null
+  /** What marking it reviewed records: its {@link entryFingerprint}, over the exact stored text. */
+  readonly fingerprint: string
   readonly status: ReviewStatus
 }
 
@@ -541,6 +545,7 @@ export const classifyReviewEntries = (
       startMs: entry.startMs,
       endMs: entry.endMs,
       description: entry.description,
+      fingerprint: entryFingerprint(entry),
       status: status(entry)
     }))
     .sort((a, b) => a.startMs - b.startMs || a.id.localeCompare(b.id))
@@ -884,6 +889,10 @@ export const layer = Layer.effect(
     const sessionReader = yield* AgentSessionReader
     const attributor = yield* SessionAttributor
     const sourceLedger = yield* SourceLedger
+    // One ledger reader at a time in this process: a scan's ledger read, provider read and window
+    // check, or a review confirmation's re-read and mark, finish before the next one starts, so a
+    // scope's first scan cannot be decided from a read another scan or review has already moved on.
+    const ledgerPermit = yield* Semaphore.make(1)
 
     const provideGuard = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
@@ -1238,10 +1247,10 @@ export const layer = Layer.effect(
                 ticketKey: issueKey,
                 startMs: startedMs,
                 endMs: endedMs,
-                description: yield* Schema.decodeUnknownEffect(Schema.UndefinedOr(Schema.Json))(wl.comment).pipe(
-                  Effect.flatMap(jiraWorklogDescription),
+                ...(yield* Schema.decodeUnknownEffect(Schema.UndefinedOr(Schema.Json))(wl.comment).pipe(
+                  Effect.flatMap(jiraWorklogText),
                   Effect.mapError((cause) => new ReconcileError({ message: cause.message, cause }))
-                )
+                ))
               }
             // Clockify and session evidence use local calendar slices. Apply the same accounting
             // policy to Jira's duration even though Jira stores it as one start-day worklog, or a
@@ -1650,8 +1659,8 @@ export const layer = Layer.effect(
 
     /**
      * A by-hand write (web manual entry, classic copy) has no session to bind to, so the next scan
-     * would see it as an unreviewed later entry and hold. Note it, read back exactly as a scan reads
-     * it, as known ordinary time. The write already happened: a failed note is a warning, never a
+     * would see an entry it does not know, and within days already reviewed that holds. Note it, read
+     * back exactly as a scan reads it, as known ordinary time. The write already happened: a failed note is a warning, never a
      * failed write a caller might retry. The entry then counts like one added by hand: it holds within
      * days already reviewed until `jcf sync review`, and on later days it is ordinary unknown time.
      */
@@ -1667,7 +1676,7 @@ export const layer = Layer.effect(
 
     const ownWriteUnnoted = Effect.fn("ReconcileService.ownWriteUnnoted")(function*(cause: unknown) {
       yield* Effect.logWarning(
-        "jcf wrote this entry but could not note it; it counts like one added by hand and may hold until `jcf sync review`",
+        "jcf wrote this entry but could not note it; it counts like one added by hand: within days already reviewed it holds until `jcf sync review`, on later days it is ordinary time",
         cause
       )
     })
@@ -1692,13 +1701,13 @@ export const layer = Layer.effect(
           worklog.author.accountId !== pinned.accountId
         ) return yield* ownWriteUnnoted("Jira returned an incomplete worklog")
         const startMs = new Date(worklog.started).getTime()
-        const description = yield* Schema.decodeUnknownEffect(Schema.UndefinedOr(Schema.Json))(worklog.comment).pipe(
-          Effect.flatMap(jiraWorklogDescription)
-        )
+        const comment = yield* Schema.decodeUnknownEffect(Schema.UndefinedOr(Schema.Json))(worklog.comment)
+        const text = yield* jiraWorklogText(comment)
         if (
           startMs !== params.startedAt.getTime() ||
-          worklog.timeSpentSeconds !== params.durationSeconds ||
-          description !== (params.comment ?? null)
+          worklog.timeSpentSeconds !== postedSeconds(params.durationSeconds) ||
+          !(yield* jiraWorklogIsPlain(comment)) ||
+          text.description !== postedComment(params.comment)
         ) return yield* ownWriteUnnoted("The Jira worklog changed after it was posted")
         yield* noteOwnWrite("jira", pinned.ledgerScope, {
           id: worklog.id,
@@ -1706,7 +1715,7 @@ export const layer = Layer.effect(
           ticketKey: params.ticketKey,
           startMs,
           endMs: startMs + worklog.timeSpentSeconds * 1000,
-          description
+          ...text
         })
       },
       Effect.catch(ownWriteUnnoted)
@@ -2255,7 +2264,14 @@ export const layer = Layer.effect(
           Ref.get(previewLedger).pipe(
             Effect.flatMap((current) => reviewWindow(current, window, observed, markerBindings, legacyScope)),
             Effect.flatMap(checkUpdate),
-            Effect.flatMap((next) => Ref.set(previewLedger, next))
+            Effect.flatMap((next) => Ref.set(previewLedger, next)),
+            // As a full run: a held first scan still keeps the markers it saw.
+            Effect.catch((error) =>
+              error.reason !== "review-required" ? Effect.fail(error) : Ref.update(
+                previewLedger,
+                (current) => closeBootstrap(current, window, markerBindings, legacyScope)
+              ).pipe(Effect.andThen(Effect.fail(error)))
+            )
           )
       const clockifySnapshot = sides.clockify ? yield* clockifyWriteSnapshot : null
       if (clockifySnapshot !== null) {
@@ -2494,7 +2510,7 @@ export const layer = Layer.effect(
         jiraAvailability: jiraState?.availability,
         excludedDays
       }
-    })
+    }, (effect) => ledgerPermit.withPermits(1)(effect))
 
     const proposeFromSessions = (
       period: ReconcilePeriod,
@@ -2701,11 +2717,16 @@ export const layer = Layer.effect(
         ),
         ...unlinkedClockify.flatMap((slice) => slice.entry === undefined ? [] : [slice.entry])
       ]
-      return {
-        window,
-        legacyScope: clockifySnapshot?.legacyScope,
-        entries: classifyReviewEntries(entries, window, stored.bindings)
+      const classified = classifyReviewEntries(entries, window, stored.bindings)
+      // Marking the window reviewed ends the scope's first scan, which alone binds markers unreserved.
+      if (firstScanPending(stored, window) && classified.some((entry) => entry.status === "marker")) {
+        return yield* new ReconcileError({
+          message: `${
+            provider === "jira" ? "Jira" : "Clockify"
+          } entries here carry session markers no scan has linked yet; run \`jcf sync reconcile --agent claude --only ${provider}\` over the same days first (without --ticket), then review again`
+        })
       }
+      return { window, legacyScope: clockifySnapshot?.legacyScope, entries: classified }
     })
 
     // What a person confirmed: the window and, per entry, its identity, start and treatment.
@@ -2715,11 +2736,8 @@ export const layer = Layer.effect(
         review.window.scope,
         review.window.fromMs,
         review.window.toMs,
-        review.entries.map((entry) => [entry.id, entry.startMs, entryFingerprint(entry), entry.status])
+        review.entries.map((entry) => [entry.id, entry.startMs, entry.fingerprint, entry.status])
       ])
-
-    // One confirmation at a time: its re-read and its ledger write cannot interleave with another's.
-    const reviewPermit = yield* Semaphore.make(1)
 
     const markReviewed = Effect.fn("ReconcileService.markReviewed")(function*(review: ProviderReview) {
       const current = yield* reviewEntries(
@@ -2734,11 +2752,11 @@ export const layer = Layer.effect(
         current.entries.filter((entry) => entry.status === "ordinary").map((entry) => ({
           entryId: entry.id,
           startMs: entry.startMs,
-          fingerprint: entryFingerprint(entry)
+          fingerprint: entry.fingerprint
         })),
         current.legacyScope
       ).pipe(Effect.mapError((cause) => new ReconcileError({ message: cause.message, cause })))
-    }, (effect) => reviewPermit.withPermits(1)(effect))
+    }, (effect) => ledgerPermit.withPermits(1)(effect))
 
     return {
       compare,

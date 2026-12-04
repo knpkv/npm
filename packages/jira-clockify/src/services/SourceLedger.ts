@@ -41,6 +41,8 @@ const Binding = LegacyBinding.pipe(Schema.fieldsAssign({
   jiraCreatedAtMs: Schema.optionalKey(jiraCreatedAtMs)
 }))
 export interface SourceBinding extends Schema.Schema.Type<typeof Binding> {}
+// A binding the stored ledger accepts: what a held first scan may keep from the markers it saw.
+const isStorableBinding = (binding: SourceBinding): boolean => Schema.is(Binding)(binding) && validDuration(binding)
 
 const ReviewedWindow = Schema.Struct({
   provider: Schema.Literals(["clockify", "jira"]),
@@ -77,15 +79,18 @@ export interface ReviewedEntry {
 }
 
 /**
- * An entry's end, ticket and description as one exact key, so the ledger can tell a reviewed entry
- * was later lengthened, moved to another ticket or reworded. The ID and start are stored beside it.
- * Kept as text rather than a digest: equality is all it is used for, and the ledger is private.
+ * An entry's end, ticket and text as one exact key, so the ledger can tell a reviewed entry was later
+ * lengthened, moved to another ticket or reworded. The text is the exact stored comment where the
+ * provider keeps more than its description (Jira), so an edit the description cannot show still
+ * counts. The ID and start are stored beside it. Kept as text rather than a digest: equality is all
+ * it is used for, and the ledger is private.
  */
 export const entryFingerprint = (entry: {
   readonly endMs: number
   readonly ticketKey: string | null
   readonly description: string | null
-}): string => JSON.stringify([entry.endMs, entry.ticketKey, entry.description])
+  readonly evidence?: string | undefined
+}): string => JSON.stringify([entry.endMs, entry.ticketKey, entry.evidence ?? entry.description])
 
 const LegacyLedgerFile = Schema.Struct({
   version: Schema.Literal(1),
@@ -337,7 +342,8 @@ export const checkUpdate = (next: LedgerFile): Effect.Effect<LedgerFile, SourceL
  * noted before fingerprints were kept), when a new ordinary entry is not later than everything already
  * reviewed, or, once the scope has any reviewed history, when a new marked entry has no pending write
  * of exactly that segment: a marker is text anyone can type, so only a write this ledger reserved
- * vouches for it, before or after the reviewed days. Only a scope's first scan binds markers unreserved;
+ * vouches for it, before or after the reviewed days. One reservation vouches for one entry: two new
+ * entries naming the same reservation both hold. Only a scope's first scan binds markers unreserved;
  * when that scan holds, `ensureWindow` keeps the markers it saw through {@link closeBootstrap}, so a
  * marker typed while the hold waits needs a reserved write like any later one.
  */
@@ -361,7 +367,7 @@ export const reviewWindow = Effect.fn("SourceLedger.reviewWindow")(function*(
     known.provider === window.provider && known.scope === window.scope
   )
   const latestReviewedEnd = priorWindows.reduce((latest, known) => Math.max(latest, known.toMs), -Infinity)
-  const bootstrapOpen = priorWindows.length === 0 && !scanned(current, window)
+  const bootstrapOpen = firstScanPending(current, window)
   const knownBindings = [...current.bindings, ...markerBindings].filter((binding) =>
     binding.provider === window.provider && binding.scope === window.scope
   )
@@ -397,11 +403,10 @@ export const reviewWindow = Effect.fn("SourceLedger.reviewWindow")(function*(
   const newlyOrdinary = observed.filter((entry) =>
     !knownBoundIds.has(entry.entryId) && !ordinaryById.has(entry.entryId)
   )
+  // Which reservation vouches for each new marker; one reservation is one write, so it vouches once.
+  const claims = newBindings.map((binding) => current.pending.findIndex((pending) => sameIdentity(pending, binding)))
   if (
-    newBindings.some((binding) =>
-      !bootstrapOpen &&
-      !current.pending.some((pending) => sameIdentity(pending, binding))
-    ) ||
+    claims.some((claim) => !bootstrapOpen && (claim === -1 || claims.indexOf(claim) !== claims.lastIndexOf(claim))) ||
     newlyOrdinary.some((entry) =>
       priorWindows.length === 0 || window.fromMs > latestReviewedEnd ||
       entry.startMs < latestReviewedEnd ||
@@ -437,11 +442,21 @@ const scanned = (current: LedgerFile, window: SourceWindow): boolean =>
   current.scannedScopes.some((known) => known.provider === window.provider && known.scope === window.scope)
 
 /**
+ * True while a scope has neither a reviewed window nor a scan: its first scan still binds the markers
+ * it sees without a reserved write. The review command checks it, because marking a window reviewed
+ * ends that first scan, and markers it has not bound yet would then hold for good.
+ */
+export const firstScanPending = (current: LedgerFile, window: SourceWindow): boolean =>
+  !scanned(current, window) &&
+  !current.reviewedWindows.some((known) => known.provider === window.provider && known.scope === window.scope)
+
+/**
  * Ends a scope's first scan after it held: binds the markers that scan saw (the ones it would have
  * bound had it passed) and records the scope as scanned, so {@link reviewWindow} asks every later
  * marker for a reserved write. Returns `current` when the scope already has reviewed or scanned
  * history, or when an earlier Clockify scope still waits for review. A marker on an entry already
- * noted as ordinary, already bound, or named by more than one marker is left out.
+ * noted as ordinary, already bound, named by more than one marker, or one the ledger cannot store
+ * (no length, say) is left out: it stays unlinked, so later scans hold on it.
  */
 export const closeBootstrap = (
   current: LedgerFile,
@@ -460,7 +475,7 @@ export const closeBootstrap = (
   )
   const markerIds = markerBindings.map((binding) => binding.entryId)
   const admissible = markerBindings.filter((binding) =>
-    inScope(binding) && binding.entryId.trim() !== "" && !taken.has(binding.entryId) &&
+    inScope(binding) && isStorableBinding(binding) && binding.entryId.trim() !== "" && !taken.has(binding.entryId) &&
     markerIds.indexOf(binding.entryId) === markerIds.lastIndexOf(binding.entryId)
   )
   return {

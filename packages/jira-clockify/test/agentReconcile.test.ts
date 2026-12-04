@@ -9,8 +9,10 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Cause from "effect/Cause"
 import { Command } from "effect/cli"
 import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Layer from "effect/Layer"
@@ -605,6 +607,57 @@ describe("jcf sync review", () => {
         if (exit._tag === "Failure") expect(JSON.stringify(exit.cause)).toContain("YYYY-MM-DD")
         expect(world.writtenFiles[LEDGER]).toBeUndefined()
       }
+    }))
+
+  // Marking a window reviewed ends the scope's first scan, the only one that binds markers unreserved,
+  // so a review before any scan would leave this marker holding for good.
+  it.effect("refuses a review before the first scan while a marker is unlinked, and accepts it after", () =>
+    Effect.gen(function*() {
+      // A marker the session's own block vouches for: the first scan binds it.
+      const markedStart = at(DAY.year, DAY.month, DAY.day, 10, 0)
+      const marked = {
+        id: "10009",
+        started: iso(markedStart),
+        timeSpentSeconds: 600,
+        comment: `logged\n${SourceConsumption.marker("2026-07-01:PROJ-5662", markedStart)}`
+      }
+      const options = { jiraWorklogs: { "PROJ-5662": [manual, marked] } }
+      const first = yield* run(review, held({}, { ...options, interactive: true, promptInputs: confirm }))
+      expect(first.exit._tag).toBe("Failure")
+      if (first.exit._tag === "Failure") {
+        expect(JSON.stringify(first.exit.cause)).toContain("jcf sync reconcile --agent claude --only jira")
+      }
+      expect(first.world.writtenFiles[LEDGER]).toBeUndefined()
+
+      const scan = yield* run(agent(["--json", "--only", "jira"]), held({}, options))
+      expect(blocked(scan.world.stdout)).toContain("manual review")
+      const after = yield* run(
+        review,
+        held({ ...scan.world.writtenFiles }, { ...options, interactive: true, promptInputs: confirm })
+      )
+      expect(after.exit._tag).toBe("Success")
+      expect(output(after.world.stdout)).toContain("Marked Jira 2026-07-01..2026-07-01 reviewed")
+      const cleared = yield* run(agent(["--json", "--only", "jira"]), held({ ...after.world.writtenFiles }, options))
+      expect(blocked(cleared.world.stdout)).toBeUndefined()
+    }))
+
+  // A held first scan keeps the markers it saw; a --ticket preview must report the same hold, not
+  // call the marker it would have kept unlinked.
+  it.effect("a held first scan reports the same hold in a --ticket preview as in a full run", () =>
+    Effect.gen(function*() {
+      const markedStart = at(DAY.year, DAY.month, DAY.day, 10, 0)
+      const marked = {
+        id: "10009",
+        started: iso(markedStart),
+        timeSpentSeconds: 600,
+        comment: `logged\n${SourceConsumption.marker("2026-07-01:PROJ-5662", markedStart)}`
+      }
+      const options = { jiraWorklogs: { "PROJ-5662": [manual, marked] } }
+      const full = yield* run(agent(["--json", "--only", "jira"]), held({}, options))
+      const preview = yield* run(agent(["--json", "--only", "jira", "--ticket", "PROJ-5662"]), held({}, options))
+      expect(blocked(full.world.stdout)).toContain("Unlinked earlier provider entries")
+      expect(blocked(preview.world.stdout)).toBe(blocked(full.world.stdout))
+      expect(preview.world.writtenFiles[LEDGER]).toBeUndefined()
     }))
 })
 
@@ -3309,6 +3362,51 @@ describe("jcf sync reconcile --agent: attribution", () => {
       expect(refreshed.ignored).toEqual([{ ticketKey: "PROJ-4242", day: "2026-07-01", seconds: 2100 }])
       expect(refreshed.ignoredTickets).toEqual(["PROJ-1", "PROJ-4242", "PROJ-9"])
     }).pipe(Effect.provide(fake.layer))
+  })
+
+  // Two scans sharing one service: the second waits for the first to finish reading and checking the
+  // ledger, so a scope's first scan is never decided twice from the same stale read.
+  it.effect("runs one ledger scan at a time in one service", () => {
+    const options = baseOptions({
+      transcripts: {
+        "work/worked.jsonl": transcript({
+          sessionId: "worked",
+          cwd: `${WORK_ROOT}/worked`,
+          gitBranch: "feat/PROJ-9-work",
+          events: steady(at(DAY.year, DAY.month, DAY.day, 10, 0), 30)
+        })
+      }
+    })
+    const period = {
+      from: new Date(at(DAY.year, DAY.month, DAY.day, 0, 0)),
+      to: new Date(at(DAY.year, DAY.month, DAY.day + 1, 0, 0))
+    }
+    return Effect.gen(function*() {
+      const initial = yield* Effect.gen(function*() {
+        yield* TestClock.setTime(HISTORICAL_NOW)
+        const service = yield* ReconcileService
+        return yield* service.proposeFromSessions(period)
+      }).pipe(Effect.provide(makeFakeHeadless(options).layer))
+      expect(initial.attributed).not.toEqual([])
+      const gate = yield* Deferred.make<void>()
+      const gated = makeFakeHeadless({ ...options, jiraWorklogReadGate: gate })
+      yield* Effect.gen(function*() {
+        yield* TestClock.setTime(HISTORICAL_NOW)
+        const service = yield* ReconcileService
+        const settle = Effect.yieldNow.pipe(Effect.repeat({ times: 200 }))
+        const first = yield* service.refreshRecordedTime(period, initial).pipe(Effect.forkChild)
+        yield* settle
+        const heldByFirst = gated.world.jiraWorklogReadsHeld
+        expect(heldByFirst).toBeGreaterThan(0)
+        const second = yield* service.refreshRecordedTime(period, initial).pipe(Effect.forkChild)
+        yield* settle
+        expect(gated.world.jiraWorklogReadsHeld).toBe(heldByFirst)
+        yield* Deferred.succeed(gate, undefined)
+        yield* Fiber.join(first)
+        yield* Fiber.join(second)
+        expect(gated.world.jiraWorklogReadsHeld).toBe(2 * heldByFirst)
+      }).pipe(Effect.provide(gated.layer))
+    })
   })
 
   const integrationSession = transcript({

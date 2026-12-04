@@ -1,13 +1,15 @@
 import { describe, expect, it } from "@effect/vitest"
 import { ClockifyApiClient } from "@knpkv/clockify-api-client"
 import { JiraApiClient } from "@knpkv/jira-api-client"
+import type { Schema } from "effect"
 import { Deferred, Effect, Fiber, Layer, Result } from "effect"
 import * as TestClock from "effect/testing/TestClock"
-import { marker } from "../src/agent/sourceConsumption.js"
+import { marker, sourceReferences } from "../src/agent/sourceConsumption.js"
 import { make as providerSnapshots, ProviderSnapshotError } from "../src/services/ProviderSnapshots.js"
 import { ReconcileService } from "../src/services/ReconcileService.js"
 import {
   jiraWorklogDescription,
+  jiraWorklogText,
   layer as savedLayer,
   type RecordedEntry,
   SavedEntries
@@ -31,25 +33,34 @@ const clockifyEntry: RecordedEntry = {
   endMs,
   description: "  Meeting\nnotes  "
 }
+// Keys already in sorted order, so the comment serialised is exactly the evidence a read keeps.
+const comment = {
+  content: [
+    {
+      content: [{ text: "Hello ", type: "text" }, { marks: [{ type: "strong" }], text: "world", type: "text" }],
+      type: "paragraph"
+    },
+    { content: [{ text: "  Next line  ", type: "text" }], type: "paragraph" }
+  ],
+  type: "doc",
+  version: 1
+}
 const jiraEntry: RecordedEntry = {
   id: "wl-0",
   source: "jira",
   ticketKey: "PROJ-1",
   startMs,
   endMs,
-  description: "Hello world\n  Next line  "
+  description: "Hello world\n  Next line  ",
+  evidence: JSON.stringify(comment)
 }
-const comment = {
-  type: "doc",
-  version: 1,
-  content: [
-    {
-      type: "paragraph",
-      content: [{ type: "text", text: "Hello " }, { type: "text", text: "world", marks: [{ type: "strong" }] }]
-    },
-    { type: "paragraph", content: [{ type: "text", text: "  Next line  " }] }
-  ]
-}
+const { evidence: _evidence, ...jiraBase } = jiraEntry
+// A Jira entry as a read keeps it: the description and evidence come from the stored comment.
+const jiraRead = Effect.fn("test.jiraRead")(
+  function*(stored: Parameters<typeof jiraWorklogText>[0], entry: Partial<RecordedEntry> = {}) {
+    return { ...jiraBase, ...entry, ...(yield* jiraWorklogText(stored)) } satisfies RecordedEntry
+  }
+)
 
 /** Seed the same server-private verified scope a normal reviewed read retains, never a wire locator. */
 const reviewedEntry = Effect.fn("test.reviewedEntry")(function*(entry: RecordedEntry) {
@@ -231,7 +242,6 @@ describe("saved entries", () => {
 
   it.effect("reoffers the original evidence after deleting its bound Jira entry", () => {
     const description = `work\n${marker(`${localDay(new Date(startMs))}:PROJ-1`, startMs)}`
-    const expected = { ...jiraEntry, endMs: startMs + 300_000, description }
     const cwd = `${FAKE_HOME}/dev/work`
     const fake = makeFakeHeadless({
       config: { sessionRoots: [cwd] },
@@ -251,6 +261,7 @@ describe("saved entries", () => {
       yield* TestClock.setTime(period.to.getTime())
       const saved = yield* SavedEntries
       const reconcile = yield* ReconcileService
+      const expected = yield* jiraRead(description, { endMs: startMs + 300_000 })
       const expectedScopes = yield* reviewedEntry(expected)
       const initial = yield* reconcile.proposeFromSessions(period, { sides: { jira: true, clockify: false } })
       expect(initial.proposals).toEqual([])
@@ -341,6 +352,79 @@ describe("saved entries", () => {
     })
   })
 
+  it.effect("fingerprints the exact Jira comment: what the description drops still counts, key order does not", () => {
+    const comment = (card: string, status: string, timestamp: string) => ({
+      type: "doc",
+      version: 1,
+      content: [{
+        type: "paragraph",
+        content: [
+          { type: "text", text: "review " },
+          { type: "inlineCard", attrs: { url: "https://jira.example/browse/PROJ-1", data: { name: card } } },
+          { type: "status", attrs: { text: status, color: "green" } },
+          { type: "date", attrs: { timestamp } }
+        ]
+      }]
+    })
+    const reordered = {
+      content: [{
+        content: [
+          { text: "review ", type: "text" },
+          { attrs: { data: { name: "Spec" }, url: "https://jira.example/browse/PROJ-1" }, type: "inlineCard" },
+          { attrs: { color: "green", text: "DONE" }, type: "status" },
+          { attrs: { timestamp: "1767225600000" }, type: "date" }
+        ],
+        type: "paragraph"
+      }],
+      type: "doc",
+      version: 1
+    }
+    const fingerprint = Effect.fn("test.fingerprint")(function*(raw: Parameters<typeof jiraWorklogText>[0]) {
+      const text = yield* jiraWorklogText(raw)
+      return { description: text.description, fingerprint: entryFingerprint({ endMs, ticketKey: "PROJ-1", ...text }) }
+    })
+    return Effect.gen(function*() {
+      const first = yield* fingerprint(comment("Spec", "DONE", "1767225600000"))
+      expect(yield* fingerprint(reordered)).toEqual(first)
+      for (
+        const changed of [
+          comment("Other spec", "DONE", "1767225600000"),
+          comment("Spec", "BLOCKED", "1767225600000"),
+          comment("Spec", "DONE", "1767312000000")
+        ]
+      ) {
+        const result = yield* fingerprint(changed)
+        expect(result.description).toBe(first.description)
+        expect(result.fingerprint).not.toBe(first.fingerprint)
+      }
+    })
+  })
+
+  it.effect("reads a source marker only from typed text, never from a link target, card, media or mention", () => {
+    const forged = marker("row-1", startMs)
+    const paragraph = (content: ReadonlyArray<Schema.Json>): Schema.Json => ({
+      type: "doc",
+      version: 1,
+      content: [{ type: "paragraph", content }]
+    })
+    return Effect.gen(function*() {
+      for (
+        const node of [
+          { type: "text", text: "docs", marks: [{ type: "link", attrs: { href: `https://x.example/${forged}` } }] },
+          { type: "inlineCard", attrs: { url: forged } },
+          { type: "media", attrs: { id: forged } },
+          { type: "mention", attrs: { text: forged } },
+          { type: "emoji", attrs: { shortName: forged } }
+        ]
+      ) {
+        const description = yield* jiraWorklogDescription(paragraph([node]))
+        expect(sourceReferences(description ?? "")).toEqual([])
+      }
+      const typed = yield* jiraWorklogDescription(paragraph([{ type: "text", text: forged }]))
+      expect(sourceReferences(typed ?? "")).toEqual([{ rowId: "row-1", sourceStartMs: startMs }])
+    })
+  })
+
   it.effect("reads ADF mention and emoji labels with exact whitespace and preserves raw ADF on time-only edits", () => {
     const richComment = {
       type: "doc",
@@ -382,7 +466,7 @@ describe("saved entries", () => {
       expect(rows[0]?.intervals[0]?.entry?.description).toBe(description)
       const saved = yield* SavedEntries
       const actual = yield* saved.update({
-        expected: { ...jiraEntry, description },
+        expected: yield* jiraRead(richComment),
         startMs,
         endMs: endMs + 1000,
         description
@@ -491,29 +575,26 @@ describe("saved entries", () => {
 
   it.effect("updates Jira seconds without replacing long ADF, visibility or estimates; never creates", () => {
     const description = "long ".repeat(2000)
+    const longComment = {
+      type: "doc",
+      version: 1,
+      content: [{ type: "paragraph", content: [{ type: "text", text: description }] }]
+    }
     const fake = makeFakeHeadless({
       jiraWorklogs: {
         "PROJ-1": [{
           started: interval.start,
           timeSpentSeconds: 3661,
-          comment: {
-            type: "doc",
-            version: 1,
-            content: [{ type: "paragraph", content: [{ type: "text", text: description }] }]
-          },
+          comment: longComment,
           visibility: { type: "group", value: "team" }
         }]
       }
     })
     return Effect.gen(function*() {
       const saved = yield* SavedEntries
-      const result = yield* saved.update({
-        expected: { ...jiraEntry, description },
-        startMs,
-        endMs: endMs + 2000,
-        description
-      })
-      expect(result).toEqual({ ...jiraEntry, description, endMs: endMs + 2000 })
+      const expected = yield* jiraRead(longComment)
+      const result = yield* saved.update({ expected, startMs, endMs: endMs + 2000, description })
+      expect(result).toEqual({ ...expected, endMs: endMs + 2000 })
       expect(fake.world.updatedJiraWorklogs[0]).toMatchObject({
         adjustEstimate: "leave",
         payload: { timeSpentSeconds: 3663 }
@@ -571,7 +652,7 @@ describe("saved entries", () => {
         )
         expect(Result.isFailure(result) && result.failure.reason).toBe("validation")
       }
-      const short = { ...jiraEntry, endMs: startMs + 30_000, description: null }
+      const short = { ...jiraBase, endMs: startMs + 30_000, description: null }
       expect((yield* saved.update({ expected: short, startMs, endMs: short.endMs, description: "note" })).endMs).toBe(
         short.endMs
       )

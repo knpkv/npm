@@ -53,6 +53,8 @@ const makeApplication = async (options: {
   /** A provider review hold the engine read reports, as an unlinked earlier entry would. */
   readonly writeBlocked?: ReconcileService.SessionProposalReport["writeBlocked"]
   readonly nowMs?: number
+  /** Seeded entries carry session markers: the first scan runs before the seeded review. */
+  readonly scanFirst?: boolean
 } = {}) => {
   const nowMs = options.nowMs
   const clock = nowMs === undefined ? undefined : await Effect.runPromise(Effect.scoped(TestClock.make()))
@@ -163,7 +165,9 @@ const makeApplication = async (options: {
     })
   ).pipe(Layer.provide(fake.layer))
   // The handler is built before the first request, so the week is reviewed before any read.
-  const seeded = Layer.effectDiscard(reviewSeededWeek(new Date(2026, 8, 7, 12))).pipe(Layer.provide(fake.layer))
+  const seeded = Layer.effectDiscard(reviewSeededWeek(new Date(2026, 8, 7, 12), { scanFirst: options.scanFirst })).pipe(
+    Layer.provide(fake.layer)
+  )
   const app = application.pipe(
     Layer.provide(updates),
     Layer.provide(seeded),
@@ -315,7 +319,10 @@ it.each<SavedEntry["source"]>(["jira", "clockify"])(
       expect(savedInterval).toMatchObject({ startMs: payload.startMs, endMs: payload.endMs, entry: first.entry })
       const second = await app.post("/api/entries/update", edit(plan, first.entry, `${description}again`))
       expect(second.status).toBe(200)
-      expect(app.calls.updates[1]?.expected).toEqual(first.entry)
+      // The server forwards its retained snapshot, which for Jira also keeps the stored comment as evidence.
+      expect(app.calls.updates[1]?.expected).toEqual(
+        source === "jira" ? { ...first.entry, evidence: expect.any(String) } : first.entry
+      )
       expect(
         (await app.retained()).plan?.rows.flatMap((row) => row.intervals).find((interval) =>
           interval.entry?.source === source && interval.entry.id === entry.id
@@ -466,6 +473,7 @@ it.each<SavedEntry["source"]>(["jira", "clockify"])(
 it("preserves a corrected entry's source marker through Generate and Save", async () => {
   const sourceMarker = SourceConsumption.marker("2026-09-07:PROJ-5777", new Date(at(10)).getTime())
   const app = await makeApplication({
+    scanFirst: true,
     fake: {
       writtenFiles: {},
       clockifyEntries: [{
@@ -504,6 +512,7 @@ it.each<SavedEntry["source"]>(["jira", "clockify"])(
     const sourceEnd = new Date(new Date(at(11)).getTime() + 300000).toISOString()
     const sourceMarker = SourceConsumption.marker("2026-09-07:PROJ-5777", sourceStartMs)
     const app = await makeApplication({
+      scanFirst: true,
       fake: {
         writtenFiles: {},
         clockifyEntries: source === "clockify"

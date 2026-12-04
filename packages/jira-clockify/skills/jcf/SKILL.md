@@ -221,4 +221,6 @@ jcf watch claude --interval 60
    A row whose write is blocked with `manual review` waits on the user: tell them to run
    `jcf sync review --only <clockify|jira> --since <day> --until <day>` themselves in a terminal, with
    the same window. Never run it for them or try to clear the hold another way, including through a
-   pseudo-terminal (`script`, a pty library): it refuses without a terminal on purpose.
+   pseudo-terminal (`script`, a pty library): it refuses without a terminal on purpose. If review
+   says to run the reconcile first, run `jcf sync reconcile --agent claude --only <system> --json`
+   over the same days without `--ticket` (a report: it logs no time), then have them review again.

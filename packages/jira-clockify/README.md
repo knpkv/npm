@@ -139,9 +139,12 @@ write counts only after jcf reads it back from the same site and account it wrot
 written; after a login switched mid-run, an edit in between, or a reply without a worklog ID it counts
 like an entry added by hand: it holds within days already reviewed, and on later days it is ordinary
 time. Anything else added to reviewed history holds. A first run on a system that holds keeps the
-session markers it saw then; a marked entry added while it waits needs a write jcf reserved. Jira
-comment text includes link targets, card URLs and media references, so changing a link or card counts
-as rewording. Ticket keys and descriptions are printed with control
+session markers it saw then; a marked entry added while it waits needs a write jcf reserved, and one
+reserved write vouches for one entry only. Until that first run, review refuses while an entry
+carries a session marker: run `jcf sync reconcile --agent claude --only <system>` over the same days
+(without `--ticket`) first. Jira entries are compared on the exact comment, so changing a link, card,
+mention or formatting counts as rewording, and Jira entries reviewed by an earlier version hold once
+more. A marker inside a link target, card or mention is not read as a marker. Ticket keys and descriptions are printed with control
 and bidirectional characters shown as `\u{…}`, so an entry cannot redraw the screen you count from.
 
 It runs only when input and output are both a terminal, which stops an agent or a pipe from reading

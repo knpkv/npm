@@ -19,20 +19,27 @@ const refused = <Input>(error: Input) =>
     Effect.as<JiraWorklogOutcome>({ _tag: "Failed", message: failureMessage(error), refused: true })
   )
 
+/** The duration Jira is sent for a worklog: whole seconds, at least the minute Jira accepts. */
+export const postedSeconds = (durationSeconds: number) => Math.max(60, Math.floor(durationSeconds))
+
+/** The comment Jira is sent: an empty comment is left out, so it reads back as none. */
+export const postedComment = (comment: string | undefined) => comment === undefined || comment === "" ? null : comment
+
 export const postJiraWorklog = (jira: Pick<JiraApiClientContract, "addWorklog">, params: WorklogParams) =>
   Effect.gen(function*() {
-    const timeSpent = Math.max(60, Math.floor(params.durationSeconds))
+    const timeSpent = postedSeconds(params.durationSeconds)
+    const comment = postedComment(params.comment)
     const started = params.startedAt.toISOString().replace("Z", "+0000")
     yield* Effect.logDebug(`Jira worklog: ${params.ticketKey} ${timeSpent}s`)
     return yield* jira.addWorklog(params.ticketKey, {
       payload: {
         started,
         timeSpentSeconds: timeSpent,
-        ...(params.comment && {
+        ...(comment !== null && {
           comment: {
             type: "doc",
             version: 1,
-            content: [{ type: "paragraph", content: [{ type: "text", text: params.comment }] }]
+            content: [{ type: "paragraph", content: [{ type: "text", text: comment }] }]
           }
         })
       }

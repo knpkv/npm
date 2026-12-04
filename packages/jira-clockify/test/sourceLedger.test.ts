@@ -380,6 +380,36 @@ it.effect("a held first scan keeps the markers it saw and holds a marker typed w
     }))
 })
 
+// The ledger cannot store a marker with no length; keeping it would fail the whole held scan.
+it.effect("a held first scan keeps its valid marker and leaves one the ledger cannot store unlinked", () => {
+  const window: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 4_000_000 }
+  const empty: SourceIdentity = {
+    ...identity,
+    rowId: "2026-07-01:PROJ-3",
+    sourceStartMs: 2_000_000,
+    startMs: 2_000_000,
+    endMs: 2_000_000,
+    seconds: 0
+  }
+  const valid = { ...identity, entryId: "valid-marker" }
+  const lengthless = { ...empty, entryId: "lengthless-marker" }
+  const seen = (entryId: string, startMs: number) => ({ entryId, startMs, fingerprint: "fp" })
+  const fake = makeFakeHeadless({ writtenFiles: {} })
+  return withLedger(fake, (ledger) =>
+    Effect.gen(function*() {
+      const observed = [
+        seen(valid.entryId, valid.startMs),
+        seen(lengthless.entryId, lengthless.startMs),
+        seen("plain-entry", 3_000_000)
+      ]
+      const held = yield* Effect.flip(ledger.ensureWindow(window, observed, [valid, lengthless]))
+      expect(held.reason).toBe("review-required")
+      const stored = yield* ledger.read
+      expect(stored.bindings).toEqual([valid])
+      expect(stored.scannedScopes).toEqual([{ provider: "clockify", scope: identity.scope }])
+    }))
+})
+
 it.effect("keeps a v5 ledger's replacement intents when it reads it as v6", () => {
   const intent = {
     _tag: "Pending",
@@ -995,6 +1025,27 @@ it.effect("holds an unreserved marker past reviewed history; only an exact reser
       yield* ledger.reserve(later)
       yield* ledger.ensureWindow(extended, [seen], [marked])
       expect((yield* ledger.read).bindings).toEqual([marked])
+    }))
+})
+
+// A copy of a reserved write's marker names the same reservation; the reservation is one write.
+it.effect("holds two new entries that name one reservation, and binds the one entry that names it alone", () => {
+  const window: SourceWindow = { provider: "clockify", scope: identity.scope, fromMs: 0, toMs: 2_000_000 }
+  const seen = (entryId: string) => ({ entryId, startMs: identity.startMs, fingerprint: "fp" })
+  const written = { ...identity, entryId: "written" }
+  const copied = { ...identity, entryId: "copied" }
+  const fake = makeFakeHeadless({ writtenFiles: {} })
+  return withLedger(fake, (ledger) =>
+    Effect.gen(function*() {
+      yield* ledger.ensureWindow(window, [], [])
+      yield* ledger.reserve(identity)
+      const before = fake.world.writtenFiles[file]
+      const both = ledger.ensureWindow(window, [seen(written.entryId), seen(copied.entryId)], [written, copied])
+      expect((yield* Effect.flip(both)).reason).toBe("review-required")
+      expect((yield* ledger.read).bindings).toEqual([])
+      expect(fake.world.writtenFiles[file]).toBe(before)
+      yield* ledger.ensureWindow(window, [seen(written.entryId)], [written])
+      expect((yield* ledger.read).bindings).toEqual([written])
     }))
 })
 

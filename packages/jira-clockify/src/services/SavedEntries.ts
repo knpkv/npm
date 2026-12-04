@@ -18,7 +18,12 @@ export const RecordedEntry = Schema.Struct({
   ticketKey: Schema.NullOr(Schema.String),
   startMs: Schema.Number,
   endMs: Schema.Number,
-  description: Schema.NullOr(Schema.String)
+  description: Schema.NullOr(Schema.String),
+  /**
+   * Jira only: the stored comment exactly, as JSON with sorted keys. The description is what a person
+   * reads and drops what ADF carries beyond it (card data, status, dates); a fingerprint compares this.
+   */
+  evidence: Schema.optionalKey(Schema.String)
 })
 export interface RecordedEntry extends Schema.Schema.Type<typeof RecordedEntry> {}
 
@@ -99,6 +104,11 @@ const AdfNode: Schema.Codec<AdfNode> = Schema.Struct({
 
 const cardTypes: ReadonlyArray<string> = ["inlineCard", "blockCard", "embedCard"]
 
+// Text taken from node attributes, never typed by a person: brackets are escaped so a link target,
+// card URL or mention can never read as a `[jcf-source:…]` marker.
+const attribute = (value: string) => value.replaceAll("[", "%5B").replaceAll("]", "%5D")
+const attributeOr = (value: string | undefined, missing: string) => value === undefined ? missing : attribute(value)
+
 /**
  * Read text and mention/emoji labels without trimming or inserting spaces between inline nodes.
  * Missing labels get explicit markers. Link targets, card URLs and media references are written out
@@ -110,15 +120,15 @@ const cardTypes: ReadonlyArray<string> = ["inlineCard", "blockCard", "embedCard"
 const adfText = (node: AdfNode): string => {
   if (node.text !== undefined) {
     const href = node.marks?.find((mark) => mark.type === "link")?.attrs?.href
-    return href === undefined || href === node.text ? node.text : `${node.text} (${href})`
+    return href === undefined || href === node.text ? node.text : `${node.text} (${attribute(href)})`
   }
   if (node.type === "hardBreak") return "\n"
-  if (node.type === "mention") return node.attrs?.text ?? "[mention]"
-  if (node.type === "emoji") return node.attrs?.text ?? node.attrs?.shortName ?? "[emoji]"
-  if (cardTypes.includes(node.type)) return node.attrs?.url ?? "[card]"
+  if (node.type === "mention") return attributeOr(node.attrs?.text, "[mention]")
+  if (node.type === "emoji") return attributeOr(node.attrs?.text ?? node.attrs?.shortName, "[emoji]")
+  if (cardTypes.includes(node.type)) return attributeOr(node.attrs?.url, "[card]")
   if (node.type === "media") {
     const reference = node.attrs?.url ?? node.attrs?.id
-    return reference === undefined ? "[media]" : `[media ${reference}]`
+    return reference === undefined ? "[media]" : `[media ${attribute(reference)}]`
   }
   const separator = node.type === "doc" || node.type === "bulletList" || node.type === "orderedList" ? "\n" : ""
   return (node.content ?? []).map(adfText).join(separator)
@@ -135,10 +145,61 @@ export const jiraWorklogDescription = Effect.fn("SavedEntries.jiraWorklogDescrip
   }
 )
 
+const plainTypes: ReadonlyArray<string> = ["doc", "paragraph", "text", "hardBreak"]
+const isPlainAdf = (node: AdfNode): boolean =>
+  plainTypes.includes(node.type) && (node.marks ?? []).length === 0 && (node.content ?? []).every(isPlainAdf)
+
+/**
+ * True when a Jira comment is only words: absent, a string, or ADF of paragraphs and unformatted
+ * text. Its description then says all it holds, so an equal description is an equal comment.
+ */
+export const jiraWorklogIsPlain = Effect.fn("SavedEntries.jiraWorklogIsPlain")(
+  function*(comment: Schema.Json | undefined) {
+    if (comment === undefined || comment === null) return true
+    const decoded = yield* Schema.decodeUnknownEffect(Schema.Union([Schema.String, AdfNode]))(comment).pipe(
+      Effect.mapError(providerError)
+    )
+    return Predicate.isString(decoded) || isPlainAdf(decoded)
+  }
+)
+
+const isJsonArray = (value: Schema.Json): value is Schema.JsonArray => Array.isArray(value)
+const isJsonObject = (value: Schema.Json): value is Schema.JsonObject =>
+  Predicate.isReadonlyObject(value) && !Array.isArray(value)
+
+// The same JSON with every object's keys in code-unit order, at every depth.
+const sortedJson = (value: Schema.Json): Schema.Json =>
+  isJsonArray(value)
+    ? value.map(sortedJson)
+    : isJsonObject(value)
+    ? Object.fromEntries(
+      Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, nested]) => [
+        key,
+        sortedJson(nested)
+      ])
+    )
+    : value
+
+// Key order is the only freedom JSON gives a provider; sorting it makes equal comments equal text.
+const canonicalJson = (value: Schema.Json): string => JSON.stringify(sortedJson(value))
+
+/**
+ * A Jira comment as a {@link RecordedEntry} carries it: the description a person reads and the exact
+ * comment as evidence. Every Jira read builds entries through this, so their fingerprints agree.
+ */
+export const jiraWorklogText = Effect.fn("SavedEntries.jiraWorklogText")(
+  function*(comment: Schema.Json | undefined) {
+    const description = yield* jiraWorklogDescription(comment)
+    return comment === undefined || comment === null ?
+      { description } :
+      { description, evidence: canonicalJson(comment) }
+  }
+)
+
 const assertExpected = (actual: RecordedEntry, expected: RecordedEntry) =>
   actual.id === expected.id && actual.source === expected.source && actual.ticketKey === expected.ticketKey &&
     actual.startMs === expected.startMs && actual.endMs === expected.endMs &&
-    actual.description === expected.description
+    actual.description === expected.description && actual.evidence === expected.evidence
     ? Effect.void
     : Effect.fail(failure("conflict", "Saved entry changed; refresh before editing."))
 
@@ -283,7 +344,7 @@ export const layer = Layer.effect(
           ticketKey: input.expected.ticketKey,
           startMs,
           endMs: startMs + current.timeSpentSeconds * 1000,
-          description: yield* jiraWorklogDescription(current.comment)
+          ...(yield* jiraWorklogText(current.comment))
         }, input.expected)
         return { snapshot, current, ticketKey: input.expected.ticketKey }
       }
@@ -443,7 +504,7 @@ export const layer = Layer.effect(
           ticketKey,
           startMs,
           endMs: startMs + saved.timeSpentSeconds * 1000,
-          description: yield* jiraWorklogDescription(saved.comment)
+          ...(yield* jiraWorklogText(saved.comment))
         }
         if (
           replacement.startMs !== input.startMs ||
@@ -628,7 +689,7 @@ export const layer = Layer.effect(
         ticketKey: expected.ticketKey,
         startMs: currentStart,
         endMs: currentStart + current.timeSpentSeconds * 1000,
-        description: yield* jiraWorklogDescription(current.comment)
+        ...(yield* jiraWorklogText(current.comment))
       }
       yield* assertExpected(actual, expected)
       const retainedDescription = SourceConsumption.retainMarkers(actual.description ?? "", description)
@@ -664,7 +725,7 @@ export const layer = Layer.effect(
         ticketKey: expected.ticketKey,
         startMs: savedStart,
         endMs: savedStart + saved.timeSpentSeconds * 1000,
-        description: yield* jiraWorklogDescription(saved.comment)
+        ...(yield* jiraWorklogText(saved.comment))
       } satisfies RecordedEntry
     })
 
