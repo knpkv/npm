@@ -238,6 +238,8 @@ const isProfilesFile = (path: string) => /[\\/]profiles\.json$/.test(path)
 // The profiles file or the temporary file a save writes before renaming it over the profiles file.
 const isProfilesWrite = (path: string) => /[\\/]profiles\.json/.test(path)
 
+const isAuthMirror = (path: string) => /[\\/]auth\.json/.test(path)
+
 // A `memoryStore` write hook that fails the next profiles write once `failNext` is set, and only that one.
 const failNextProfilesWrite = (failNext: Ref.Ref<boolean>) => (path: string) =>
   Ref.getAndSet(failNext, false).pipe(
@@ -502,6 +504,76 @@ describe("Atlassian CLI token refresh", () => {
       })
     ))
 
+  // A stale save puts the spent token back while the replacement is refreshed: A is rejected and B lands,
+  // then B is rejected and A lands again. The caller asks for a login after one try of each and never
+  // follows A again, which would wait forever on the claim it still held, or loop.
+  it.effect("asks for a login when the stored token switches back to one already tried", () =>
+    withHome(
+      Effect.gen(function*() {
+        yield* seedExpiredToken
+        const sent = yield* Ref.make<ReadonlyArray<string>>([])
+        const client = Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make((request) =>
+            Effect.gen(function*() {
+              const body = request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "{}"
+              const { refresh_token } = decodeRefreshRequest(body)
+              const before = yield* Ref.getAndUpdate(sent, (all) => [...all, refresh_token])
+              // A loop would otherwise never end: stop it with a failure no assertion below accepts
+              if (before.length >= 4) {
+                return HttpClientResponse.fromWeb(request, new Response("loop", { status: 500 }))
+              }
+              yield* saveProfileToken(
+                TOOL,
+                refresh_token === "rotated-elsewhere-refresh" ? expiredToken : { ...rotatedToken, expires_at: 0 }
+              ).pipe(Effect.provide(storage), Effect.orDie)
+              return HttpClientResponse.fromWeb(
+                request,
+                new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 })
+              )
+            })
+          )
+        )
+
+        const error = yield* getAccessTokenWith(client).pipe(Effect.flip, Effect.timeout("5 seconds"))
+
+        expect(error._tag).toBe("LoginExpiredError")
+        expect(yield* Ref.get(sent)).toEqual(["rotating-refresh", "rotated-elsewhere-refresh"])
+      })
+    ))
+
+  // The caller read A, then B, already expired, was stored before it claimed the refresh. B is refreshed
+  // and rate-limited: that failure is B's, returned once, never recovered as A's by sending B again.
+  it.live("returns a stored replacement's failed refresh without retrying it", () =>
+    withMemoryHome(
+      Effect.gen(function*() {
+        const { pauseNextRead, store } = yield* pausingStore
+        yield* seedMemory(store, expiredToken)
+        const sent = yield* Ref.make<ReadonlyArray<string>>([])
+        const client = Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make((request) =>
+            Effect.gen(function*() {
+              const body = request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "{}"
+              const { refresh_token } = decodeRefreshRequest(body)
+              yield* Ref.update(sent, (all) => [...all, refresh_token])
+              return HttpClientResponse.fromWeb(request, new Response("Too Many Requests", { status: 429 }))
+            })
+          )
+        )
+        const auth = yield* memoryAuth(store, client)
+
+        const heldRead = yield* pauseNextRead
+        const held = yield* auth.getAccessToken().pipe(Effect.flip, Effect.forkChild({ startImmediately: true }))
+        yield* heldRead.reached // holds A
+        yield* saveProfileToken(TOOL, { ...rotatedToken, expires_at: 0 }).pipe(Effect.provide(store))
+        yield* heldRead.resume
+
+        expect(yield* Fiber.join(held)).toMatchObject({ _tag: "OAuthError", status: 429 })
+        expect(yield* Ref.get(sent)).toEqual(["rotated-elsewhere-refresh"])
+      })
+    ))
+
   // A granted refresh reaches `profiles.json` but its `auth.json` mirror fails. The caller gets that
   // storage failure: reading the new token back from `profiles.json` would report a clean save.
   it.effect("returns a failed auth.json mirror after a granted refresh", () =>
@@ -511,7 +583,7 @@ describe("Atlassian CLI token refresh", () => {
         const store = memoryStore(() => Effect.void, (path) =>
           Ref.get(failMirror).pipe(
             Effect.flatMap((fail) =>
-              fail && path.includes("/auth.json")
+              fail && isAuthMirror(path)
                 ? Effect.fail(
                   new PlatformError(
                     new SystemError({ _tag: "Unknown", module: "FileSystem", method: "writeFileString" })
@@ -1172,7 +1244,7 @@ describe("Atlassian CLI token refresh", () => {
           failProfiles(path).pipe(
             Effect.andThen(Ref.get(failMirror)),
             Effect.flatMap((fail) =>
-              fail && path.includes("/auth.json")
+              fail && isAuthMirror(path)
                 ? Effect.fail(
                   new PlatformError(
                     new SystemError({ _tag: "Unknown", module: "FileSystem", method: "writeFileString" })

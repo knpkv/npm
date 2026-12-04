@@ -174,7 +174,12 @@ export interface AtlassianCliAuth<MissingError> {
 }
 
 type RefreshError = OAuthError | LoginExpiredError | StorageError
-type RefreshDeferred = Deferred.Deferred<OAuthToken, RefreshError>
+// How a claimed refresh ends: a token to use, or a stored token whose access token has expired, which
+// each caller refreshes in turn once the claim is released.
+type RefreshStep =
+  | { readonly _tag: "Use"; readonly token: OAuthToken }
+  | { readonly _tag: "Follow"; readonly token: OAuthToken }
+type RefreshDeferred = Deferred.Deferred<RefreshStep, RefreshError>
 
 // A caller's place in a credential's refresh: the owner runs it, everyone else awaits its result.
 interface RefreshClaim {
@@ -379,13 +384,15 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(
       // Only the profile the spent token was read from is looked at, active or not (another login may have
       // been switched to after the rotation landed). Another profile of the same login can hold a separate
       // grant, with other scopes, and is never taken in its place. The replacement is returned however
-      // close to expiry it is: whether it still needs a refresh is `takeReplacement`'s call.
+      // close to expiry it is: whether it still needs a refresh is `stepTo`'s call. A token whose refresh
+      // this caller already claimed is no replacement: a stale save that put it back would loop.
       const rotatedElsewhere = Effect.fn("AtlassianCliAuth.rotatedElsewhere")(
-        function*(sourceId: string, spent: OAuthToken) {
+        function*(sourceId: string, spent: OAuthToken, claimed: ReadonlySet<string>) {
           const store = yield* loadProfiles(toolName).pipe(withStorage)
           const stored = store.profiles.find((profile) => profile.id === sourceId)?.token
           return stored !== undefined &&
               stored.refresh_token !== spent.refresh_token &&
+              !claimed.has(stored.refresh_token) &&
               sameLogin(stored, spent)
             ? stored
             : null
@@ -595,10 +602,10 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(
       // refresh and receives that account's token.
       const claimRefresh = (
         refreshToken: string,
-        refresh: Effect.Effect<OAuthToken, RefreshError>
-      ): Effect.Effect<OAuthToken, RefreshError> =>
+        refresh: Effect.Effect<RefreshStep, RefreshError>
+      ): Effect.Effect<RefreshStep, RefreshError> =>
         Effect.acquireUseRelease(
-          Deferred.make<OAuthToken, RefreshError>().pipe(
+          Deferred.make<RefreshStep, RefreshError>().pipe(
             Effect.flatMap((deferred) =>
               Ref.modify(refreshLock, (inFlight): readonly [RefreshClaim, ReadonlyMap<string, RefreshDeferred>] => {
                 const current = inFlight.get(refreshToken)
@@ -620,28 +627,38 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(
               : Effect.void
         )
 
-      // Refresh `token`, read from `source`, at most once per credential in this instance.
-      const refreshFrom = (source: AuthProfile, token: OAuthToken): Effect.Effect<OAuthToken, RefreshError> =>
-        claimRefresh(token.refresh_token, attemptRefresh(source, token))
-
-      // A replacement another process stored is this login's live credential. Use its access token while
-      // it works, and refresh from its own refresh token once it has expired: the spent token's rejection
-      // says nothing about the replacement.
-      const takeReplacement = Effect.fn("AtlassianCliAuth.takeReplacement")((
+      // Refresh `token`, read from `source`, at most once per credential in this instance. A claim is
+      // released before the stored token it found is refreshed, so no caller waits on one claim while
+      // holding another, and a failure of that token's refresh is never recovered as this one's. `claimed`
+      // holds the refresh tokens this caller already claimed: a stored token among them is never taken as
+      // a replacement, so a store that switches back to one ends the refresh instead of looping.
+      const refreshFrom = (
         source: AuthProfile,
-        replacement: OAuthToken
-      ): Effect.Effect<OAuthToken, RefreshError> =>
-        Effect.gen(function*() {
-          return isTokenExpiredAt(replacement, yield* Clock.currentTimeMillis, 0)
-            ? yield* refreshFrom(source, replacement)
-            : replacement
-        })
-      )
+        token: OAuthToken,
+        claimed: ReadonlySet<string> = new Set()
+      ): Effect.Effect<OAuthToken, RefreshError> => {
+        const nowClaimed = new Set(claimed).add(token.refresh_token)
+        return claimRefresh(token.refresh_token, attemptRefresh(source, token, nowClaimed)).pipe(
+          Effect.flatMap((step) =>
+            step._tag === "Use" ? Effect.succeed(step.token) : refreshFrom(source, step.token, nowClaimed)
+          )
+        )
+      }
+
+      // A stored token is used while its access token works, and refreshed from its own refresh token once
+      // it has expired: a grant answered for another token says nothing about it.
+      const stepTo = (token: OAuthToken): Effect.Effect<RefreshStep> =>
+        Clock.currentTimeMillis.pipe(
+          Effect.map((nowMs): RefreshStep =>
+            isTokenExpiredAt(token, nowMs, 0) ? { _tag: "Follow", token } : { _tag: "Use", token }
+          )
+        )
 
       const attemptRefresh = Effect.fn("AtlassianCliAuth.attemptRefresh")((
         source: AuthProfile,
-        token: OAuthToken
-      ): Effect.Effect<OAuthToken, RefreshError> =>
+        token: OAuthToken,
+        claimed: ReadonlySet<string>
+      ): Effect.Effect<RefreshStep, RefreshError> =>
         Effect.gen(function*() {
           // This caller read its token before claiming the refresh. Another caller on the same credential may
           // have refreshed (maybe more than once) and released the claim in between, and a grant with the
@@ -651,23 +668,23 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(
           const successor = yield* latestRotation(token)
           if (successor !== null) {
             yield* saveRefreshedToken(token.refresh_token, successor)
-            return isTokenExpiredAt(successor, yield* Clock.currentTimeMillis, 0)
-              ? yield* refreshFrom(source, successor)
-              : successor
+            return yield* stepTo(successor)
           }
-          const rotated = yield* rotatedElsewhere(source.id, token)
-          if (rotated !== null) return yield* takeReplacement(source, rotated)
+          const rotated = yield* rotatedElsewhere(source.id, token, claimed)
+          if (rotated !== null) return yield* stepTo(rotated)
           const config = yield* getConfig()
           // stderr, not stdout: this fires from inside layer construction, so it
           // lands ahead of whatever the command prints. On `--json` that used to
           // put a line of prose in front of the document, and the release
           // automation parsing it failed *after* the remote writes had happened.
           yield* Console.error("Token expired, refreshing...")
-          return yield* refreshAndPersist(token, config)
+          // A granted token is used to its last second, however short the grant
+          const granted = yield* refreshAndPersist(token, config)
+          return { _tag: "Use", token: granted } satisfies RefreshStep
           // Only a failed grant is recovered. A storage failure is returned as it is: after a granted
           // refresh, `profiles.json` may already hold the new token while the `auth.json` mirror failed,
           // and recovering would read that token back and report success over the failed mirror.
-        }).pipe(Effect.catchTag("OAuthError", (error) => recoverRefresh(source, token, error)))
+        }).pipe(Effect.catchTag("OAuthError", (error) => recoverRefresh(source, token, claimed, error)))
       )
 
       // A failed refresh may only mean another process won the rotation: its token is on disk, so take it.
@@ -679,17 +696,18 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(
       const recoverRefresh = Effect.fn("AtlassianCliAuth.recoverRefresh")((
         source: AuthProfile,
         token: OAuthToken,
+        claimed: ReadonlySet<string>,
         error: OAuthError
-      ): Effect.Effect<OAuthToken, RefreshError> =>
+      ): Effect.Effect<RefreshStep, RefreshError> =>
         Effect.gen(function*() {
-          const rotated = yield* rotatedElsewhere(source.id, token).pipe(
+          const rotated = yield* rotatedElsewhere(source.id, token, claimed).pipe(
             Effect.catch((readError) =>
               Effect.logWarning(`Could not read the stored logins after a failed refresh: ${readError.message}`).pipe(
                 Effect.as(null)
               )
             )
           )
-          if (rotated !== null) return yield* takeReplacement(source, rotated)
+          if (rotated !== null) return yield* stepTo(rotated)
           if (isSpentGrant(error)) {
             return yield* new LoginExpiredError({
               profile: source.name,
