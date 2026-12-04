@@ -150,6 +150,27 @@ export const ticketFilter = (values: ReadonlyArray<string>): ReadonlySet<string>
   return keys.length === 0 ? null : new Set(keys)
 }
 
+/**
+ * The Issue Keys the Coding Agent pass may be narrowed to, or `undefined` to ask about every session.
+ *
+ * Narrowing limits only which sessions reach the Coding Agent, and only for `--json`, the one agent
+ * run that writes no worklogs; a narrowed run also keeps its source-ledger review in memory. A
+ * session that mentions none of the kept keys skips the agent; if no other attribution rule
+ * (branch, directory mapping, open sprint) places it, it lands in the shared unattributed bucket,
+ * so a kept ticket overlapping it splits that time with different buckets than a full run gives it,
+ * and its share can come out larger or smaller (the dwell floor can move a whole window). Fine for
+ * a quick look, wrong to write: the picker and `--yes` attribute every session and drop the other
+ * keys' rows afterwards.
+ */
+export const agentScope = (options: {
+  readonly tickets: ReadonlySet<string> | null
+  readonly json: boolean
+}): ReadonlySet<string> | undefined => options.json && options.tickets !== null ? options.tickets : undefined
+
+/** Printed to stderr when `agentScope` narrowed the run, so nobody reads the preview as exact. */
+export const PREVIEW_NOTE = "  Preview: --ticket asked the Coding Agent only about sessions that mention the ticket, " +
+  "so time shared with other sessions is approximate. --yes recomputes it exactly."
+
 export const resolveAgentMode = (options: AgentModeInput): AgentModeResolution => {
   if (options.agent === undefined) {
     const stray = AGENT_ONLY_FLAGS.filter((candidate) => candidate.read(options)).map((candidate) => candidate.flag)
@@ -393,6 +414,8 @@ export const agentReportJson = (options: {
   readonly period: ReconcilePeriod
   readonly report: SessionProposalReport
   readonly tickets: ReadonlyMap<string, TicketFacts>
+  /** False when `agentScope` narrowed the agent pass, so shared time is an approximation. */
+  readonly sharingExact: boolean
   readonly ownershipWithheld: ReadonlyArray<
     SessionProposal & {
       readonly reason: "other-assignee" | "unassigned"
@@ -427,6 +450,7 @@ export const agentReportJson = (options: {
     sessionRootCount: options.report.sessionRootCount,
     attributorAvailable: options.report.attributorAvailable,
     attributorCalls: options.report.attributorCalls,
+    sharingExact: options.sharingExact,
     proposals: options.report.proposals.map(withSummary),
     withheld: options.report.withheld.map(withSummary),
     ownershipWithheld: options.ownershipWithheld.map(withSummary),
@@ -555,9 +579,10 @@ const runAgentMode = (options: {
     }
     // Progress goes to stderr in both modes: it is not part of the JSON value, and reading
     // transcripts then waking a Coding Agent takes long enough that silence reads as a hang.
+    const scope = agentScope(options)
     const proposed = yield* svc.proposeFromSessions(options.period, {
       sides: options.sides,
-      onlyTickets: options.tickets ?? undefined,
+      onlyTickets: scope,
       onProgress: (progress) => reportProgress(options.agent, progress)
     }).pipe(
       Effect.catch((error) => Console.error(`Agent reconcile failed: ${error.message}`).pipe(Effect.as(null)))
@@ -602,11 +627,13 @@ const runAgentMode = (options: {
       : new Map<string, TicketFacts>()
 
     if (options.json) {
+      if (scope !== undefined) yield* Console.error(PREVIEW_NOTE)
       yield* Console.log(JSON.stringify(
         agentReportJson({
           ...options,
           report: offeredReport,
           tickets,
+          sharingExact: scope === undefined,
           ownershipWithheld: notOwned.map((proposal) => ({
             ...proposal,
             reason: ownership.facts.get(proposal.ticketKey)?.assignment === "unassigned"

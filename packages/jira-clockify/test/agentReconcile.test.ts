@@ -206,6 +206,7 @@ const ReportProposal = Schema.Struct({
 
 const AgentReport = Schema.Struct({
   mode: Schema.optional(Schema.String),
+  sharingExact: Schema.optional(Schema.Boolean),
   sides: Schema.Struct({ clockify: Schema.Boolean, jira: Schema.Boolean }),
   proposals: Schema.Array(ReportProposal),
   jiraUnseen: Schema.Array(Schema.Struct({ ticketKey: Schema.String, day: Schema.String, seconds: Schema.Finite })),
@@ -2676,7 +2677,198 @@ describe("jcf sync reconcile --agent: attribution", () => {
         ["PROJ-1"]
       ])
       expect(unfiltered.world.attributorRequests).toHaveLength(3)
+      expect(output(filtered.world.stderr)).toContain("Preview: --ticket asked the Coding Agent only about sessions")
+      expect(decodeAgentReport(output(filtered.world.stdout)).pipe(Option.map((report) => report.sharingExact)))
+        .toEqual(Option.some(false))
+      expect(decodeAgentReport(output(unfiltered.world.stdout)).pipe(Option.map((report) => report.sharingExact)))
+        .toEqual(Option.some(true))
     }))
+
+  // A `--ticket` preview skips sessions that mention none of the kept keys, so they share overlapping
+  // time as one unattributed bucket instead of as their real tickets. Writes must not inherit that:
+  // each fixture below gives the preview a different share than a full run, and `--yes --ticket`
+  // must write exactly what a full `--yes` writes for the kept ticket.
+  describe("--yes --ticket writes what a full run writes for that ticket", () => {
+    const hour = (h: number, m = 0) => at(DAY.year, DAY.month, DAY.day, h, m)
+    const unbranched = (sessionId: string, startMs: number, minutes: number, text: string) =>
+      transcript({
+        sessionId,
+        cwd: `${WORK_ROOT}/orchestrator`,
+        gitBranch: null,
+        events: steady(startMs, minutes, text)
+      })
+    // 60 minutes of prompts plus the 5-minute idle tail is 3900s; three tickets share it.
+    const overlap = {
+      name: "three sessions overlapping for an hour",
+      full: 1300,
+      preview: 1950,
+      transcripts: {
+        "work/target.jsonl": unbranched("target", hour(10), 60, "shipping PROJ-1"),
+        "work/two.jsonl": unbranched("two", hour(10), 60, "routing PROJ-2"),
+        "work/three.jsonl": unbranched("three", hour(10), 60, "routing PROJ-3")
+      }
+    }
+    const fixtures: ReadonlyArray<{
+      readonly name: string
+      readonly full: number
+      readonly preview: number
+      readonly transcripts: Readonly<Record<string, string>>
+    }> = [
+      overlap,
+      {
+        name: "a target placed by its branch alone",
+        full: 1300,
+        preview: 1950,
+        transcripts: {
+          "work/target.jsonl": transcript({
+            sessionId: "target",
+            cwd: `${WORK_ROOT}/repo`,
+            gitBranch: "feat/PROJ-1-otel",
+            events: steady(hour(10), 60)
+          }),
+          "work/two.jsonl": unbranched("two", hour(10), 60, "routing PROJ-2"),
+          "work/three.jsonl": unbranched("three", hour(10), 60, "routing PROJ-3")
+        }
+      },
+      {
+        // The incumbent's window is 10:00-10:10 (five minutes of prompts plus the idle tail), so the
+        // target starts exactly where it ends and the 15-minute dwell floor decides the owner.
+        name: "touching windows under the dwell floor",
+        full: 0,
+        preview: 900,
+        transcripts: {
+          "work/two.jsonl": unbranched("two", hour(10), 5, "routing PROJ-2"),
+          "work/target.jsonl": unbranched("target", hour(10, 10), 10, "shipping PROJ-1")
+        }
+      }
+    ]
+    const options = (transcripts: Readonly<Record<string, string>>) =>
+      baseOptions({
+        transcripts,
+        attributor: (request) => {
+          const ticketKey = request.candidateKeys[0]
+          return ticketKey === undefined ? { _tag: "None" } : { _tag: "Chosen", ticketKey, confidence: 0.9 }
+        }
+      })
+    /** PROJ-1's proposed seconds; fails when stdout is not a report, so a broken run never reads as zero. */
+    const target = (stdout: ReadonlyArray<string>) =>
+      Option.getOrThrow(decodeAgentReport(stdout.join("\n"))).proposals
+        .filter((row) => row.ticketKey === "PROJ-1")
+        .reduce((sum, row) => sum + row.sessionSeconds, 0)
+    const written = (logs: ReadonlyArray<{ readonly issueKey: string; readonly timeSpentSeconds: number }>) =>
+      logs.filter((log) => log.issueKey === "PROJ-1").reduce((sum, log) => sum + log.timeSpentSeconds, 0)
+
+    for (const fixture of fixtures) {
+      it.effect(fixture.name, () =>
+        Effect.gen(function*() {
+          const full = yield* run(agent(["--json"]), options(fixture.transcripts))
+          const preview = yield* run(agent(["--json", "--ticket", "PROJ-1"]), options(fixture.transcripts))
+          const fullWrite = yield* run(agent(["--yes"]), options(fixture.transcripts))
+          const ticketWrite = yield* run(agent(["--yes", "--ticket", "PROJ-1"]), options(fixture.transcripts))
+
+          // The preview really is approximate here; otherwise parity proves nothing.
+          expect([target(full.world.stdout), target(preview.world.stdout)]).toEqual([fixture.full, fixture.preview])
+          expect([fullWrite.exit._tag, ticketWrite.exit._tag]).toEqual(["Success", "Success"])
+          expect([written(fullWrite.world.jiraWorklogs), written(ticketWrite.world.jiraWorklogs)]).toEqual([
+            fixture.full,
+            fixture.full
+          ])
+          expect(ticketWrite.world.jiraWorklogs.every((log) => log.issueKey === "PROJ-1")).toBe(true)
+        }))
+    }
+
+    it.effect("splits overlapping time three ways for the target, not two", () =>
+      Effect.gen(function*() {
+        const full = yield* run(agent(["--yes"]), options(overlap.transcripts))
+        expect(new Set(full.world.jiraWorklogs.map((log) => log.issueKey))).toEqual(
+          new Set(["PROJ-1", "PROJ-2", "PROJ-3"])
+        )
+        expect(full.world.jiraWorklogs.reduce((sum, log) => sum + log.timeSpentSeconds, 0)).toBe(3 * overlap.full)
+      }))
+
+    // A narrowed preview misses the source markers of the tickets it skipped; recording that view
+    // would mark their entries ordinary and block the next real write.
+    it.effect("a preview leaves the source ledger as it found it", () =>
+      Effect.gen(function*() {
+        const ledgerPath = `${FAKE_HOME}/.jcf/source-consumption.v1.json`
+        // Reviewed up to the start of the day, so this run has a new window to review.
+        const reviewedUntil = (provider: "clockify" | "jira", scope: ReadonlyArray<string>) => ({
+          provider,
+          scope: JSON.stringify(scope),
+          fromMs: 0,
+          toMs: hour(0)
+        })
+        const seeded = JSON.stringify({
+          version: 3,
+          reviewedWindows: [
+            reviewedUntil("clockify", ["clockify-v3", "https://api.clockify.me/api", FAKE_WORKSPACE_ID, FAKE_USER_ID]),
+            reviewedUntil("jira", ["cloud-fake", FAKE_ACCOUNT_ID])
+          ],
+          pending: [],
+          bindings: [],
+          observedUnbound: []
+        })
+        const seededOptions = { ...options(overlap.transcripts), writtenFiles: { [ledgerPath]: seeded } }
+        const full = yield* run(agent(["--json"]), seededOptions)
+        const preview = yield* run(agent(["--json", "--ticket", "PROJ-1"]), seededOptions)
+        expect(full.world.writtenFiles[ledgerPath]).not.toBe(seeded)
+        expect(preview.world.writtenFiles[ledgerPath]).toBe(seeded)
+        expect(target(preview.world.stdout)).toBe(overlap.preview)
+      }))
+
+    // Keeping the review in memory must not skip the checks a persisted review runs: a binding the
+    // ledger schema rejects fails the preview exactly as it fails the full run.
+    it.effect("a preview rejects a ledger binding a full run rejects", () =>
+      Effect.gen(function*() {
+        const ledgerPath = `${FAKE_HOME}/.jcf/source-consumption.v1.json`
+        const morning = hour(10)
+        const seeded = JSON.stringify({
+          version: 3,
+          reviewedWindows: [
+            {
+              provider: "clockify",
+              scope: JSON.stringify(["clockify-v3", "https://api.clockify.me/api", FAKE_WORKSPACE_ID, FAKE_USER_ID]),
+              fromMs: 0,
+              toMs: hour(0)
+            },
+            { provider: "jira", scope: JSON.stringify(["cloud-fake", FAKE_ACCOUNT_ID]), fromMs: 0, toMs: hour(0) }
+          ],
+          pending: [],
+          bindings: [],
+          observedUnbound: []
+        })
+        const zeroSecondMarked = (timeSpentSeconds: number) =>
+          baseOptions({
+            transcripts: {
+              "work/s-zero.jsonl": transcript({
+                sessionId: "zero",
+                cwd: `${WORK_ROOT}/zero`,
+                gitBranch: "feat/PROJ-1-zero",
+                events: steady(morning, 55)
+              })
+            },
+            jiraWorklogs: {
+              "PROJ-1": [{
+                id: "marked-jira",
+                comment: `logged\n${SourceConsumption.marker("2026-07-01:PROJ-1", morning)}`,
+                started: iso(morning),
+                timeSpentSeconds
+              }]
+            },
+            writtenFiles: { [ledgerPath]: seeded }
+          })
+        const rejected = (
+          result: {
+            readonly exit: Exit.Exit<unknown, unknown>
+            readonly world: { readonly stderr: ReadonlyArray<string> }
+          }
+        ) => Exit.isFailure(result.exit) && output(result.world.stderr).includes("Invalid consumption ledger update")
+        const full = yield* run(agent(["--json"]), zeroSecondMarked(0))
+        const preview = yield* run(agent(["--json", "--ticket", "PROJ-1"]), zeroSecondMarked(0))
+        const accepted = yield* run(agent(["--json", "--ticket", "PROJ-1"]), zeroSecondMarked(1800))
+        expect([rejected(full), rejected(preview), accepted.exit._tag]).toEqual([true, true, "Success"])
+      }))
+  })
 
   it.effect("filters an ignored branch key from the agent candidates and accepts a different evidenced ticket", () =>
     Effect.gen(function*() {

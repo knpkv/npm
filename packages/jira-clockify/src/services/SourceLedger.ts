@@ -261,6 +261,99 @@ const rejectLegacyClockify = (current: LedgerFile, legacyScope: string) =>
     )
     : Effect.void
 
+/**
+ * Rejects a ledger no write would accept. Every update runs it before persisting, and a preview runs
+ * it on its in-memory copy so it fails exactly where a real run would.
+ */
+export const checkUpdate = (next: LedgerFile): Effect.Effect<LedgerFile, SourceLedgerError> =>
+  Schema.decodeEffect(LedgerFile)(next).pipe(
+    Effect.as(next),
+    Effect.mapError((cause) => new SourceLedgerError({ message: "Invalid consumption ledger update", cause }))
+  )
+
+/**
+ * Records one provider window as reviewed, binding its source-marked entries and noting the rest as
+ * ordinary. Pure over the ledger: `ensureWindow` persists the result, and a preview applies it in
+ * memory so a narrowed run never leaves its partial view in the ledger.
+ */
+export const reviewWindow = (
+  current: LedgerFile,
+  window: SourceWindow,
+  observed: ReadonlyArray<{ readonly entryId: string; readonly startMs: number }>,
+  markerBindings: ReadonlyArray<SourceBinding>,
+  legacyScope?: string
+): Effect.Effect<LedgerFile, SourceLedgerError> =>
+  Effect.gen(function*() {
+    if (window.provider === "clockify" && legacyScope !== undefined) {
+      yield* rejectLegacyClockify(current, legacyScope)
+    }
+    if (
+      window.toMs <= window.fromMs ||
+      observed.some((entry) => entry.entryId.trim() === "" || !Number.isFinite(entry.startMs))
+    ) {
+      return yield* new SourceLedgerError({ message: "Invalid provider review window" })
+    }
+    const priorWindows = current.reviewedWindows.filter((known) =>
+      known.provider === window.provider && known.scope === window.scope
+    )
+    const latestReviewedEnd = priorWindows.reduce((latest, known) => Math.max(latest, known.toMs), -Infinity)
+    const knownBindings = [...current.bindings, ...markerBindings].filter((binding) =>
+      binding.provider === window.provider && binding.scope === window.scope
+    )
+    const knownBoundIds = new Set(knownBindings.map((binding) => binding.entryId))
+    const previousOrdinary = current.observedUnbound.filter((entry) =>
+      entry.provider === window.provider && entry.scope === window.scope
+    )
+    const ordinaryById = new Map(previousOrdinary.map((entry) => [entry.entryId, entry.startMs]))
+    if (
+      new Set(observed.map((entry) => entry.entryId)).size !== observed.length ||
+      markerBindings.some((binding) =>
+        binding.provider !== window.provider || binding.scope !== window.scope ||
+        binding.entryId.trim() === "" ||
+        ordinaryById.has(binding.entryId)
+      ) ||
+      observed.some((entry) => ordinaryById.has(entry.entryId) && ordinaryById.get(entry.entryId) !== entry.startMs)
+    ) {
+      return yield* new SourceLedgerError({
+        message: "Unlinked earlier provider entries need private manual review before session writes",
+        reason: "review-required"
+      })
+    }
+    const newlyOrdinary = observed.filter((entry) =>
+      !knownBoundIds.has(entry.entryId) && !ordinaryById.has(entry.entryId)
+    )
+    if (
+      newlyOrdinary.some((entry) =>
+        priorWindows.length === 0 || window.fromMs > latestReviewedEnd ||
+        entry.startMs < latestReviewedEnd ||
+        entry.startMs < window.fromMs || entry.startMs >= window.toMs
+      )
+    ) {
+      return yield* new SourceLedgerError({
+        message: "Unlinked earlier provider entries need private manual review before session writes",
+        reason: "review-required"
+      })
+    }
+    const covered = priorWindows.some((known) => known.fromMs <= window.fromMs && known.toMs >= window.toMs)
+    return {
+      ...current,
+      reviewedWindows: covered ? current.reviewedWindows : [...current.reviewedWindows, window],
+      bindings: [
+        ...current.bindings,
+        ...markerBindings.filter((binding) =>
+          !current.bindings.some((known) =>
+            known.provider === binding.provider &&
+            known.scope === binding.scope && known.entryId === binding.entryId
+          )
+        )
+      ],
+      observedUnbound: [
+        ...current.observedUnbound,
+        ...newlyOrdinary.map((entry) => ({ provider: window.provider, scope: window.scope, ...entry }))
+      ]
+    }
+  })
+
 /** A pending remote create never becomes permission to repeat it after a crash. */
 export const layer = Layer.effect(
   SourceLedger,
@@ -382,10 +475,7 @@ export const layer = Layer.effect(
         }
         yield* acquireLock
         return yield* Effect.gen(function*() {
-          const next = yield* change(yield* read)
-          yield* Schema.decodeEffect(LedgerFile)(next).pipe(
-            Effect.mapError((cause) => new SourceLedgerError({ message: "Invalid consumption ledger update", cause }))
-          )
+          const next = yield* change(yield* read).pipe(Effect.flatMap(checkUpdate))
           // Exclusive creation makes a leftover temp file a visible recovery case, not an overwrite.
           yield* fs.writeFileString(temporary, JSON.stringify(next), { flag: "wx", mode: 0o600 })
           yield* syncPath(temporary)
@@ -636,81 +726,7 @@ export const layer = Layer.effect(
       observed: ReadonlyArray<{ readonly entryId: string; readonly startMs: number }>,
       markerBindings: ReadonlyArray<SourceBinding>,
       legacyScope?: string
-    ) =>
-      update((current) =>
-        Effect.gen(function*() {
-          if (window.provider === "clockify" && legacyScope !== undefined) {
-            yield* rejectLegacyClockify(current, legacyScope)
-          }
-          if (
-            window.toMs <= window.fromMs ||
-            observed.some((entry) => entry.entryId.trim() === "" || !Number.isFinite(entry.startMs))
-          ) {
-            return yield* new SourceLedgerError({ message: "Invalid provider review window" })
-          }
-          const priorWindows = current.reviewedWindows.filter((known) =>
-            known.provider === window.provider && known.scope === window.scope
-          )
-          const latestReviewedEnd = priorWindows.reduce((latest, known) => Math.max(latest, known.toMs), -Infinity)
-          const knownBindings = [...current.bindings, ...markerBindings].filter((binding) =>
-            binding.provider === window.provider && binding.scope === window.scope
-          )
-          const knownBoundIds = new Set(knownBindings.map((binding) => binding.entryId))
-          const previousOrdinary = current.observedUnbound.filter((entry) =>
-            entry.provider === window.provider && entry.scope === window.scope
-          )
-          const ordinaryById = new Map(previousOrdinary.map((entry) => [entry.entryId, entry.startMs]))
-          if (
-            new Set(observed.map((entry) => entry.entryId)).size !== observed.length ||
-            markerBindings.some((binding) =>
-              binding.provider !== window.provider || binding.scope !== window.scope ||
-              binding.entryId.trim() === "" ||
-              ordinaryById.has(binding.entryId)
-            ) ||
-            observed.some((entry) =>
-              ordinaryById.has(entry.entryId) && ordinaryById.get(entry.entryId) !== entry.startMs
-            )
-          ) {
-            return yield* new SourceLedgerError({
-              message: "Unlinked earlier provider entries need private manual review before session writes",
-              reason: "review-required"
-            })
-          }
-          const newlyOrdinary = observed.filter((entry) =>
-            !knownBoundIds.has(entry.entryId) && !ordinaryById.has(entry.entryId)
-          )
-          if (
-            newlyOrdinary.some((entry) =>
-              priorWindows.length === 0 || window.fromMs > latestReviewedEnd ||
-              entry.startMs < latestReviewedEnd ||
-              entry.startMs < window.fromMs || entry.startMs >= window.toMs
-            )
-          ) {
-            return yield* new SourceLedgerError({
-              message: "Unlinked earlier provider entries need private manual review before session writes",
-              reason: "review-required"
-            })
-          }
-          const covered = priorWindows.some((known) => known.fromMs <= window.fromMs && known.toMs >= window.toMs)
-          return {
-            ...current,
-            reviewedWindows: covered ? current.reviewedWindows : [...current.reviewedWindows, window],
-            bindings: [
-              ...current.bindings,
-              ...markerBindings.filter((binding) =>
-                !current.bindings.some((known) =>
-                  known.provider === binding.provider &&
-                  known.scope === binding.scope && known.entryId === binding.entryId
-                )
-              )
-            ],
-            observedUnbound: [
-              ...current.observedUnbound,
-              ...newlyOrdinary.map((entry) => ({ provider: window.provider, scope: window.scope, ...entry }))
-            ]
-          }
-        })
-      )
+    ) => update((current) => reviewWindow(current, window, observed, markerBindings, legacyScope))
 
     return SourceLedger.of({
       read,

@@ -134,6 +134,11 @@ jcf sync reconcile --agent claude --since 2026-11-04 --until 2026-11-18 --ticket
   pass a comma list. Sessions no signal could place stay reported as unattributed. A `--ticket`
   with no key in it (`""`, `,`) is a usage error, never "every key": when your list comes out
   empty, don't run jcf.
+- `--json --ticket` is a fast preview: the agent is asked only about sessions that mention a kept
+  key, so time shared with the skipped sessions can come out larger or smaller than a full run
+  gives it. The JSON says `"sharingExact": false` and stderr says so too. Don't log its numbers by
+  hand. With `--yes`, `--ticket` asks about every session and writes exactly what a full run
+  would, at full-run cost.
 - Each confirmed Jira write prints `✓ posted <duration> to Jira (<seconds>s)`. The `+<d>` line above
   it is the plan; sum the `(<seconds>s)` of the posted lines to prove what Jira gained.
 - Nothing is proposed for a directory outside the configured session roots, and a day with a timer
