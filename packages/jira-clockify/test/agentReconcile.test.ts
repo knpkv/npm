@@ -2170,6 +2170,32 @@ describe("jcf sync reconcile --agent --json", () => {
       expect(report.jiraUnseen[0]!.seconds).toBeGreaterThan(0)
     }))
 
+  // `--ticket` narrows every per-ticket list in the report, so an unseen ticket the caller did not ask
+  // about stays out of it.
+  it.effect("--ticket keeps only the requested keys among tickets Jira cannot see", () =>
+    Effect.gen(function*() {
+      const branched = (sessionId: string, branch: string, hour: number) =>
+        transcript({
+          sessionId,
+          cwd: `${WORK_ROOT}/repo`,
+          gitBranch: branch,
+          events: steady(at(DAY.year, DAY.month, DAY.day, hour, 0), 30)
+        })
+      const { exit, world } = yield* run(
+        agent(["--json", "--ticket", "PROJ-5664"]),
+        baseOptions({
+          jiraMissingIssues: ["PROJ-5663", "PROJ-5664"],
+          transcripts: {
+            "work-repo/s1.jsonl": branched("s1", "feat/PROJ-5663-gone", 10),
+            "work-repo/s2.jsonl": branched("s2", "feat/PROJ-5664-gone", 14)
+          }
+        })
+      )
+      expect(exit._tag).toBe("Success")
+      const report = Option.getOrThrow(decodeAgentReport(world.stdout.join("\n")))
+      expect(report.jiraUnseen.map((entry) => entry.ticketKey)).toEqual(["PROJ-5664"])
+    }))
+
   // A key the worklog search itself returned cannot then be missing; that contradiction still fails,
   // and the message names the status instead of the bare "Error" a status error stringifies to.
   it.effect("fails, naming the status, when a searched key answers 404", () =>

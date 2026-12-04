@@ -94,4 +94,10 @@ describe("sameJiraLogin", () => {
     expect(sameJiraLogin(pinned, login("b", { method: "api-token" }))).toBe(false)
     expect(sameJiraLogin(pinned, login("b", { accountId: "account-2" }))).toBe(false)
   })
+
+  // An OAuth profile stored without user info has no account to compare, so another such login on
+  // the same site must not pass as the same one.
+  it("an unknown account matches nothing", () => {
+    expect(sameJiraLogin(login("a", { accountId: "" }), login("b", { accountId: "" }))).toBe(false)
+  })
 })

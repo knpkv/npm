@@ -95,7 +95,9 @@ describe("ConfluenceAuth", () => {
         yield* saveOAuthConfig(TOOL, { clientId: "client-1", clientSecret: "secret-1" }).pipe(Effect.provide(storage))
         yield* saveProfileToken(TOOL, token(0)).pipe(Effect.provide(storage))
         const error = yield* withAuth((auth) => auth.getAccessToken()).pipe(Effect.flip)
-        expect(error.message).toContain("Please run 'confluence auth login'")
+        expect(error.message).toBe(
+          "The login for example.atlassian.net has expired. Run 'confluence auth login' to log in again."
+        )
       })
     ))
 })

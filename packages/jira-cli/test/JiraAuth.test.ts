@@ -74,6 +74,8 @@ describe("JiraAuth", () => {
       )
       yield* saveProfileToken("jira-cli", token(0)).pipe(Effect.provide(storage))
       const error = yield* withAuth((auth) => auth.getAccessToken()).pipe(Effect.flip)
-      expect(error.message).toContain("Please run 'jira auth login'")
+      expect(error.message).toBe(
+        "The login for example.atlassian.net has expired. Run 'jira auth login' to log in again."
+      )
     })))
 })

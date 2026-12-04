@@ -123,7 +123,7 @@ jcf sync reconcile --agent claude --since 2026-11-04 --until 2026-11-18 --ticket
 - `--agent claude --json` is the read-only form: it writes exactly one JSON value to stdout, sends
   everything human-facing to stderr, and creates no Clockify entry or Jira worklog. Use it to
   inspect proposals before asking the user which to accept.
-- Without `--json`, every row needs an interactive confirmation in the picker. With no terminal the
+- Without `--json` or `--yes`, every row needs an interactive confirmation in the picker. With no terminal the
   picker reads no input and nothing is written.
 - `--yes` writes every offered row without the picker, for a caller with no terminal. It still
   re-tallies inside the writer guard, skips rows already logged and rows not assigned to you, and
@@ -207,6 +207,8 @@ jcf watch claude --interval 60
 4. Prefer explicit flags for non-interactive work: issue key, duration, date, time, project id, billable flag, and comment.
 5. If no timer is running, `jcf timer stop` may offer an interactive correction interval; use `jcf timer log` for deterministic manual logging.
 6. To find unlogged work, read `jcf sync reconcile --agent claude --json` first and report the
-   proposals to the user; only they should decide which rows to write. When the user has already
-   named the tickets to log (a sprint, a release), write that window with `--ticket <keys> --yes`.
+   proposals to the user; only they should decide which rows to write. `--ticket <keys> --yes`
+   writes every offered row for those keys in the window, so use it only when the user approves all
+   of them (a sprint, a release). If they picked some rows (one day of a ticket), narrow `--since`
+   and `--until` to exactly those days first.
    There is no attribution cache, so a `--json` preview first pays every Coding Agent call twice.

@@ -7,8 +7,10 @@
  *   namespace, scopes, the names in their messages and their "not logged in"
  *   error. {@link makeAtlassianCliAuth} takes those as options; each CLI keeps
  *   its own service tag and public interface and delegates to this.
- * - **Refresh lock**: a `Ref<Option<Deferred>>` prevents concurrent refreshes —
- *   the first caller refreshes, the others await the same Deferred.
+ * - **Refresh lock**: a `Ref` of in-flight refreshes keyed by refresh token
+ *   prevents concurrent refreshes of one credential — the first caller refreshes,
+ *   the others on that token await the same Deferred. A caller on another profile
+ *   never joins it.
  * - **Browser-based login**: starts a local callback server, opens the browser,
  *   and awaits the OAuth code with a 5-minute timeout. A browser that will not
  *   open is reported on stderr and the wait continues: the URL is printed first.
@@ -30,14 +32,14 @@ import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as HttpClient from "effect/http/HttpClient"
-import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import type * as PlatformError from "effect/PlatformError"
 import { ChildProcessSpawner } from "effect/process"
 import * as Redacted from "effect/Redacted"
 import * as Ref from "effect/Ref"
+import * as Semaphore from "effect/Semaphore"
 import { buildAuthUrl, computeCodeChallenge, generateCodeVerifier } from "../auth/OAuthEndpoints.js"
-import { OAuthError } from "../auth/OAuthErrors.js"
+import { LoginExpiredError, OAuthError } from "../auth/OAuthErrors.js"
 import {
   buildOAuthTokenAt,
   exchangeCodeForTokens,
@@ -54,6 +56,8 @@ import {
   loadActiveProfile,
   loadActiveProfileToken,
   loadProfiles,
+  mirrorActiveToken,
+  rotateProfileToken,
   saveProfileToken,
   setActiveProfileBySelector
 } from "../config/AuthProfiles.js"
@@ -140,8 +144,14 @@ export interface AtlassianCliAuth<MissingError> {
   ) => Effect.Effect<ReadonlyArray<AccessibleSite> | void, OAuthError | StorageError>
   /** Revoke (best effort) and remove stored authentication */
   readonly logout: () => Effect.Effect<void, OAuthError | StorageError>
-  /** Get access token, refreshing if needed */
-  readonly getAccessToken: () => Effect.Effect<Redacted.Redacted<string>, MissingError | OAuthError | StorageError>
+  /**
+   * Get access token, refreshing if needed. Fails with {@link LoginExpiredError} when Atlassian rejects the
+   * stored refresh token; the profile stays until the user logs in again or removes it.
+   */
+  readonly getAccessToken: () => Effect.Effect<
+    Redacted.Redacted<string>,
+    MissingError | OAuthError | LoginExpiredError | StorageError
+  >
   /** Get cloud ID from stored token */
   readonly getCloudId: () => Effect.Effect<string, MissingError | StorageError>
   /** Get site URL from stored token */
@@ -156,17 +166,26 @@ export interface AtlassianCliAuth<MissingError> {
   readonly switchProfile: (selector: string) => Effect.Effect<AuthProfile | null, StorageError>
   /** Remove stored profile by ID, name, site URL, cloud ID, or account ID */
   readonly removeProfile: (selector: string) => Effect.Effect<AuthProfile | null, StorageError>
-  /** Check if user is logged in */
+  /**
+   * Whether a token is stored for the active profile, not whether the login still works: a profile whose
+   * refresh token Atlassian rejected stays stored until the user logs in again or removes it.
+   */
   readonly isLoggedIn: () => Effect.Effect<boolean, StorageError>
 }
 
-type RefreshDeferred = Deferred.Deferred<OAuthToken, OAuthError | StorageError>
+type RefreshError = OAuthError | LoginExpiredError | StorageError
+type RefreshDeferred = Deferred.Deferred<OAuthToken, RefreshError>
+
+// A caller's place in a credential's refresh: the owner runs it, everyone else awaits its result.
+interface RefreshClaim {
+  readonly deferred: RefreshDeferred
+  readonly owner: boolean
+}
 
 // Atlassian rotates refresh tokens: the response carries a replacement and the
 // one we sent is consumed server-side. Interrupting between the round-trip and
-// the save therefore destroys the credential — the next refresh fails and
-// `getAccessToken` reacts by deleting the token file, so the user is silently
-// logged out and has to log in again.
+// the save therefore destroys the credential — the next refresh is rejected and
+// the user has to log in again.
 //
 // Interruption is routine here, not hypothetical: this runs during layer
 // construction on every CLI invocation, and jcf's nvim statusline kills the
@@ -183,10 +202,102 @@ type RefreshDeferred = Deferred.Deferred<OAuthToken, OAuthError | StorageError>
 // Abandoning the round-trip cannot prove the grant did not land: Atlassian may
 // consume the refresh token and rotate it after we have stopped listening, and
 // no client-side deadline changes that. So the deadline is paired with the rule
-// in `getAccessToken` — a refresh that fails without a verdict never deletes the
-// stored token. The credential survives to be retried, and only a real
-// rejection ends the session.
+// in `getAccessToken` — a refresh that fails without a verdict never asks for a
+// new login. The credential survives to be retried, and only a real rejection
+// ends the session.
 const REFRESH_TIMEOUT = "30 seconds"
+
+/**
+ * Whether two stored tokens belong to one login: the same known site and the same known account. Used to
+ * accept a token another process rotated; a token with no stored site or account proves nothing.
+ */
+const sameLogin = (stored: OAuthToken, refreshing: OAuthToken): boolean =>
+  refreshing.cloud_id !== "" &&
+  stored.cloud_id === refreshing.cloud_id &&
+  stored.user !== undefined &&
+  refreshing.user !== undefined &&
+  refreshing.user.account_id !== "" &&
+  stored.user.account_id === refreshing.user.account_id
+
+/**
+ * Whether a failed refresh means Atlassian rejected the refresh token itself, the one verdict that
+ * ends the session: the caller then gets {@link LoginExpiredError}, telling the user to log in again.
+ *
+ * A refresh can fail without saying anything about the token — transport error, timeout,
+ * interruption — and the grant may even have been consumed server-side, so those fail with the
+ * original error and the next call retries: a re-login there turned a flaky network into a logout.
+ *
+ * Not every 4xx is a verdict either. `429` is the one this most needs to survive — several
+ * `jira`/`jcf` processes on an expired token hit the endpoint together, one wins the rotation and the
+ * rest are rate-limited — while `408`/`425` restate the timeout case and `407` and other middlebox
+ * replies never came from Atlassian at all.
+ *
+ * Status alone is still too coarse. `refreshToken` sends the client credentials in the body, so a
+ * wrong or rotated `clientSecret` comes back as `400 invalid_client`; asking for a login there
+ * sends the user after a config problem with the wrong fix. Only `invalid_grant` means the stored token
+ * is spent — on a `403` too, since a bare 403 is just as likely to come from a proxy or WAF. An
+ * unparseable body leaves `errorCode` absent and is not a verdict.
+ */
+const isSpentGrant = (error: RefreshError): error is OAuthError =>
+  error._tag === "OAuthError" &&
+  error.step === "refresh" &&
+  error.errorCode === "invalid_grant" &&
+  (error.status === 400 || error.status === 403)
+
+// How many refreshes one instance remembers. An entry outlives its use once its login is logged in again
+// or removed, so only the newest stay; a long-running watcher refreshes far fewer times than this between
+// two reads of the same token.
+const ROTATIONS_KEPT = 32
+
+/** A token a refresh granted, and whether it has reached the profile store. */
+interface Rotation {
+  readonly successor: OAuthToken
+  readonly saved: boolean
+}
+
+/**
+ * The newest token granted from `refreshToken`, following each successor's own refresh, or `null` when
+ * none was. A caller that read its token several refreshes ago lands on the live one, not on a successor
+ * whose refresh token is spent too.
+ */
+const newestGranted = (known: ReadonlyMap<string, Rotation>, refreshToken: string, hops = 0): OAuthToken | null => {
+  const next = known.get(refreshToken)?.successor
+  if (next === undefined || hops >= ROTATIONS_KEPT) return null
+  return newestGranted(known, next.refresh_token, hops + 1) ?? next
+}
+
+/**
+ * Keep at most `ROTATIONS_KEPT` rotations, dropping the oldest saved ones first. A rotation that never
+ * reached the store holds the only live refresh token of its login, so it goes only when every kept
+ * rotation is unsaved, which takes that many failed saves in a row.
+ */
+const boundRotations = (known: ReadonlyMap<string, Rotation>): ReadonlyMap<string, Rotation> => {
+  if (known.size <= ROTATIONS_KEPT) return known
+  const entries = [...known]
+  const oldestSaved = entries.findIndex(([, rotation]) => rotation.saved)
+  const drop = oldestSaved === -1 ? 0 : oldestSaved
+  return boundRotations(new Map(entries.filter((_, index) => index !== drop)))
+}
+
+/**
+ * Mark the rotations from `refreshToken` up to the one that granted `persisted` as saved: the store now
+ * holds `persisted`, so every token before it is spent. Later rotations stay as they are; they may not
+ * have reached the store.
+ */
+const markSaved = (
+  known: ReadonlyMap<string, Rotation>,
+  refreshToken: string,
+  persisted: OAuthToken,
+  hops = 0
+): ReadonlyMap<string, Rotation> => {
+  const rotation = known.get(refreshToken)
+  // A chain cannot be longer than the table, so this ends even on a cycle.
+  if (rotation === undefined || hops >= ROTATIONS_KEPT) return known
+  const marked = new Map(known).set(refreshToken, { ...rotation, saved: true })
+  return rotation.successor.refresh_token === persisted.refresh_token
+    ? marked
+    : markSaved(marked, rotation.successor.refresh_token, persisted, hops + 1)
+}
 
 /**
  * Build an Atlassian CLI's auth operations.
@@ -197,249 +308,343 @@ const REFRESH_TIMEOUT = "30 seconds"
  *
  * @category Constructors
  */
-export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(<MissingError>(
-  options: AtlassianCliAuthOptions<MissingError>
-): Effect.Effect<
-  AtlassianCliAuth<MissingError>,
-  never,
-  | HttpClient.HttpClient
-  | ChildProcessSpawner.ChildProcessSpawner
-  | Crypto.Crypto
-  | HttpServerFactoryTag
-  | FileSystem.FileSystem
-  | Path.Path
-  | HomeDirectoryTag
-> =>
-  Effect.gen(function*() {
-    const { authMissing, commandName, productName, scopes, toolName } = options
-    const httpClient = yield* HttpClient.HttpClient
-    const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const cryptoService = yield* Crypto.Crypto
-    const serverFactory = yield* HttpServerFactoryTag
+export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(
+  <MissingError>(
+    options: AtlassianCliAuthOptions<MissingError>
+  ): Effect.Effect<
+    AtlassianCliAuth<MissingError>,
+    never,
+    | HttpClient.HttpClient
+    | ChildProcessSpawner.ChildProcessSpawner
+    | Crypto.Crypto
+    | HttpServerFactoryTag
+    | FileSystem.FileSystem
+    | Path.Path
+    | HomeDirectoryTag
+  > =>
+    Effect.gen(function*() {
+      const { authMissing, commandName, productName, scopes, toolName } = options
+      const httpClient = yield* HttpClient.HttpClient
+      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const cryptoService = yield* Crypto.Crypto
+      const serverFactory = yield* HttpServerFactoryTag
 
-    const withHttp = Effect.provideService(HttpClient.HttpClient, httpClient)
-    const withCrypto = Effect.provideService(Crypto.Crypto, cryptoService)
-    const fileSystem = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const homeDirectory = yield* HomeDirectoryTag
-    const withStorage = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      effect.pipe(
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, path),
-        Effect.provideService(HomeDirectoryTag, homeDirectory)
-      )
-
-    const loadToken = () => loadActiveProfileToken(toolName).pipe(withStorage)
-    const saveToken = (token: OAuthToken) => saveProfileToken(toolName, token).pipe(withStorage)
-    const deleteToken = () => deleteActiveProfile(toolName).pipe(withStorage)
-    const saveConfig = (config: OAuthConfig) => saveOAuthConfig(toolName, config).pipe(withStorage)
-    const legacyOAuthConfig = options.legacyOAuthConfig
-    const loadConfig = Effect.fn("AtlassianCliAuth.loadConfig")(() =>
-      Effect.gen(function*() {
-        const config = yield* loadOAuthConfig(toolName)
-        if (config !== null || legacyOAuthConfig === undefined) return config
-        const legacy = yield* legacyOAuthConfig
-        if (legacy !== null) {
-          yield* saveOAuthConfig(toolName, legacy)
-        }
-        return legacy
-      }).pipe(withStorage)
-    )
-
-    const refreshLock = yield* Ref.make<Option.Option<RefreshDeferred>>(Option.none())
-
-    // The URL is printed before this runs, so a browser that will not open is
-    // reported and the wait for the callback continues.
-    const openBrowserOrWarn = Effect.fn("AtlassianCliAuth.openBrowserOrWarn")((url: string): Effect.Effect<void> =>
-      openBrowser(url).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, childProcessSpawner),
-        Effect.catchTags({
-          BrowserOpenError: (error) =>
-            Console.error(`Could not open a browser (${error.command} exited ${error.exitCode}); visit the URL above.`),
-          PlatformError: () => Console.error("Could not open a browser; visit the URL above.")
-        })
-      )
-    )
-
-    const getConfig = Effect.fn("AtlassianCliAuth.getConfig")((): Effect.Effect<
-      OAuthConfig,
-      OAuthError | StorageError
-    > =>
-      Effect.gen(function*() {
-        const config = yield* loadConfig()
-        if (config === null) {
-          return yield* new OAuthError({
-            step: "authorize",
-            cause: `OAuth not configured. Run '${commandName} auth configure' first.`
-          })
-        }
-        return config
-      })
-    )
-
-    const refreshAndPersist = Effect.fn("AtlassianCliAuth.refreshAndPersist")((
-      token: OAuthToken,
-      config: OAuthConfig
-    ): Effect.Effect<OAuthToken, OAuthError | StorageError> =>
-      Effect.uninterruptible(
-        Effect.gen(function*() {
-          const updated = yield* refreshToken(token, config).pipe(
-            withHttp,
-            Effect.timeout(REFRESH_TIMEOUT),
-            Effect.catchTag(
-              "TimeoutError",
-              () => Effect.fail(new OAuthError({ step: "refresh", cause: `no response within ${REFRESH_TIMEOUT}` }))
-            )
-          )
-          yield* saveToken(updated)
-          return updated
-        })
-      )
-    )
-
-    const isConfigured = Effect.fn("AtlassianCliAuth.isConfigured")(() =>
-      loadConfig().pipe(Effect.map((config) => config !== null))
-    )
-
-    const login = Effect.fn("AtlassianCliAuth.login")((
-      loginOptions?: LoginOptions
-    ): Effect.Effect<ReadonlyArray<AccessibleSite> | void, OAuthError | StorageError> =>
-      Effect.gen(function*() {
-        const config = yield* getConfig()
-        const state = yield* generateUUID().pipe(withCrypto)
-        const codeVerifier = yield* generateCodeVerifier().pipe(withCrypto)
-        const codeChallenge = yield* computeCodeChallenge(codeVerifier).pipe(withCrypto)
-
-        const { code, port } = yield* Effect.scoped(
-          Effect.gen(function*() {
-            const { codePromise, port } = yield* startCallbackServer(state).pipe(
-              Effect.provideService(HttpServerFactoryTag, serverFactory)
-            )
-            const authUrl = buildAuthUrl({
-              clientId: config.clientId,
-              state,
-              port,
-              redirectUri: callbackUrl(port),
-              scopes: [...scopes],
-              codeChallenge
-            })
-
-            yield* Console.log(`Opening browser for Atlassian login (callback on port ${port})...`)
-            yield* Console.log(`If browser doesn't open, visit: ${authUrl}`)
-            yield* openBrowserOrWarn(authUrl)
-            yield* Console.log("Waiting for authorization (press Ctrl+C to cancel)...")
-
-            const code = yield* codePromise.pipe(
-              Effect.timeout("5 minutes"),
-              Effect.catchTag(
-                "TimeoutError",
-                () => Effect.fail(new OAuthError({ step: "authorize", cause: "Authorization timed out" }))
-              )
-            )
-            return { code, port }
-          })
+      const withHttp = Effect.provideService(HttpClient.HttpClient, httpClient)
+      const withCrypto = Effect.provideService(Crypto.Crypto, cryptoService)
+      const fileSystem = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const homeDirectory = yield* HomeDirectoryTag
+      const withStorage = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        effect.pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.provideService(HomeDirectoryTag, homeDirectory)
         )
 
-        yield* Console.log("Exchanging code for tokens...")
-        const tokens = yield* exchangeCodeForTokens(code, config, {
-          port,
-          redirectUri: callbackUrl(port),
-          codeVerifier
-        }).pipe(withHttp)
+      // Every profile write loads the whole store, changes it and saves it back. Refreshes of different
+      // logins run side by side, so their writes take this one permit in turn: otherwise one save can
+      // overwrite another's rotated token and leave that profile holding a spent refresh token. Only the
+      // store write waits; the HTTP calls still run in parallel. Other instances and processes are not
+      // covered: the store has no file lock.
+      const storeWrites = yield* Semaphore.make(1)
+      const serialWrite = Semaphore.withPermit(storeWrites)
+      const loadToken = () => loadActiveProfileToken(toolName).pipe(withStorage)
+      const saveToken = (token: OAuthToken) => saveProfileToken(toolName, token).pipe(withStorage, serialWrite)
+      const deleteToken = () => deleteActiveProfile(toolName).pipe(withStorage, serialWrite)
+      const rotations = yield* Ref.make<ReadonlyMap<string, Rotation>>(new Map())
+      // A refreshed token is stored only over the profile still holding the refresh token it spent: a
+      // re-login or removal that landed during the grant wins, and the caller still gets its token. Only a
+      // `profiles.json` write that happened marks rotations saved: when no profile held the spent token (a
+      // delayed caller whose token was already replaced), `token` may still be missing from the store. A
+      // failed `auth.json` mirror after it still fails the save, but leaves the rotation marked saved. The
+      // write and the mark cannot be interrupted apart: an interrupt between them would leave a stored
+      // rotation counted as unsaved, and the table could drop another login's live token in its place.
+      const saveRefreshedToken = (spentRefreshToken: string, token: OAuthToken) =>
+        rotateProfileToken(toolName, spentRefreshToken, token).pipe(
+          Effect.tap((rotated) =>
+            rotated === null
+              ? Effect.void
+              : Ref.update(rotations, (known) => markSaved(known, spentRefreshToken, token))
+          ),
+          Effect.uninterruptible,
+          Effect.flatMap((rotated) => rotated === null ? Effect.void : mirrorActiveToken(toolName, rotated.store)),
+          withStorage,
+          serialWrite
+        )
+      // Another process sharing this store (`jira`, `jcf`, a second `jcf watch`) may have rotated the
+      // token while this one was refreshing: Atlassian then answers this process's spent refresh token
+      // with an error, often `invalid_grant`. The rotated token on disk is good, so take it, and never
+      // treat the loss of that race as a verdict on the session. Only when it is the same login, though:
+      // a profile switch mid-refresh also leaves a fresh token on disk, and returning it would send this
+      // caller's requests as another account or to another site. `null` when nothing usable is stored.
+      // Only the profile the spent token was read from is looked at, active or not (another login may have
+      // been switched to after the rotation landed). Another profile of the same login can hold a separate
+      // grant, with other scopes, and is never taken in its place.
+      const rotatedElsewhere = Effect.fn("AtlassianCliAuth.rotatedElsewhere")(
+        function*(sourceId: string, spent: OAuthToken) {
+          const store = yield* loadProfiles(toolName).pipe(withStorage)
+          const nowMs = yield* Clock.currentTimeMillis
+          const stored = store.profiles.find((profile) => profile.id === sourceId)?.token
+          return stored !== undefined &&
+              stored.refresh_token !== spent.refresh_token &&
+              sameLogin(stored, spent) &&
+              !isTokenExpiredAt(stored, nowMs)
+            ? stored
+            : null
+        }
+      )
+      const saveConfig = (config: OAuthConfig) => saveOAuthConfig(toolName, config).pipe(withStorage)
+      const legacyOAuthConfig = options.legacyOAuthConfig
+      const loadConfig = Effect.fn("AtlassianCliAuth.loadConfig")(() =>
+        Effect.gen(function*() {
+          const config = yield* loadOAuthConfig(toolName)
+          if (config !== null || legacyOAuthConfig === undefined) return config
+          const legacy = yield* legacyOAuthConfig
+          if (legacy !== null) {
+            yield* saveOAuthConfig(toolName, legacy)
+          }
+          return legacy
+        }).pipe(withStorage)
+      )
 
-        yield* Console.log("Fetching accessible sites...")
-        const sites = yield* getAccessibleResources(tokens.access_token).pipe(withHttp)
-
-        const [first, ...others] = sites
-        if (first === undefined) {
-          return yield* new OAuthError({
-            step: "authorize",
-            cause: `No ${productName} sites found for this account`
+      const refreshLock = yield* Ref.make<ReadonlyMap<string, RefreshDeferred>>(new Map())
+      // Tokens this instance got from a refresh, keyed by the refresh token it spent. A caller that read its
+      // token before a refresh here finished takes the successor instead of sending the spent refresh token
+      // again. The key is the exact credential, so this works for logins with no stored account and for
+      // grants shorter than the expiry buffer, which the store lookup in `rotatedElsewhere` cannot match.
+      // An entry stays after its access token expires: its save may have failed, and its refresh token is
+      // then the only live one. Entries chain (X granted S, S granted T), so a caller still holding X
+      // follows to T. At most `ROTATIONS_KEPT` stay, and saved ones are dropped first (see `boundRotations`).
+      const rememberRotation = (spentRefreshToken: string, successor: OAuthToken) =>
+        successor.refresh_token === spentRefreshToken
+          ? Effect.void
+          : Ref.update(rotations, (known) => {
+            const next = new Map(known)
+            next.delete(spentRefreshToken)
+            next.set(spentRefreshToken, { successor, saved: false })
+            return boundRotations(next)
           })
-        }
+      const latestRotation = Effect.fn("AtlassianCliAuth.latestRotation")((spent: OAuthToken) =>
+        Ref.get(rotations).pipe(Effect.map((known) => newestGranted(known, spent.refresh_token)))
+      )
 
-        let site = first
-        if (others.length > 0) {
-          const siteUrl = loginOptions?.siteUrl
-          if (siteUrl === undefined || siteUrl === "") {
-            yield* Console.log(`Multiple ${productName} sites found. Please select one:`)
-            for (const s of sites) {
-              yield* Console.log(`  - ${s.name}: ${s.url}`)
+      // The URL is printed before this runs, so a browser that will not open is
+      // reported and the wait for the callback continues.
+      const openBrowserOrWarn = Effect.fn("AtlassianCliAuth.openBrowserOrWarn")((url: string): Effect.Effect<void> =>
+        openBrowser(url).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, childProcessSpawner),
+          Effect.catchTags({
+            BrowserOpenError: (error) =>
+              Console.error(
+                `Could not open a browser (${error.command} exited ${error.exitCode}); visit the URL above.`
+              ),
+            PlatformError: () => Console.error("Could not open a browser; visit the URL above.")
+          })
+        )
+      )
+
+      const getConfig = Effect.fn("AtlassianCliAuth.getConfig")(
+        (): Effect.Effect<OAuthConfig, OAuthError | StorageError> =>
+          Effect.gen(function*() {
+            const config = yield* loadConfig()
+            if (config === null) {
+              return yield* new OAuthError({
+                step: "authorize",
+                cause: `OAuth not configured. Run '${commandName} auth configure' first.`
+              })
             }
-            yield* Console.log(`\nRun '${commandName} auth login --site <url>' to select a site`)
-            return sites.map((s) => ({ id: s.id, name: s.name, url: s.url }))
-          }
-          const matched = sites.find((s) => s.url === siteUrl)
-          if (matched === undefined) {
-            const available = sites.map((s) => `  - ${s.name}: ${s.url}`).join("\n")
-            return yield* new OAuthError({
-              step: "authorize",
-              cause: `Site '${siteUrl}' not found. Available sites:\n${available}`
+            return config
+          })
+      )
+
+      const refreshAndPersist = Effect.fn("AtlassianCliAuth.refreshAndPersist")(
+        (token: OAuthToken, config: OAuthConfig): Effect.Effect<OAuthToken, OAuthError | StorageError> =>
+          Effect.uninterruptible(
+            Effect.gen(function*() {
+              const updated = yield* refreshToken(token, config).pipe(
+                withHttp,
+                Effect.timeout(REFRESH_TIMEOUT),
+                Effect.catchTag("TimeoutError", () =>
+                  Effect.fail(new OAuthError({ step: "refresh", cause: `no response within ${REFRESH_TIMEOUT}` })))
+              )
+              yield* rememberRotation(token.refresh_token, updated)
+              yield* saveRefreshedToken(token.refresh_token, updated)
+              return updated
             })
-          }
-          site = matched
-        }
-
-        yield* Console.log("Fetching user info...")
-        const user = yield* getUserInfo(tokens.access_token).pipe(withHttp)
-
-        const nowMs = yield* Clock.currentTimeMillis
-        yield* saveToken(buildOAuthTokenAt(tokens, site, user, nowMs))
-        yield* Console.log(`Logged in as ${user.name} (${user.email})`)
-        return undefined
-      })
-    )
-
-    const logout = Effect.fn("AtlassianCliAuth.logout")((): Effect.Effect<void, OAuthError | StorageError> =>
-      Effect.gen(function*() {
-        const token = yield* loadToken()
-        if (token === null) {
-          yield* Console.log("Not logged in")
-          return
-        }
-
-        const config = yield* loadConfig()
-        if (config !== null) {
-          yield* revokeToken(token, config).pipe(
-            withHttp,
-            Effect.tap(() => Effect.log("Token revoked with Atlassian")),
-            Effect.catch((error) => Effect.log(`Warning: Failed to revoke token: ${error.message}`))
           )
-        }
+      )
 
-        yield* deleteToken()
-      })
-    )
+      const isConfigured = Effect.fn("AtlassianCliAuth.isConfigured")(() =>
+        loadConfig().pipe(Effect.map((config) =>
+          config !== null
+        ))
+      )
 
-    const getAccessToken = Effect.fn("AtlassianCliAuth.getAccessToken")((): Effect.Effect<
-      Redacted.Redacted<string>,
-      MissingError | OAuthError | StorageError
-    > =>
-      Effect.gen(function*() {
-        const token = yield* loadToken()
-        if (token === null) {
-          return yield* Effect.fail(authMissing())
-        }
+      const login = Effect.fn("AtlassianCliAuth.login")(
+        (loginOptions?: LoginOptions): Effect.Effect<ReadonlyArray<AccessibleSite> | void, OAuthError | StorageError> =>
+          Effect.gen(function*() {
+            const config = yield* getConfig()
+            const state = yield* generateUUID().pipe(withCrypto)
+            const codeVerifier = yield* generateCodeVerifier().pipe(withCrypto)
+            const codeChallenge = yield* computeCodeChallenge(codeVerifier).pipe(withCrypto)
 
-        const nowMs = yield* Clock.currentTimeMillis
-        if (!isTokenExpiredAt(token, nowMs)) {
-          return Redacted.make(token.access_token)
-        }
+            const { code, port } = yield* Effect.scoped(
+              Effect.gen(function*() {
+                const { codePromise, port } = yield* startCallbackServer(state).pipe(
+                  Effect.provideService(HttpServerFactoryTag, serverFactory)
+                )
+                const authUrl = buildAuthUrl({
+                  clientId: config.clientId,
+                  state,
+                  port,
+                  redirectUri: callbackUrl(port),
+                  scopes: [...scopes],
+                  codeChallenge
+                })
 
-        // Atomically check-then-set refresh lock to avoid TOCTOU race
-        const deferred = yield* Deferred.make<OAuthToken, OAuthError | StorageError>()
-        const existing = yield* Ref.modify(refreshLock, (current) =>
-          Option.isSome(current)
-            ? ([current.value, current] satisfies readonly [RefreshDeferred, Option.Option<RefreshDeferred>])
-            : ([deferred, Option.some(deferred)] satisfies readonly [RefreshDeferred, Option.Option<RefreshDeferred>]))
+                yield* Console.log(`Opening browser for Atlassian login (callback on port ${port})...`)
+                yield* Console.log(`If browser doesn't open, visit: ${authUrl}`)
+                yield* openBrowserOrWarn(authUrl)
+                yield* Console.log("Waiting for authorization (press Ctrl+C to cancel)...")
 
-        // Another fiber is already refreshing — just await its result
-        if (existing !== deferred) {
-          const refreshed = yield* Deferred.await(existing)
-          return Redacted.make(refreshed.access_token)
-        }
+                const code = yield* codePromise.pipe(
+                  Effect.timeout("5 minutes"),
+                  Effect.catchTag("TimeoutError", () =>
+                    Effect.fail(new OAuthError({ step: "authorize", cause: "Authorization timed out" })))
+                )
+                return { code, port }
+              })
+            )
 
-        const refresh = Effect.gen(function*() {
+            yield* Console.log("Exchanging code for tokens...")
+            const tokens = yield* exchangeCodeForTokens(code, config, {
+              port,
+              redirectUri: callbackUrl(port),
+              codeVerifier
+            }).pipe(withHttp)
+
+            yield* Console.log("Fetching accessible sites...")
+            const sites = yield* getAccessibleResources(tokens.access_token).pipe(withHttp)
+
+            const [first, ...others] = sites
+            if (first === undefined) {
+              return yield* new OAuthError({
+                step: "authorize",
+                cause: `No ${productName} sites found for this account`
+              })
+            }
+
+            let site = first
+            if (others.length > 0) {
+              const siteUrl = loginOptions?.siteUrl
+              if (siteUrl === undefined || siteUrl === "") {
+                yield* Console.log(`Multiple ${productName} sites found. Please select one:`)
+                for (const s of sites) {
+                  yield* Console.log(`  - ${s.name}: ${s.url}`)
+                }
+                yield* Console.log(`\nRun '${commandName} auth login --site <url>' to select a site`)
+                return sites.map((s) => ({ id: s.id, name: s.name, url: s.url }))
+              }
+              const matched = sites.find((s) =>
+                s.url === siteUrl
+              )
+              if (matched === undefined) {
+                const available = sites.map((s) => `  - ${s.name}: ${s.url}`).join("\n")
+                return yield* new OAuthError({
+                  step: "authorize",
+                  cause: `Site '${siteUrl}' not found. Available sites:\n${available}`
+                })
+              }
+              site = matched
+            }
+
+            yield* Console.log("Fetching user info...")
+            const user = yield* getUserInfo(tokens.access_token).pipe(withHttp)
+
+            const nowMs = yield* Clock.currentTimeMillis
+            yield* saveToken(buildOAuthTokenAt(tokens, site, user, nowMs))
+            yield* Console.log(`Logged in as ${user.name} (${user.email})`)
+            return undefined
+          })
+      )
+
+      const logout = Effect.fn("AtlassianCliAuth.logout")((): Effect.Effect<void, OAuthError | StorageError> =>
+        Effect.gen(function*() {
+          const token = yield* loadToken()
+          if (token === null) {
+            yield* Console.log("Not logged in")
+            return
+          }
+
+          const config = yield* loadConfig()
+          if (config !== null) {
+            yield* revokeToken(token, config).pipe(
+              withHttp,
+              Effect.tap(() => Effect.log("Token revoked with Atlassian")),
+              Effect.catch((error) => Effect.log(`Warning: Failed to revoke token: ${error.message}`))
+            )
+          }
+
+          yield* deleteToken()
+        })
+      )
+
+      // Claim the lock as the acquire step of acquireUseRelease, so an interrupt can never land between
+      // the claim and the registration of its release and leave an entry no one completes. Only the
+      // refresh itself and a waiter's await stay interruptible. Every exit of the owner (success,
+      // failure, interruption) is published to the waiters and clears the entry. Keyed by the refresh
+      // token, so a caller whose active profile was switched mid-refresh never joins another login's
+      // refresh and receives that account's token.
+      const claimRefresh = (
+        refreshToken: string,
+        refresh: Effect.Effect<OAuthToken, RefreshError>
+      ): Effect.Effect<OAuthToken, RefreshError> =>
+        Effect.acquireUseRelease(
+          Deferred.make<OAuthToken, RefreshError>().pipe(
+            Effect.flatMap((deferred) =>
+              Ref.modify(refreshLock, (inFlight): readonly [RefreshClaim, ReadonlyMap<string, RefreshDeferred>] => {
+                const current = inFlight.get(refreshToken)
+                return current !== undefined
+                  ? [{ deferred: current, owner: false }, inFlight]
+                  : [{ deferred, owner: true }, new Map(inFlight).set(refreshToken, deferred)]
+              })
+            )
+          ),
+          // Another fiber is already refreshing this credential: await its result
+          (claim) => claim.owner ? refresh : Deferred.await(claim.deferred),
+          (claim, exit) =>
+            claim.owner
+              ? Ref.update(refreshLock, (inFlight) => {
+                const next = new Map(inFlight)
+                next.delete(refreshToken)
+                return next
+              }).pipe(Effect.andThen(Deferred.done(claim.deferred, exit)), Effect.asVoid)
+              : Effect.void
+        )
+
+      // Refresh `token`, read from `source`, at most once per credential in this instance.
+      const refreshFrom = (source: AuthProfile, token: OAuthToken): Effect.Effect<OAuthToken, RefreshError> =>
+        claimRefresh(token.refresh_token, attemptRefresh(source, token))
+
+      const attemptRefresh = Effect.fn("AtlassianCliAuth.attemptRefresh")((
+        source: AuthProfile,
+        token: OAuthToken
+      ): Effect.Effect<OAuthToken, RefreshError> =>
+        Effect.gen(function*() {
+          // This caller read its token before claiming the refresh. Another caller on the same credential may
+          // have refreshed (maybe more than once) and released the claim in between, and a grant with the
+          // spent refresh token would fail. Its save may have failed too, leaving the spent token on disk:
+          // save again (only while a profile still holds the spent token, so a re-login or removal stays),
+          // then refresh from that successor once it has expired as well.
+          const successor = yield* latestRotation(token)
+          if (successor !== null) {
+            yield* saveRefreshedToken(token.refresh_token, successor)
+            return isTokenExpiredAt(successor, yield* Clock.currentTimeMillis, 0)
+              ? yield* refreshFrom(source, successor)
+              : successor
+          }
+          const rotated = yield* rotatedElsewhere(source.id, token)
+          if (rotated !== null) return rotated
           const config = yield* getConfig()
           // stderr, not stdout: this fires from inside layer construction, so it
           // lands ahead of whatever the command prints. On `--json` that used to
@@ -447,106 +652,101 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(<MissingE
           // automation parsing it failed *after* the remote writes had happened.
           yield* Console.error("Token expired, refreshing...")
           return yield* refreshAndPersist(token, config)
-        }).pipe(
-          // Another process sharing this store (`jira`, `jcf`, a second `jcf watch`) may have rotated
-          // the token while this one was refreshing: Atlassian then answers this process's spent
-          // refresh token with an error, often `invalid_grant`. The rotated token on disk is good, so
-          // take it, and never treat the loss of that race as a verdict on the session.
-          Effect.catch((error) =>
-            Effect.gen(function*() {
-              const stored = yield* loadToken()
-              const nowMs = yield* Clock.currentTimeMillis
-              const rotatedElsewhere = stored !== null && stored.refresh_token !== token.refresh_token &&
-                !isTokenExpiredAt(stored, nowMs)
-              return rotatedElsewhere ? stored : yield* error
-            })
-          ),
-          Effect.catchTag("OAuthError", (error) => {
-            // Discard the stored credential only when Atlassian actually rejected
-            // it. A refresh can fail without saying anything about the token —
-            // transport error, timeout, interruption — and in those cases the
-            // grant may even have been consumed server-side, so the one thing we
-            // must not do is delete the replacement's only trail. Deleting on any
-            // `step === "refresh"` failure turned a flaky network into a silent
-            // logout, which is worse than retrying and is unrecoverable.
-            //
-            // Not every 4xx is a verdict either. `429` is the one this most needs
-            // to survive — several `jira`/`jcf` processes on an expired token hit
-            // the endpoint together, one wins the rotation and the rest are
-            // rate-limited — while `408`/`425` restate the timeout case and `407`
-            // and other middlebox replies never came from Atlassian at all.
-            //
-            // Status alone is still too coarse. `refreshToken` sends the client
-            // credentials in the body, so a wrong or rotated `clientSecret` comes
-            // back as `400 invalid_client`; deleting the token there destroys a
-            // working credential over a config problem, and the re-login it forces
-            // would fail the same way until `auth configure` is run. Only
-            // `invalid_grant` means the stored token itself is spent, and that is
-            // the only thing that ends the session — on a `403` too, since a bare
-            // 403 is just as likely to come from a proxy or WAF as from Atlassian
-            // revoking anything. An unparseable body leaves `errorCode` absent and
-            // the token in place.
-            const { errorCode, status } = error
-            const rejected = errorCode === "invalid_grant" && (status === 400 || status === 403)
-            if (error.step === "refresh" && rejected) {
-              return Effect.gen(function*() {
-                yield* deleteToken()
-                return yield* new OAuthError({
-                  step: "refresh",
-                  cause: `Refresh token expired. Please run '${commandName} auth login' to re-authenticate.`,
-                  status,
-                  errorCode
-                })
-              })
-            }
-            return Effect.fail(error)
-          })
-        )
+        }).pipe(Effect.catch((error) => recoverRefresh(source, token, error)))
+      )
 
-        // This fiber owns the refresh. Publish every exit to the waiters —
-        // success, failure, and interruption of this fiber alike — so none of
-        // them blocks on a result that would otherwise never arrive.
-        const result = yield* refresh.pipe(
-          Effect.onExit((exit) =>
-            Ref.set(refreshLock, Option.none()).pipe(Effect.andThen(Deferred.done(deferred, exit)))
+      // A failed refresh may only mean another process won the rotation: its token is on disk, so take it.
+      // Otherwise a rejected refresh token asks the user to log in again, and any other failure is passed on
+      // for the next call to retry. A store that cannot be read here is logged and the refresh's own error
+      // is returned: it says why the refresh failed, and a read error would hide it. The profile is never
+      // deleted here: deleting could drop a token another process is saving into it right now, and a login
+      // that really ended is fixed by logging in again.
+      const recoverRefresh = Effect.fn("AtlassianCliAuth.recoverRefresh")((
+        source: AuthProfile,
+        token: OAuthToken,
+        error: RefreshError
+      ): Effect.Effect<OAuthToken, RefreshError> =>
+        Effect.gen(function*() {
+          const rotated = yield* rotatedElsewhere(source.id, token).pipe(
+            Effect.catch((readError) =>
+              Effect.logWarning(`Could not read the stored logins after a failed refresh: ${readError.message}`).pipe(
+                Effect.as(null)
+              )
+            )
           )
+          if (rotated !== null) return rotated
+          if (isSpentGrant(error)) {
+            return yield* new LoginExpiredError({
+              profile: source.name,
+              loginCommand: `${commandName} auth login`,
+              cause: error
+            })
+          }
+          return yield* error
+        })
+      )
+
+      const getAccessToken = Effect.fn("AtlassianCliAuth.getAccessToken")(
+        (): Effect.Effect<Redacted.Redacted<string>, MissingError | RefreshError> =>
+          Effect.gen(function*() {
+            const source = yield* loadActiveProfile(toolName).pipe(withStorage)
+            if (source === null) {
+              return yield* Effect.fail(authMissing())
+            }
+            // A refresh here may have been granted while its save failed, leaving the spent token on disk.
+            // Save its successor again (only while a profile still holds the spent token, so a re-login or
+            // removal stays) and go on from it, refreshing with its refresh token once it has expired too.
+            const unsaved = yield* latestRotation(source.token)
+            if (unsaved !== null) yield* saveRefreshedToken(source.token.refresh_token, unsaved)
+            const token = unsaved ?? source.token
+
+            // A successor granted here is used to its last second, as a waiter on its refresh would be:
+            // grants shorter than the expiry buffer would otherwise be refreshed again at once.
+            const nowMs = yield* Clock.currentTimeMillis
+            if (!isTokenExpiredAt(token, nowMs, unsaved === null ? undefined : 0)) {
+              return Redacted.make(token.access_token)
+            }
+
+            const result = yield* refreshFrom(source, token)
+            return Redacted.make(result.access_token)
+          })
+      )
+
+      const storedTokenField =
+        <A>(read: (token: OAuthToken) => A) => (): Effect.Effect<A, MissingError | StorageError> =>
+          loadToken().pipe(
+            Effect.flatMap((token) => (token === null ? Effect.fail(authMissing()) : Effect.succeed(read(token))))
+          )
+
+      return {
+        configure: Effect.fn("AtlassianCliAuth.configure")(saveConfig),
+        isConfigured,
+        login,
+        logout,
+        getAccessToken,
+        getCloudId: Effect.fn("AtlassianCliAuth.getCloudId")(storedTokenField((token) => token.cloud_id)),
+        getSiteUrl: Effect.fn("AtlassianCliAuth.getSiteUrl")(storedTokenField((token) => token.site_url)),
+        getCurrentUser: Effect.fn("AtlassianCliAuth.getCurrentUser")(() =>
+          loadToken().pipe(Effect.map((token) => token?.user ?? null))
+        ),
+        getActiveProfile: Effect.fn("AtlassianCliAuth.getActiveProfile")(() =>
+          loadActiveProfile(toolName).pipe(withStorage)
+        ),
+        listProfiles: Effect.fn("AtlassianCliAuth.listProfiles")(() =>
+          loadProfiles(toolName).pipe(
+            Effect.map((store) => store.profiles),
+            withStorage
+          )
+        ),
+        switchProfile: Effect.fn("AtlassianCliAuth.switchProfile")((selector) =>
+          setActiveProfileBySelector(toolName, selector).pipe(withStorage, serialWrite)
+        ),
+        removeProfile: Effect.fn("AtlassianCliAuth.removeProfile")((selector) =>
+          deleteProfileBySelector(toolName, selector).pipe(withStorage, serialWrite)
+        ),
+        isLoggedIn: Effect.fn("AtlassianCliAuth.isLoggedIn")(() =>
+          loadToken().pipe(Effect.map((token) => token !== null))
         )
-
-        return Redacted.make(result.access_token)
-      })
-    )
-
-    const storedTokenField = <A>(read: (token: OAuthToken) => A) => (): Effect.Effect<A, MissingError | StorageError> =>
-      loadToken().pipe(
-        Effect.flatMap((token) => token === null ? Effect.fail(authMissing()) : Effect.succeed(read(token)))
-      )
-
-    return {
-      configure: Effect.fn("AtlassianCliAuth.configure")(saveConfig),
-      isConfigured,
-      login,
-      logout,
-      getAccessToken,
-      getCloudId: Effect.fn("AtlassianCliAuth.getCloudId")(storedTokenField((token) => token.cloud_id)),
-      getSiteUrl: Effect.fn("AtlassianCliAuth.getSiteUrl")(storedTokenField((token) => token.site_url)),
-      getCurrentUser: Effect.fn("AtlassianCliAuth.getCurrentUser")(() =>
-        loadToken().pipe(Effect.map((token) => token?.user ?? null))
-      ),
-      getActiveProfile: Effect.fn("AtlassianCliAuth.getActiveProfile")(() =>
-        loadActiveProfile(toolName).pipe(withStorage)
-      ),
-      listProfiles: Effect.fn("AtlassianCliAuth.listProfiles")(() =>
-        loadProfiles(toolName).pipe(Effect.map((store) => store.profiles), withStorage)
-      ),
-      switchProfile: Effect.fn("AtlassianCliAuth.switchProfile")((selector) =>
-        setActiveProfileBySelector(toolName, selector).pipe(withStorage)
-      ),
-      removeProfile: Effect.fn("AtlassianCliAuth.removeProfile")((selector) =>
-        deleteProfileBySelector(toolName, selector).pipe(withStorage)
-      ),
-      isLoggedIn: Effect.fn("AtlassianCliAuth.isLoggedIn")(() =>
-        loadToken().pipe(Effect.map((token) => token !== null))
-      )
-    }
-  })
+      }
+    })
 )

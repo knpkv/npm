@@ -5,7 +5,8 @@
  *
  * - **Load returns null, not error**: {@link loadToken} and {@link loadOAuthConfig} return
  *   `null` for missing/corrupt files — callers decide whether absence is an error.
- * - **Save is atomic**: Writes go through {@link writeSecureFile} with `0o600` permissions.
+ * - **Save is atomic**: Writes go through {@link writeSecureFile}, which writes a `0o600` temporary
+ *   file and renames it over the old one.
  * - **Schema-gated reads**: JSON is parsed then validated via `Schema.decodeUnknownEffect` —
  *   corrupt data is treated as absent rather than crashing.
  *

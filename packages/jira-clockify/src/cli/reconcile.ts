@@ -596,10 +596,14 @@ const runAgentMode = (options: {
     // `--ticket` narrows the rows that name a key. Sessions no signal could place name none, so they
     // stay reported: they may still hold time for one of the kept keys.
     const keep = options.tickets
-    const report = keep === null ? proposed : {
+    const narrowed = keep === null ? proposed : {
       ...proposed,
       proposals: proposed.proposals.filter((proposal) => keep.has(proposal.ticketKey)),
       withheld: proposed.withheld.filter((entry) => keep.has(entry.ticketKey))
+    }
+    const report = keep === null || proposed.jiraUnseen === undefined ? narrowed : {
+      ...narrowed,
+      jiraUnseen: proposed.jiraUnseen.filter((entry) => keep.has(entry.ticketKey))
     }
 
     const ownershipSettings = yield* config.get

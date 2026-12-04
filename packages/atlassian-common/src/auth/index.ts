@@ -24,7 +24,13 @@ export {
 } from "./OAuthEndpoints.js"
 
 // Errors
-export { AuthMissingError, OAuthError, OAuthNotConfiguredError, type OAuthStep } from "./OAuthErrors.js"
+export {
+  AuthMissingError,
+  LoginExpiredError,
+  OAuthError,
+  OAuthNotConfiguredError,
+  type OAuthStep
+} from "./OAuthErrors.js"
 
 // Operations
 export {

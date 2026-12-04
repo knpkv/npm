@@ -35,13 +35,17 @@ export type JiraWriteState =
   | { readonly availability: "verified"; readonly snapshot: JiraWriteSnapshot }
   | { readonly availability: "not-logged-in" | "unverified"; readonly snapshot: null }
 
-/** Whether a re-read Jira connection is still the login a snapshot verified; only its token may differ. */
+/**
+ * Whether a re-read Jira connection is still the login a snapshot verified; only its token may differ.
+ * An unknown account (an OAuth profile stored without user info) matches nothing, so such a login keeps
+ * its verified token rather than borrowing another account's on the same site.
+ */
 export const sameJiraLogin = (
   pinned: Pick<JiraConnection, "method" | "cloudId" | "siteUrl" | "accountId">,
   current: Pick<JiraConnection, "method" | "cloudId" | "siteUrl" | "accountId">
 ): boolean =>
   pinned.method === current.method && pinned.cloudId === current.cloudId && pinned.siteUrl === current.siteUrl &&
-  pinned.accountId === current.accountId
+  pinned.accountId !== "" && pinned.accountId === current.accountId
 
 /** Bind all reads and mutations in an operation to one verified credential and selected provider endpoint. */
 export const make = Effect.gen(function*() {
