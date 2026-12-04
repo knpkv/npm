@@ -504,4 +504,39 @@ describe("Claude and Codex session discovery", () => {
         ).toEqual([fromMs + (3 * 1440 + 600) * 60_000, fromMs + (3 * 1440 + 604) * 60_000])
       })
     ))
+
+  it.effect("keeps a multibyte character intact when it straddles a 1 MiB read boundary", () => {
+    const user = JSON.stringify({
+      type: "user",
+      sessionId: "boundary",
+      cwd: "/work/repo",
+      timestamp: at(60),
+      message: { content: "café PROJ-77" }
+    })
+    // Pad so the two bytes of "é" sit either side of byte 1,048,576.
+    const accentAt = Buffer.byteLength(user.slice(0, user.indexOf("é")))
+    const shell = Buffer.byteLength(JSON.stringify({ type: "summary", pad: "" })) + 1
+    const pad = JSON.stringify({ type: "summary", pad: "x".repeat(1024 * 1024 - 1 - accentAt - shell) })
+    expect(Buffer.byteLength(`${pad}\n`) + accentAt).toBe(1024 * 1024 - 1)
+    return withTranscripts({ ".claude/projects/-work-repo/boundary.jsonl": `${pad}\n${user}` }).pipe(
+      Effect.map((records) => {
+        expect(records.find((record) => record.sessionId === "boundary")?.digest).toBe("café PROJ-77")
+      })
+    )
+  })
+
+  it.effect("keeps a multibyte character intact when it straddles a 1 MiB read boundary in a Codex rollout", () => {
+    const head = meta("codex-boundary", "/work/repo")
+    const user = prompt("café PROJ-77", 60)
+    // Pad so the two bytes of "é" sit either side of byte 1,048,576.
+    const before = Buffer.byteLength(`${head}\n`) + Buffer.byteLength(user.slice(0, user.indexOf("é")))
+    const shell = Buffer.byteLength(JSON.stringify({ type: "summary", pad: "" })) + 1
+    const pad = JSON.stringify({ type: "summary", pad: "x".repeat(1024 * 1024 - 1 - before - shell) })
+    expect(Buffer.byteLength(`${pad}\n`) + before).toBe(1024 * 1024 - 1)
+    return withTranscripts({ ".codex/sessions/2026/09/07/boundary.jsonl": [head, pad, user].join("\n") }).pipe(
+      Effect.map((records) => {
+        expect(records.find((record) => record.sessionId === "codex-boundary")?.digest).toBe("café PROJ-77")
+      })
+    )
+  })
 })

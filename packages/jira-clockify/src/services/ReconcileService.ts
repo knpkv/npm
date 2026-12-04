@@ -35,6 +35,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Predicate from "effect/Predicate"
+import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
 import {
   activeWindows,
@@ -76,7 +77,7 @@ import {
   SessionAttributor,
   type SessionDescribeAnswer
 } from "./SessionAttributor.js"
-import { type SourceBinding, type SourceIdentity, SourceLedger } from "./SourceLedger.js"
+import { checkUpdate, reviewWindow, type SourceBinding, type SourceIdentity, SourceLedger } from "./SourceLedger.js"
 import { candidateFact, type RankingFacts, readRankingFacts, ticketPriority } from "./TicketRanking.js"
 import { type JiraWorklogOutcome, TimerService } from "./TimerService.js"
 
@@ -467,6 +468,12 @@ export const recordedForExecution = (
 export interface RefreshRecordedOptions {
   /** Jira issues that must be read directly even when its eventually consistent JQL omits them. */
   readonly jiraIssueKeys?: ReadonlyArray<string> | undefined
+  /**
+   * Review provider windows in memory and persist nothing. Set by a narrowed preview: its partial
+   * attribution misses the source markers of skipped tickets, and recording that view would mark
+   * their entries ordinary and block the next real write.
+   */
+  readonly previewLedger?: boolean | undefined
 }
 
 export interface ReconcileServiceContract {
@@ -552,6 +559,21 @@ export interface ReconcileServiceContract {
        * re-asking a model for it on every tick spends a call a minute to be told the same thing.
        */
       readonly attribution?: AttributionMode
+      /**
+       * The only Issue Keys the caller will act on (`--ticket`), or every key when absent.
+       *
+       * A Coding Agent can only choose among a session's own candidate keys, so a session that
+       * mentions none of these can never be placed on one: it skips the Coding Agent call, and only
+       * the other attribution rules (branch, directory mapping, open sprint) can still place it. A
+       * session that mentions one keeps its full candidate list, so the agent can still place it on
+       * the other ticket it was really about.
+       *
+       * Preview only. A skipped session that no other rule places shares overlapping time as
+       * unattributed instead of as its real ticket, so a kept ticket's share can differ either way
+       * from a full run's. Never pass this on a path that writes worklogs (see `agentScope` in the
+       * reconcile command); the caller keeps its source-ledger review in memory (`previewLedger`).
+       */
+      readonly onlyTickets?: ReadonlySet<string> | undefined
       /**
        * Which systems this run is about. Both by default.
        *
@@ -1863,6 +1885,8 @@ export const layer = Layer.effect(
         readonly onProgress: (progress: SessionProposalProgress) => Effect.Effect<void>
         /** Ranking facts shown beside each candidate; absent when Jira could not answer. */
         readonly candidateFact?: ((ticketKey: string) => CandidateFact | undefined) | undefined
+        /** See `proposeFromSessions`' `onlyTickets`: a session mentioning none of them is not asked about. */
+        readonly onlyTickets?: ReadonlySet<string> | undefined
       }
     ) =>
       Effect.gen(function*() {
@@ -1872,7 +1896,8 @@ export const layer = Layer.effect(
           [] :
           sessions.filter((session) =>
             deterministicAttribution(session, options) === null &&
-            session.candidateKeys.length > 0
+            session.candidateKeys.length > 0 &&
+            (options.onlyTickets === undefined || session.candidateKeys.some((key) => options.onlyTickets?.has(key)))
           )
 
         const batches = batchRequests(needsAgent)
@@ -2057,6 +2082,15 @@ export const layer = Layer.effect(
       const stored = yield* sourceLedger.read.pipe(
         Effect.mapError((cause) => new ReconcileError({ message: cause.message, cause }))
       )
+      const previewLedger = options?.previewLedger === true ? yield* Ref.make(stored) : undefined
+      const ensureWindow: typeof sourceLedger.ensureWindow = previewLedger === undefined
+        ? sourceLedger.ensureWindow
+        : (window, observed, markerBindings, legacyScope) =>
+          Ref.get(previewLedger).pipe(
+            Effect.flatMap((current) => reviewWindow(current, window, observed, markerBindings, legacyScope)),
+            Effect.flatMap(checkUpdate),
+            Effect.flatMap((next) => Ref.set(previewLedger, next))
+          )
       const clockifySnapshot = sides.clockify ? yield* clockifyWriteSnapshot : null
       if (clockifySnapshot !== null) {
         yield* sourceLedger.assertNoLegacyClockify(clockifySnapshot.legacyScope).pipe(
@@ -2212,7 +2246,7 @@ export const layer = Layer.effect(
             )
           )
         ]
-        yield* sourceLedger.ensureWindow(
+        yield* ensureWindow(
           {
             provider,
             scope,
@@ -2231,7 +2265,7 @@ export const layer = Layer.effect(
           Effect.mapError((cause) => new ReconcileError({ message: cause.message, cause }))
         )
       }
-      const verifiedLedger = yield* sourceLedger.read.pipe(
+      const verifiedLedger = yield* (previewLedger === undefined ? sourceLedger.read : Ref.get(previewLedger)).pipe(
         Effect.mapError((cause) => new ReconcileError({ message: cause.message, cause }))
       )
       if (previous.attributed.length > 0) {
@@ -2301,6 +2335,7 @@ export const layer = Layer.effect(
         readonly onProgress?: (progress: SessionProposalProgress) => Effect.Effect<void>
         readonly attribution?: AttributionMode
         readonly sides?: ReconcileSides | undefined
+        readonly onlyTickets?: ReadonlySet<string> | undefined
       }
     ) =>
       Effect.gen(function*() {
@@ -2377,7 +2412,8 @@ export const layer = Layer.effect(
             confidenceFloor: cfg.sessionConfidenceFloor,
             mode: options?.attribution ?? "full",
             onProgress,
-            candidateFact: candidateFact(ranking)
+            candidateFact: candidateFact(ranking),
+            onlyTickets: options?.onlyTickets
           }
         )
         // A split is a guess from mention counts: a deterministic read reports the session unplaced
@@ -2452,7 +2488,7 @@ export const layer = Layer.effect(
             attributorCalls,
             digests: new Map(sessions.map((session) => [session.sessionId, session.digest]))
           },
-          undefined,
+          options?.onlyTickets === undefined ? undefined : { previewLedger: true },
           jiraState,
           preReadJira
         )

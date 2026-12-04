@@ -62,6 +62,7 @@ export {
   profileNameFromToken,
   saveProfiles,
   saveProfileToken,
+  saveRotatedToken,
   setActiveProfile,
   setActiveProfileBySelector
 } from "./AuthProfiles.js"

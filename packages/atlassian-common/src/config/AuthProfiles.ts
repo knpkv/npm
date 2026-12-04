@@ -137,6 +137,18 @@ const activeProfileFromStore = (store: AuthProfilesFile): AuthProfile | null => 
   return store.profiles.find((profile) => profile.id === store.activeProfileId) ?? store.profiles[0] ?? null
 }
 
+// Put `profile` first and make it active, replacing the stored profile with its id.
+const withActiveProfile = (store: AuthProfilesFile, profile: AuthProfile): AuthProfilesFile => ({
+  activeProfileId: profile.id,
+  profiles: [profile, ...store.profiles.filter((stored) => stored.id !== profile.id)]
+})
+
+const withoutProfile = (store: AuthProfilesFile, profile: AuthProfile): AuthProfilesFile => {
+  const profiles = store.profiles.filter((stored) => stored.id !== profile.id)
+  const activeProfileId = store.activeProfileId === profile.id ? profiles[0]?.id : store.activeProfileId
+  return { activeProfileId, profiles }
+}
+
 const storeFromLegacyToken = (token: OAuthToken | null, now: Date): AuthProfilesFile =>
   token === null
     ? emptyProfiles()
@@ -203,6 +215,43 @@ export const loadProfiles = (
   })
 
 /**
+ * Write `profiles.json` alone, without the `auth.json` mirror, and return the store as written. Once this
+ * succeeds the profiles are stored: `profiles.json` is the store, `auth.json` only a copy for older readers.
+ *
+ * @category Profile Storage
+ */
+export const writeProfilesFile = (
+  toolName: string,
+  store: AuthProfilesFile
+) =>
+  Effect.gen(function*() {
+    const fs = yield* FileSystem.FileSystem
+    yield* ensureConfigDir(toolName)
+    const profilesPath = yield* getProfilesPath(toolName)
+    const normalized: AuthProfilesFile = {
+      activeProfileId: activeProfileFromStore(store)?.id,
+      profiles: store.profiles
+    }
+    yield* writeSecureFile(profilesPath, JSON.stringify(normalized, null, 2)).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs)
+    )
+    return normalized
+  })
+
+/**
+ * Mirror the active profile of `store` to the legacy `auth.json`, or delete it when none is active.
+ *
+ * @category Profile Storage
+ */
+export const mirrorActiveToken = (
+  toolName: string,
+  store: AuthProfilesFile
+) => {
+  const active = activeProfileFromStore(store)
+  return active !== null ? saveToken(toolName, active.token) : deleteToken(toolName)
+}
+
+/**
  * Save auth profiles and mirror the active profile to `auth.json`.
  *
  * @category Profile Storage
@@ -211,26 +260,9 @@ export const saveProfiles = (
   toolName: string,
   store: AuthProfilesFile
 ) =>
-  Effect.gen(function*() {
-    const fs = yield* FileSystem.FileSystem
-    yield* ensureConfigDir(toolName)
-    const profilesPath = yield* getProfilesPath(toolName)
-    const active = activeProfileFromStore(store)
-    const normalized: AuthProfilesFile = {
-      activeProfileId: active?.id,
-      profiles: store.profiles
-    }
-
-    yield* writeSecureFile(profilesPath, JSON.stringify(normalized, null, 2)).pipe(
-      Effect.provideService(FileSystem.FileSystem, fs)
-    )
-
-    if (active) {
-      yield* saveToken(toolName, active.token)
-    } else {
-      yield* deleteToken(toolName)
-    }
-  })
+  writeProfilesFile(toolName, store).pipe(
+    Effect.flatMap((written) => mirrorActiveToken(toolName, written))
+  )
 
 /**
  * Insert or update a profile from a token and make it active.
@@ -245,18 +277,73 @@ export const saveProfileToken = (
     const store = yield* loadProfiles(toolName)
     const nowMs = yield* Clock.currentTimeMillis
     const next = profileFromToken(token, new Date(nowMs))
-    const existing = store.profiles.find((profile) => profile.id === next.id)
-    const profile: AuthProfile = existing
-      ? { ...next, created_at: existing.created_at }
-      : next
-    const profiles = [
-      profile,
-      ...store.profiles.filter((stored) => stored.id !== profile.id)
-    ]
-
-    yield* saveProfiles(toolName, { activeProfileId: profile.id, profiles })
+    const existing = store.profiles.find((stored) => stored.id === next.id)
+    const profile: AuthProfile = existing !== undefined ? { ...next, created_at: existing.created_at } : next
+    yield* saveProfiles(toolName, withActiveProfile(store, profile))
     return profile
   })
+
+/**
+ * Store a refreshed token in `profiles.json`, but only while a profile still holds the refresh token that
+ * was sent to Atlassian, in one load and save. The refreshed token goes into that profile in place, keeping
+ * its id, creation time and position. No other profile is written, even one whose id the refreshed token
+ * maps to, and the active profile stays as it is: a switch made while the grant was in flight is kept.
+ * The `auth.json` mirror is left to the caller (`mirrorActiveToken`), so it can tell a token that is stored
+ * from one that is not, whatever happens to the mirror.
+ *
+ * `skipIf` runs after the store is read and before anything is written; when it gives `true`, nothing is
+ * written. A caller uses it to drop a write whose token went bad while the read was under way.
+ *
+ * Returns the saved profile and the store as written, or `null` when nothing was written.
+ *
+ * @category Profile Storage
+ */
+export const rotateProfileToken = (
+  toolName: string,
+  spentRefreshToken: string,
+  token: OAuthToken,
+  options: { readonly skipIf?: Effect.Effect<boolean> } = {}
+) =>
+  Effect.gen(function*() {
+    const store = yield* loadProfiles(toolName)
+    const spent = store.profiles.find((stored) => stored.token.refresh_token === spentRefreshToken)
+    if (spent === undefined) return null
+    if (options.skipIf !== undefined && (yield* options.skipIf)) return null
+    const nowMs = yield* Clock.currentTimeMillis
+    const profile: AuthProfile = {
+      ...profileFromToken(token, new Date(nowMs)),
+      id: spent.id,
+      created_at: spent.created_at
+    }
+    const written = yield* writeProfilesFile(toolName, {
+      ...store,
+      profiles: store.profiles.map((stored) => stored.id === spent.id ? profile : stored)
+    })
+    return { profile, store: written }
+  })
+
+/**
+ * Store a refreshed token, but only while a profile still holds the refresh token that was sent to
+ * Atlassian: `rotateProfileToken`, then the `auth.json` mirror.
+ *
+ * Used after a refresh grant: a re-login or removal that landed while the grant was in flight has
+ * already replaced or dropped the spent token, and the refresh must not overwrite the new login or
+ * bring the removed profile back. Returns the saved profile, or `null` when nothing was written.
+ *
+ * @category Profile Storage
+ */
+export const saveRotatedToken = (
+  toolName: string,
+  spentRefreshToken: string,
+  token: OAuthToken
+) =>
+  rotateProfileToken(toolName, spentRefreshToken, token).pipe(
+    Effect.flatMap((rotated) =>
+      rotated === null
+        ? Effect.succeed(null)
+        : mirrorActiveToken(toolName, rotated.store).pipe(Effect.as(rotated.profile))
+    )
+  )
 
 /**
  * Load the active auth profile.
@@ -346,9 +433,7 @@ export const deleteProfile = (
     const store = yield* loadProfiles(toolName)
     const profile = store.profiles.find((stored) => stored.id === profileId)
     if (!profile) return null
-    const profiles = store.profiles.filter((stored) => stored.id !== profile.id)
-    const activeProfileId = store.activeProfileId === profile.id ? profiles[0]?.id : store.activeProfileId
-    yield* saveProfiles(toolName, { activeProfileId, profiles })
+    yield* saveProfiles(toolName, withoutProfile(store, profile))
     return profile
   })
 

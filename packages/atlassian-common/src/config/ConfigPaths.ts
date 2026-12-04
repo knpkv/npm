@@ -27,6 +27,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import type * as PlatformError from "effect/PlatformError"
+import * as Random from "effect/Random"
 
 /**
  * Error when home directory cannot be determined.
@@ -37,9 +38,16 @@ export class HomeDirectoryError extends Data.TaggedError("HomeDirectoryError")<{
   readonly cause?: unknown
 }> {
   override get message(): string {
-    return "Cannot determine home directory: HOME/USERPROFILE not set"
+    return this.cause === undefined
+      ? "Cannot determine home directory: HOME/USERPROFILE not set"
+      : "Cannot determine the config directory: its environment settings could not be read"
   }
 }
+
+// A config source that fails to read (not one that lacks the key) is reported as a typed failure, so
+// callers can handle it like any other storage error.
+const readSetting = <A>(setting: Config.Config<A>): Effect.Effect<A, HomeDirectoryError> =>
+  Effect.mapError(setting, (cause) => new HomeDirectoryError({ cause }))
 
 /**
  * Service for getting the home directory.
@@ -61,9 +69,8 @@ export class HomeDirectoryTag extends Context.Service<
   HomeDirectory
 >()("@knpkv/atlassian-common/HomeDirectory") {}
 
-const HomeConfig = Config.option(Config.String("HOME")).pipe(
-  Config.orElse(() => Config.option(Config.String("USERPROFILE")))
-)
+const HomeSetting = Config.option(Config.String("HOME"))
+const UserProfileSetting = Config.option(Config.String("USERPROFILE"))
 
 /**
  * Default implementation using HOME/USERPROFILE env vars.
@@ -75,7 +82,9 @@ export const HomeDirectoryLive: Layer.Layer<HomeDirectoryTag> = Layer.succeed(
   {
     get: () =>
       Effect.gen(function*() {
-        const opt = yield* Effect.orDie(HomeConfig)
+        // USERPROFILE is read only when HOME is unset: a HOME that fails to read is that failure, cause kept.
+        const home = yield* readSetting(HomeSetting)
+        const opt = Option.isSome(home) ? home : yield* readSetting(UserProfileSetting)
         return yield* Option.match(opt, {
           onNone: () => Effect.fail(new HomeDirectoryError({})),
           onSome: (home) => Effect.succeed(home)
@@ -101,7 +110,7 @@ export const getConfigDir = (
     const home = yield* homeDir.get()
 
     // Use XDG_CONFIG_HOME if set, otherwise ~/.config
-    const xdgOpt = yield* Effect.orDie(XdgConfigHome)
+    const xdgOpt = yield* readSetting(XdgConfigHome)
     const xdgConfig = Option.getOrElse(xdgOpt, () => pathSvc.join(home, ".config"))
     const baseDir = pathSvc.join(xdgConfig, "atlassian")
 
@@ -174,8 +183,46 @@ export const ensureConfigDir = (
     return configDir
   })
 
+// How many temporary names a write tries before giving up. Each is a fresh random draw, so a second clash
+// takes two writers drawing the same sequence, which only a shared seed does.
+const TEMP_NAME_ATTEMPTS = 5
+
 /**
- * Write file with secure permissions (600).
+ * Create a temporary file next to `filePath` holding `content` and return its path. The name is created
+ * exclusively, so a writer only ever writes and later removes a file it created: a name another write
+ * already holds is skipped for a new one. A failed write removes the file it created.
+ */
+const createTempFile = (
+  fs: FileSystem.FileSystem,
+  filePath: string,
+  content: string,
+  attempt = 1
+): Effect.Effect<string, PlatformError.PlatformError> =>
+  Effect.gen(function*() {
+    const suffix = (yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER)).toString(36)
+    const tempPath = `${filePath}.${suffix}.tmp`
+    return yield* fs.writeFileString(tempPath, content, { flag: "wx", mode: 0o600 }).pipe(
+      Effect.as(tempPath),
+      Effect.catch((error) =>
+        error.reason._tag !== "AlreadyExists"
+          // The file is this write's own: it was created, then the write failed
+          ? fs.remove(tempPath).pipe(Effect.ignore({ log: true }), Effect.andThen(Effect.fail(error)))
+          : attempt < TEMP_NAME_ATTEMPTS
+          ? createTempFile(fs, filePath, content, attempt + 1)
+          : Effect.fail(error)
+      )
+    )
+  })
+
+/**
+ * Write a file readable only by its owner (600), replacing it in one step.
+ *
+ * The content goes to a temporary file next to `filePath`, which is then renamed over it, so a write
+ * that fails part-way leaves the old file whole. Writing in place would truncate it
+ * first: a credential store cut short there reads as corrupt and can be rebuilt from less than it held.
+ * Each write creates its own temporary file and removes it when the write fails; it never touches
+ * another write's. A write runs to the end once started, even when interrupted: an interrupt between
+ * creating the temporary file and removing it would leave a copy of the credentials beside the store.
  *
  * @category Utilities
  */
@@ -185,9 +232,11 @@ export const writeSecureFile = (
 ): Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem> =>
   Effect.gen(function*() {
     const fs = yield* FileSystem.FileSystem
+    const tempPath = yield* createTempFile(fs, filePath, content)
 
-    yield* fs.writeFileString(filePath, content)
-
-    // Set secure permissions (owner only)
-    yield* fs.chmod(filePath, 0o600)
-  })
+    yield* Effect.gen(function*() {
+      // Set secure permissions (owner only); `mode` above is narrowed by the umask
+      yield* fs.chmod(tempPath, 0o600)
+      yield* fs.rename(tempPath, filePath)
+    }).pipe(Effect.onError(() => fs.remove(tempPath).pipe(Effect.ignore({ log: true }))))
+  }).pipe(Effect.uninterruptible)

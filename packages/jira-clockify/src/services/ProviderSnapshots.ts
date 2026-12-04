@@ -8,7 +8,7 @@ import { make as makeJiraApi } from "@knpkv/jira-api-client"
 import { Effect, Option, Schema } from "effect"
 import * as HttpClient from "effect/http/HttpClient"
 import { ClockifyAuth } from "./ClockifyAuth.js"
-import { JiraAccess } from "./JiraAccess.js"
+import { JiraAccess, type JiraConnection } from "./JiraAccess.js"
 
 export class ProviderSnapshotError extends Schema.TaggedError<ProviderSnapshotError>()("ProviderSnapshotError", {
   message: Schema.String,
@@ -34,6 +34,18 @@ export interface JiraWriteSnapshot {
 export type JiraWriteState =
   | { readonly availability: "verified"; readonly snapshot: JiraWriteSnapshot }
   | { readonly availability: "not-logged-in" | "unverified"; readonly snapshot: null }
+
+/**
+ * Whether a re-read Jira connection is still the login a snapshot verified; only its token may differ.
+ * An unknown account (an OAuth profile stored without user info) matches nothing, so such a login keeps
+ * its verified token rather than borrowing another account's on the same site.
+ */
+export const sameJiraLogin = (
+  pinned: Pick<JiraConnection, "method" | "cloudId" | "siteUrl" | "accountId">,
+  current: Pick<JiraConnection, "method" | "cloudId" | "siteUrl" | "accountId">
+): boolean =>
+  pinned.method === current.method && pinned.cloudId === current.cloudId && pinned.siteUrl === current.siteUrl &&
+  pinned.accountId !== "" && pinned.accountId === current.accountId
 
 /** Bind all reads and mutations in an operation to one verified credential and selected provider endpoint. */
 export const make = Effect.gen(function*() {
@@ -77,7 +89,25 @@ export const make = Effect.gen(function*() {
     if (Option.isNone(read.success)) return { availability: "not-logged-in", snapshot: null }
     const connection = read.success.value
     if (connection.cloudId === "" || connection.siteUrl === "") return { availability: "unverified", snapshot: null }
-    const client = makeJiraApi(httpClient, { baseUrl: "", auth: connection.credential })
+    // Pinned to this login's identity, not to its access token. An OAuth token lasts about an hour and
+    // `jcf sync reconcile --agent` reads Jira again after hours of attribution, so a token captured
+    // here 401s that read. Each request re-reads the connection and takes its refreshed credential
+    // only while method, site and account are unchanged; any other login keeps the pinned one, which
+    // fails closed rather than reading or writing another account.
+    const resolveAuth = jiraAccess.connection.pipe(
+      Effect.map(Option.match({
+        onNone: () => connection.credential,
+        onSome: (current) => sameJiraLogin(connection, current) ? current.credential : connection.credential
+      })),
+      // An unreadable login re-read is not a reason to switch accounts: keep the verified token, which
+      // 401s if it has expired, and leave the cause in --log-level debug.
+      Effect.catch((error) =>
+        Effect.logDebug("Jira connection re-read failed; using the verified token", error).pipe(
+          Effect.as(connection.credential)
+        )
+      )
+    )
+    const client = makeJiraApi(httpClient, { baseUrl: "", auth: connection.credential, resolveAuth })
     // A failed identity check is reported as "unverified" below; the cause is kept for --verbose.
     const live = yield* client.getCurrentUser({}).pipe(
       Effect.catch((error) => Effect.logDebug("Jira identity check failed", error).pipe(Effect.as(null)))

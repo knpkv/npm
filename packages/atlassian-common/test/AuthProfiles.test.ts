@@ -10,7 +10,9 @@ import {
   loadActiveProfileToken,
   loadProfiles,
   type OAuthToken,
+  saveProfiles,
   saveProfileToken,
+  saveRotatedToken,
   setActiveProfileBySelector
 } from "../src/config/index.js"
 
@@ -54,6 +56,12 @@ const makeMockFS = (files: Record<string, string> = {}) => {
     chmod: () => Effect.void,
     remove: (path: string) => {
       delete store[path]
+      return Effect.void
+    },
+    rename: (from: string, to: string) => {
+      if (!(from in store)) return fsError("rename")
+      store[to] = store[from]!
+      delete store[from]
       return Effect.void
     }
   }
@@ -117,6 +125,69 @@ describe("AuthProfiles", () => {
     expect(result.removed?.id).toBe("account-1@cloud-1")
     expect(result.activeAfterRemove?.access_token).toBe("access-2")
     expect(JSON.parse(store[authPath]!)["access_token"]).toBe("access-2")
+  })
+
+  // After a refresh grant: the refreshed token goes back into the profile that held the spent refresh
+  // token, keeping its id, creation time and position, and the active profile stays. Another profile is
+  // never written, even one whose id the refreshed token maps to, here a newer login of the same account
+  // stored under the canonical id.
+  it("stores a rotated token only in the profile that held the spent refresh token", async () => {
+    const canonical = makeToken(1)
+    const legacy: OAuthToken = { ...canonical, access_token: "legacy-access", refresh_token: "legacy-refresh" }
+    const rotatedLegacy: OAuthToken = { ...canonical, access_token: "rotated-1", refresh_token: "rotated-refresh-1" }
+    const rotatedSecond: OAuthToken = { ...makeToken(2), access_token: "rotated-2", refresh_token: "rotated-refresh-2" }
+    const created = "2026-01-01T00:00:00.000Z"
+
+    const { result } = await run(
+      Effect.gen(function*() {
+        yield* saveProfileToken(TOOL_NAME, makeToken(2))
+        yield* saveProfileToken(TOOL_NAME, canonical)
+        const seeded = yield* loadProfiles(TOOL_NAME)
+        yield* saveProfiles(TOOL_NAME, {
+          activeProfileId: "account-2@cloud-2",
+          profiles: [
+            { id: "legacy-id", name: "Legacy", token: legacy, created_at: created, updated_at: created },
+            ...seeded.profiles
+          ]
+        })
+        const unknown = yield* saveRotatedToken(TOOL_NAME, "refresh-unknown", rotatedLegacy)
+        const afterUnknown = yield* loadProfiles(TOOL_NAME)
+        const collided = yield* saveRotatedToken(TOOL_NAME, "legacy-refresh", rotatedLegacy)
+        const afterCollision = yield* loadProfiles(TOOL_NAME)
+        const plain = yield* saveRotatedToken(TOOL_NAME, "refresh-2", rotatedSecond)
+        const profiles = yield* loadProfiles(TOOL_NAME)
+        return { seeded, unknown, afterUnknown, collided, afterCollision, plain, profiles }
+      })
+    )
+
+    const refreshById = (store: typeof result.profiles) =>
+      Object.fromEntries(store.profiles.map((profile) => [profile.id, profile.token.refresh_token]))
+    const createdById = (store: typeof result.profiles) =>
+      Object.fromEntries(store.profiles.map((profile) => [profile.id, profile.created_at]))
+    expect(result.unknown).toBeNull()
+    expect(result.afterUnknown.activeProfileId).toBe("account-2@cloud-2")
+    expect(refreshById(result.afterUnknown)["legacy-id"]).toBe("legacy-refresh")
+    expect(result.collided).toMatchObject({ id: "legacy-id", created_at: created })
+    expect(result.afterCollision.activeProfileId).toBe("account-2@cloud-2")
+    expect(result.afterCollision.profiles.map((profile) => profile.id)).toEqual(
+      result.afterUnknown.profiles.map((profile) => profile.id)
+    )
+    expect(refreshById(result.afterCollision)).toEqual({
+      "legacy-id": "rotated-refresh-1",
+      "account-1@cloud-1": "refresh-1",
+      "account-2@cloud-2": "refresh-2"
+    })
+    expect(result.plain).toMatchObject({
+      id: "account-2@cloud-2",
+      created_at: createdById(result.seeded)["account-2@cloud-2"]
+    })
+    expect(result.profiles.activeProfileId).toBe("account-2@cloud-2")
+    expect(refreshById(result.profiles)).toEqual({
+      "legacy-id": "rotated-refresh-1",
+      "account-1@cloud-1": "refresh-1",
+      "account-2@cloud-2": "rotated-refresh-2"
+    })
+    expect(createdById(result.profiles)).toEqual({ ...createdById(result.seeded), "legacy-id": created })
   })
 
   it("loads a legacy auth.json token as a single active profile", async () => {

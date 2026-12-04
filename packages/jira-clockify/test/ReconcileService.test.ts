@@ -282,8 +282,19 @@ describe("resolveAgentMode", () => {
   it("switches to agent mode for a supported agent", () => {
     expect(resolveAgentMode({ agent: "claude", direction: undefined, json: false, calendar: false })).toEqual({
       _tag: "Agent",
-      agent: "claude"
+      agent: "claude",
+      tickets: null
     })
+  })
+
+  it("carries the --ticket keys, upper-cased and de-duplicated", () => {
+    expect(resolveAgentMode({
+      agent: "claude",
+      direction: undefined,
+      json: false,
+      calendar: false,
+      tickets: ["rps-1, RPS-2", "RPS-1"]
+    })).toEqual({ _tag: "Agent", agent: "claude", tickets: new Set(["RPS-1", "RPS-2"]) })
   })
 
   // --agent is a mode switch, not a direction. Honouring one of two contradictory arguments

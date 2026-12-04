@@ -198,8 +198,8 @@ export const refreshToken = (
         Effect.mapError((cause) => new OAuthError({ step: "refresh", cause }))
       )
       // The OAuth `error` code is what distinguishes "this grant is spent" from
-      // "your request was malformed", and callers key credential deletion off
-      // it. A body that is not JSON, or not shaped like an OAuth error, simply
+      // "your request was malformed", and callers decide off it whether the user
+      // has to log in again. A body that is not JSON, or not shaped like an OAuth error, simply
       // leaves it absent — which callers read as "no verdict", not "rejected".
       const errorCode = Option.getOrUndefined(
         Option.map(

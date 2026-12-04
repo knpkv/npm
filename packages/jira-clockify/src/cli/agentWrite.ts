@@ -223,6 +223,12 @@ export const keepGoing = (outcome: WriteOutcome): boolean => writeStopReason(out
  * differently. Silent about a side that owed nothing — a row where only Jira was short should not
  * report a Clockify non-event.
  */
+/**
+ * The line for time Jira confirmed. It carries the exact seconds as well as the readable duration,
+ * which drops seconds past an hour: a caller proving a batch sums these lines against `timespent`.
+ */
+const postedToJira = (seconds: number): string => `✓ posted ${formatDuration(seconds)} to Jira (${seconds}s)`
+
 export const writeOutcomeLines = (outcome: WriteOutcome): ReadonlyArray<string> => {
   const lines: Array<string> = []
   if (outcome.clockify._tag === "Written") lines.push("✓ created Clockify entry")
@@ -238,9 +244,9 @@ export const writeOutcomeLines = (outcome: WriteOutcome): ReadonlyArray<string> 
   // Said out loud rather than left silent: a side nobody asked for looks exactly like a side that
   // failed quietly, and the difference is the whole point of asking.
   if (outcome.clockify._tag === "Skipped") lines.push("· Clockify not asked for")
-  if (outcome.jira._tag === "Written") lines.push("✓ posted to Jira")
+  if (outcome.jira._tag === "Written") lines.push(postedToJira(outcome.jira.seconds))
   if (outcome.jira._tag === "PartiallyWritten") {
-    lines.push(`✓ posted ${formatDuration(outcome.jira.seconds)} to Jira`)
+    lines.push(postedToJira(outcome.jira.seconds))
     lines.push(
       outcome.jira.failure._tag === "NotLoggedIn"
         ? `✗ ${NOT_LOGGED_IN_HINT}`

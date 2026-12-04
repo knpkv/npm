@@ -121,6 +121,7 @@ jcf sync reconcile --agent claude             # Propose worklogs from local Clau
 jcf sync reconcile --agent claude --calendar  # ...with an hour-by-hour grid of when it happened
 jcf sync reconcile --agent claude --json      # Reporting only: one JSON value, nothing logged
 jcf sync reconcile --agent claude --only clockify  # Read and write Clockify alone (or --only jira)
+jcf sync reconcile --agent claude --ticket RPS-1,RPS-2 --yes  # Write those tickets' rows, no picker
 ```
 
 An agent run reads both systems before it proposes anything, because a side it cannot read looks the

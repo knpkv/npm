@@ -52,7 +52,7 @@ export class OAuthError extends Data.TaggedError("OAuthError")<{
    *
    * Absent means the request never produced a response — transport failure,
    * timeout, interruption — which is *not* evidence about the credential.
-   * Callers deciding whether to discard stored tokens must key off this and
+   * Callers deciding whether a stored token is dead must key off this and
    * {@link errorCode} rather than off {@link step}, since a refresh that merely
    * failed to complete may well have been consumed server-side.
    */
@@ -66,7 +66,7 @@ export class OAuthError extends Data.TaggedError("OAuthError")<{
    * `invalid_request` and `unsupported_grant_type`, which say the *request* was
    * wrong and imply nothing about the token. Absent when the body was missing
    * or unparseable, in which case callers should assume the credential is still
-   * good rather than discard it on a guess.
+   * good rather than call it dead on a guess.
    */
   readonly errorCode?: string
 }> {
@@ -106,6 +106,35 @@ export class AuthMissingError extends Data.TaggedError("AuthMissingError")<{
   override get message(): string {
     const toolPart = this.tool ? ` for ${this.tool}` : ""
     return `Not logged in${toolPart}. Please run 'auth login' first.`
+  }
+}
+
+/**
+ * Error when Atlassian rejected a stored login's refresh token (`invalid_grant`): the user has to log in
+ * again. The profile is kept, so a token another process saves into it later is used, and the user can
+ * log in again or remove it.
+ *
+ * @example
+ * ```typescript
+ * import { Effect } from "effect"
+ * import { LoginExpiredError } from "@knpkv/atlassian-common/auth"
+ *
+ * const error = new LoginExpiredError({ profile: "Ada @ example.atlassian.net", loginCommand: "jira auth login" })
+ * error.message // "The login for Ada @ example.atlassian.net has expired. Run 'jira auth login' to log in again."
+ * ```
+ *
+ * @category Errors
+ */
+export class LoginExpiredError extends Data.TaggedError("LoginExpiredError")<{
+  /** Display name of the stored profile whose refresh token was rejected. */
+  readonly profile: string
+  /** The command that logs in again, e.g. `jira auth login`. */
+  readonly loginCommand: string
+  /** The provider's rejection. */
+  readonly cause?: OAuthError
+}> {
+  override get message(): string {
+    return `The login for ${this.profile} has expired. Run '${this.loginCommand}' to log in again.`
   }
 }
 

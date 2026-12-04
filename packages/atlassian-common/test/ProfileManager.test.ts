@@ -70,6 +70,12 @@ const makeMockFS = () => {
     remove: (path: string) => {
       delete store[path]
       return Effect.void
+    },
+    rename: (from: string, to: string) => {
+      if (!(from in store)) return fsError("rename")
+      store[to] = store[from]!
+      delete store[from]
+      return Effect.void
     }
   }
   return {
