@@ -256,3 +256,49 @@ it("projects queued entries immediately without changing the saved source", () =
     registry.dispose()
   }
 })
+
+// The server places a session's write around minutes other entries already cover. The preview gets
+// those spans with the proposal, so the queued Jira time sits where the confirmed write will land.
+it("previews a write around time covered elsewhere and, when retargeted, around the row's own entries", () => {
+  const original = fixtureWeek()
+  const at = (clock: string) => new Date(`${original.monday}T${clock}:00`).getTime()
+  const withRow = (
+    row: Partial<(typeof original.rows)[number]>,
+    consumedJira: number,
+    coveredElsewhere: Array<{
+      readonly source: "clockify" | "jira"
+      readonly startMs: number
+      readonly endMs: number
+    }>
+  ) => ({
+    ...original,
+    rows: [
+      ...original.rows.map((existing) => ({
+        ...existing,
+        ...row,
+        proposal: existing.proposal === undefined ? undefined : {
+          ...existing.proposal,
+          coveredElsewhere,
+          blocks: existing.proposal.blocks.map((block, index) => ({
+            ...block,
+            consumed: index === 0 ? { clockify: 0, jira: consumedJira } : block.consumed
+          }))
+        }
+      })),
+      { ...original.rows[0]!, rowId: "target", ticketKey: "PROJ-999", intervals: [], proposal: undefined }
+    ]
+  })
+  const confirmRow = (plan: ReturnType<typeof withRow>) => ({ planId: plan.planId, rowId: "row-one", blocks: [0] })
+  const jiraSpans = (plan: ReturnType<typeof withRow>, ticketKey?: string) =>
+    previewWrite({ plan, entries: [] }, {
+      kind: "confirm",
+      request: ticketKey === undefined ? confirmRow(plan) : { ...confirmRow(plan), ticketKey }
+    }).filter((entry) => entry.source === "jira").map(({ endMs, startMs }) => ({ startMs, endMs }))
+
+  const aroundMiddle = [{ startMs: at("11:00"), endMs: at("11:15") }, { startMs: at("11:45"), endMs: at("12:00") }]
+  expect(jiraSpans(withRow({}, 0, [{ source: "jira", startMs: at("11:15"), endMs: at("11:45") }])))
+    .toEqual(aroundMiddle)
+  expect(
+    jiraSpans(withRow({ intervals: [{ source: "jira", startMs: at("11:15"), endMs: at("11:45") }] }, 0, []), "PROJ-999")
+  ).toEqual(aroundMiddle)
+})

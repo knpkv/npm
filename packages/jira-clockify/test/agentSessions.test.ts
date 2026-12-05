@@ -1100,6 +1100,53 @@ describe("buildSessionProposals", () => {
         ]
       })
     })
+
+    // A corrected entry of this session and ordinary time on a third ticket over the same half hour
+    // hold that half hour once; corrected time moved out of the block holds its full length.
+    describe("a corrected entry with ordinary time over the same span", () => {
+      const sources: ReadonlyArray<"clockify" | "jira"> = ["clockify", "jira"]
+      const row = (ticketKey: string, id: string, entryStartMs: number, seconds = 1800) => ({
+        ticketKey,
+        day: "2026-07-01",
+        clockifySeconds: seconds,
+        jiraSeconds: seconds,
+        intervals: sources.map((source) => ({
+          entry: {
+            source,
+            id: `${source}-${id}`,
+            startMs: entryStartMs,
+            endMs: entryStartMs + seconds * 1000,
+            description: "logged"
+          }
+        }))
+      })
+      const corrected = (entryStartMs: number) =>
+        sources.map((source) => ({
+          source,
+          id: `${source}-corrected`,
+          rowId: "2026-07-01:PROJ-1",
+          sourceStartMs: startMs,
+          startMs: entryStartMs,
+          endMs: entryStartMs + 1800_000
+        }))
+
+      it("counts coincident corrected and ordinary time once", () => {
+        const ordinary = row("PROJ-3", "ordinary", startMs)
+        expect(propose([row("PROJ-2", "corrected", startMs), ordinary], corrected(startMs))).toMatchObject({
+          clockifyDelta: 1800,
+          jiraDelta: 1800
+        })
+      })
+
+      it("holds corrected time moved out of the block in full beside the ordinary time", () => {
+        const movedMs = startMs + 1800_000
+        const ordinary = row("PROJ-3", "ordinary", startMs, 900)
+        expect(propose([row("PROJ-2", "corrected", movedMs), ordinary], corrected(movedMs))).toMatchObject({
+          clockifyDelta: 900,
+          jiraDelta: 900
+        })
+      })
+    })
   })
 
   // Two worklogs over the same half hour of this ticket hold that half hour once.

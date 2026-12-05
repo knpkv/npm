@@ -30,9 +30,9 @@ const reviewed: LedgerFile = {
   observedUnbound: [{ provider: "clockify", scope, entryId: original.id, startMs }]
 }
 
-const fixture = (deletesFail = false) => {
+const fixtureOptions = (deletesFail = false) => {
   const cwd = `${FAKE_HOME}/dev/work`
-  return makeFakeHeadless({
+  return {
     writtenFiles: { [`${FAKE_HOME}/.jcf/source-consumption.v1.json`]: JSON.stringify(reviewed) },
     config: { sessionRoots: [cwd] },
     transcripts: {
@@ -51,8 +51,10 @@ const fixture = (deletesFail = false) => {
       description: original.description ?? ""
     }],
     clockifyDeletesFail: deletesFail
-  })
+  }
 }
+
+const fixture = (deletesFail = false) => makeFakeHeadless(fixtureOptions(deletesFail))
 
 const update = {
   expected: original,
@@ -70,6 +72,43 @@ describe("ordinary saved-entry replacement ledger", () => {
       const saved = yield* SavedEntries
       const first = yield* saved.update(update).pipe(Effect.result)
       expect(Result.isFailure(first) && first.failure.reason).toBe("partial")
+      const retry = yield* saved.update(update).pipe(Effect.result)
+      expect(Result.isFailure(retry) && retry.failure.reason).toBe("conflict")
+      expect(fake.world.createdClockifyEntries).toHaveLength(1)
+    }).pipe(Effect.provide(fake.layer))
+  })
+
+  // The original is deleted only once the replacement reads back by ID as the requested move. The
+  // fault and the patch apply only to reads of the replacement.
+  it.effect.each(
+    [
+      { name: "cannot be read back", fault: "500", patch: undefined },
+      { name: "reads back as another entry", fault: undefined, patch: { description: "[PROJ-2] edited elsewhere" } }
+    ] satisfies ReadonlyArray<{
+      readonly name: string
+      readonly fault: "500" | undefined
+      readonly patch: { readonly description: string } | undefined
+    }>
+  )("keeps the original when the replacement $name", ({ fault, patch }) => {
+    const readsReplacement = () => fake.world.clockifyRequests.at(-1)?.url.includes("/time-entries/created-") === true
+    const fake = makeFakeHeadless({
+      ...fixtureOptions(),
+      get clockifyExactEntryReadFault() {
+        return readsReplacement() ? fault : undefined
+      },
+      get clockifyExactEntryPatch() {
+        return readsReplacement() ? patch : undefined
+      }
+    })
+    return Effect.gen(function*() {
+      const saved = yield* SavedEntries
+      const ledger = yield* SourceLedger
+      const first = yield* saved.update(update).pipe(Effect.result)
+      expect(Result.isFailure(first) && first.failure.reason).toBe("partial")
+      expect(Result.isFailure(first) && first.failure.replacement?.ticketKey).toBe("PROJ-2")
+      expect(fake.world.createdClockifyEntries).toHaveLength(1)
+      expect(fake.world.deletedClockifyEntries).toEqual([])
+      expect((yield* ledger.read).replacementIntents).toMatchObject([{ entryId: original.id, ticketKey: "PROJ-2" }])
       const retry = yield* saved.update(update).pipe(Effect.result)
       expect(Result.isFailure(retry) && retry.failure.reason).toBe("conflict")
       expect(fake.world.createdClockifyEntries).toHaveLength(1)

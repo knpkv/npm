@@ -231,6 +231,16 @@ export const RowProposal = Schema.Struct({
   blocks: Schema.Array(ProposalBlock),
   clockifyDelta: Schema.Number,
   confidence: Schema.NullOr(Schema.Number),
+  /**
+   * Minutes inside this row's blocks that other entries already cover: another ticket's ordinary
+   * time, and entries these sessions wrote under another ticket. A preview places around them as the
+   * server does.
+   */
+  coveredElsewhere: Schema.Array(Schema.Struct({
+    endMs: Schema.Number,
+    source: Schema.Literals(["clockify", "jira"]),
+    startMs: Schema.Number
+  })),
   jiraDelta: Schema.Number,
   maxSeconds: Schema.Number,
   sessionCount: Schema.Number,

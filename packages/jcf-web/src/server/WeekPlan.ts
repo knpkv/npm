@@ -104,17 +104,19 @@ export const reconcileConsumption = (
   for (const credit of report.attributed) {
     const recorded = report.recorded.find((row) => row.ticketKey === credit.ticketKey && row.day === credit.day)
     const sourceRowId = `${credit.day}:${credit.ticketKey}`
-    // Another ticket's entry over the same minutes covers them once, unioned with this ticket's own.
+    // Any entry over the same minutes covers them once — this ticket's own, another ticket's, or one
+    // this session wrote under another ticket — and a corrected entry moved out of a block adds the rest.
     const cover = [
       ...(recorded?.intervals ?? []),
-      ...SourceConsumption.otherTicketIntervals(consumptionRows, credit.ticketKey, report.sourceEntries)
+      ...SourceConsumption.otherTicketIntervals(consumptionRows, credit.ticketKey, report.sourceEntries),
+      ...SourceConsumption.boundElsewhereIntervals(consumptionRows, sourceRowId, report.sourceEntries)
     ]
-    const markedByBlock = SourceConsumption.consumptionForBlocks(
+    const markedByBlock = SourceConsumption.correctedOutsideBlocks(
       consumptionRows,
       sourceRowId,
       credit.blocks,
       report.sides,
-      report.sourceEntries
+      report.sourceEntries ?? []
     )
     for (const [index, block] of credit.blocks.entries()) {
       const key = evidenceBlockKey(sourceRowId, block)
@@ -228,6 +230,11 @@ const toWire = (draft: RowDraft, consumption: HeldPlan["consumption"]): WeekRowR
     maxSeconds: draft.proposal.sessionSeconds,
     sessionCount: draft.proposal.sessionIds.length,
     signal: draft.proposal.signal,
+    coveredElsewhere: (draft.proposal.coveredElsewhere ?? []).map(({ endMs, source, startMs }) => ({
+      endMs,
+      source,
+      startMs
+    })),
     ...(draft.proposal.writeBlocked !== undefined &&
       (draft.proposal.writeBlocked.clockify !== undefined || draft.proposal.writeBlocked.jira !== undefined) && {
       writeBlocked: {

@@ -1971,6 +1971,63 @@ it.effect("places the rest of the session around a corrected worklog moved insid
   }).pipe(Effect.provide(fake.layer))
 })
 
+// Twenty minutes went to this ticket and were moved by hand to 10:30. Retargeting the rest to another
+// ticket still steps around them: they are the session's own time, wherever they now sit.
+it.effect("retargets the rest of the session around its own corrected worklog", () => {
+  const fake = makeFakeHeadless(baseOptions())
+  const jiraOnly = { clockify: false, jira: true }
+  return Effect.gen(function*() {
+    yield* TestClock.setTime(HISTORICAL_NOW)
+    expect(yield* confirm(yield* readPlan, { seconds: 1200, targets: jiraOnly })).toMatchObject({ _tag: "Written" })
+    const moved = fake.world.jiraWorklogs[0]!
+    fake.world.setJiraWorklogs({
+      [TICKET]: [{ id: "wl-created-0", started: iso(at(10, 30)), timeSpentSeconds: 1200, comment: moved.comment }]
+    })
+    expect(yield* confirm(yield* readPlan, { ticketKey: OTHER_TICKET, targets: jiraOnly }))
+      .toMatchObject({ _tag: "Written" })
+    expect(
+      fake.world.jiraWorklogs.slice(1).map(({ issueKey, started, timeSpentSeconds }) => ({
+        issueKey,
+        startedMs: new Date(started).getTime(),
+        timeSpentSeconds
+      }))
+    ).toEqual([
+      { issueKey: OTHER_TICKET, startedMs: at(10, 0), timeSpentSeconds: 1800 },
+      { issueKey: OTHER_TICKET, startedMs: at(10, 50), timeSpentSeconds: 900 }
+    ])
+  }).pipe(Effect.provide(fake.layer))
+})
+
+// The session's corrected worklog and an ordinary worklog on a third ticket share 10:00-10:30.
+// That half hour is held once, so the other 35 of the session's 65 minutes are still offered.
+it.effect("holds a corrected worklog and coincident ordinary time once", () => {
+  const fake = makeFakeHeadless(baseOptions())
+  const jiraOnly = { clockify: false, jira: true }
+  return Effect.gen(function*() {
+    yield* TestClock.setTime(HISTORICAL_NOW)
+    expect(yield* confirm(yield* readPlan, { ticketKey: OTHER_TICKET, seconds: 1800, targets: jiraOnly }))
+      .toMatchObject({ _tag: "Written" })
+    const corrected = fake.world.jiraWorklogs[0]!
+    fake.world.setJiraWorklogs({
+      [OTHER_TICKET]: [{
+        id: "wl-created-0",
+        started: corrected.started,
+        timeSpentSeconds: 1800,
+        comment: corrected.comment
+      }],
+      "PROJ-7000": [{ id: "wl-ordinary", started: iso(at(10, 0)), timeSpentSeconds: 1800, comment: "pairing" }]
+    })
+    yield* reviewSeeded
+    expect(yield* confirm(yield* readPlan, { targets: jiraOnly })).toMatchObject({ _tag: "Written" })
+    expect(
+      fake.world.jiraWorklogs.filter(({ issueKey }) => issueKey === TICKET).map(({ started, timeSpentSeconds }) => ({
+        startedMs: new Date(started).getTime(),
+        timeSpentSeconds
+      }))
+    ).toEqual([{ startedMs: at(10, 30), timeSpentSeconds: 2100 }])
+  }).pipe(Effect.provide(fake.layer))
+})
+
 it.effect("uses the same durable partial seconds in preview and confirmation after a server restart", () => {
   const first = makeFakeHeadless(baseOptions())
   return Effect.gen(function*() {

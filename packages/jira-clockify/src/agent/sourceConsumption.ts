@@ -28,6 +28,10 @@ interface Span {
   readonly endMs: number
 }
 
+interface SessionBlock extends Span {
+  readonly sourceStartMs?: number | undefined
+}
+
 /** Milliseconds the spans cover together, each instant once. */
 const unionMs = (spans: ReadonlyArray<Span>): number => {
   let coveredMs = 0
@@ -173,21 +177,23 @@ export const otherTicketIntervals = (
 }
 
 /**
- * Where entries the ledger binds to a session row sit now, when they were saved under another ticket
- * or none. Placement leaves these minutes out, so a top-up never lands over a corrected entry. Their
- * seconds are accounted by `consumptionForBlocks`; these spans only say where they are.
+ * Where entries the ledger binds to a session row sit now, outside the row a write lands on
+ * (`placedRowId`, the session's own row unless the write is retargeted). The placed row's entries are
+ * already its own cover, so placement leaves only these other minutes out, and a top-up never lands
+ * over a corrected entry.
  */
 export const boundElsewhereIntervals = (
   recorded: ReadonlyArray<RecordedRow>,
   rowId: string,
-  resolved: ReadonlyArray<ResolvedEntry> = []
+  resolved: ReadonlyArray<ResolvedEntry> = [],
+  placedRowId: string = rowId
 ): ReadonlyArray<CoveredInterval> => {
   const bound = new Map(
     resolved.filter((entry) => entry.rowId === rowId).map((entry) => [`${entry.source}\u0000${entry.id}`, entry])
   )
   const seen = new Set<string>()
   return recorded.flatMap((row) =>
-    `${row.day}:${row.ticketKey}` === rowId ?
+    `${row.day}:${row.ticketKey}` === placedRowId ?
       [] :
       row.intervals.flatMap(({ entry }) => {
         if (entry === undefined) return []
@@ -251,18 +257,14 @@ const markedEntries = (
  * then provider-time overlap. Each marker chooses one block so a long edited entry cannot consume
  * two genuinely separate stretches.
  */
-export const consumptionForBlocks = (
+const assignedEntries = (
   recorded: ReadonlyArray<RecordedRow>,
   rowId: string,
-  blocks: ReadonlyArray<{
-    readonly startMs: number
-    readonly endMs: number
-    readonly sourceStartMs?: number | undefined
-  }>,
-  sides: { readonly clockify: boolean; readonly jira: boolean } = { clockify: true, jira: true },
-  resolved: ReadonlyArray<ResolvedEntry> = []
-): ReadonlyArray<ConsumedSeconds> => {
-  const result = blocks.map((): ConsumedSeconds => ({ clockify: 0, jira: 0 }))
+  blocks: ReadonlyArray<SessionBlock>,
+  sides: { readonly clockify: boolean; readonly jira: boolean },
+  resolved: ReadonlyArray<ResolvedEntry>
+): ReadonlyArray<{ readonly index: number; readonly entry: MarkedEntry }> => {
+  const assigned: Array<{ readonly index: number; readonly entry: MarkedEntry }> = []
   for (const entry of markedEntries(recorded, resolved)) {
     if (entry.rowId !== rowId || !sides[entry.source]) continue
     let index = -1
@@ -295,12 +297,55 @@ export const consumptionForBlocks = (
         }
       }
     }
+    if (index >= 0 && index < blocks.length) assigned.push({ index, entry })
+  }
+  return assigned
+}
+
+const sumByBlock = (
+  blocks: ReadonlyArray<SessionBlock>,
+  assigned: ReadonlyArray<{ readonly index: number; readonly entry: MarkedEntry }>,
+  seconds: (entry: MarkedEntry, block: SessionBlock) => number
+): ReadonlyArray<ConsumedSeconds> => {
+  const result = blocks.map((): ConsumedSeconds => ({ clockify: 0, jira: 0 }))
+  for (const { entry, index } of assigned) {
     const current = result[index]
-    if (index < 0 || current === undefined) continue
-    result[index] = { ...current, [entry.source]: current[entry.source] + entry.seconds }
+    const block = blocks[index]
+    if (current === undefined || block === undefined) continue
+    result[index] = { ...current, [entry.source]: current[entry.source] + seconds(entry, block) }
   }
   return result
 }
+
+/** Corrected seconds per block: every bound entry's whole duration, wherever it sits now. */
+export const consumptionForBlocks = (
+  recorded: ReadonlyArray<RecordedRow>,
+  rowId: string,
+  blocks: ReadonlyArray<SessionBlock>,
+  sides: { readonly clockify: boolean; readonly jira: boolean } = { clockify: true, jira: true },
+  resolved: ReadonlyArray<ResolvedEntry> = []
+): ReadonlyArray<ConsumedSeconds> =>
+  sumByBlock(blocks, assignedEntries(recorded, rowId, blocks, sides, resolved), (entry) => entry.seconds)
+
+/**
+ * The part of each block's corrected seconds that its bound entries do not sit inside the block for.
+ * Callers count the in-block part as covered minutes, unioned with every other entry there, and add
+ * this remainder: a corrected entry moved away still consumes its credit, and one coinciding with
+ * another entry counts once.
+ */
+export const correctedOutsideBlocks = (
+  recorded: ReadonlyArray<RecordedRow>,
+  rowId: string,
+  blocks: ReadonlyArray<SessionBlock>,
+  sides: { readonly clockify: boolean; readonly jira: boolean },
+  resolved: ReadonlyArray<ResolvedEntry>
+): ReadonlyArray<ConsumedSeconds> =>
+  sumByBlock(blocks, assignedEntries(recorded, rowId, blocks, sides, resolved), (entry, block) =>
+    Math.max(
+      0,
+      entry.seconds -
+        Math.max(0, Math.min(block.endMs, entry.entryEndMs) - Math.max(block.startMs, entry.entryStartMs)) / 1000
+    ))
 
 /** Rebuild corrected-ticket consumption from provider entries, preserving sides not read. */
 export const reconcile = (

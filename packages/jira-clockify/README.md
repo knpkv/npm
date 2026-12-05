@@ -166,8 +166,9 @@ again, and a top-up lands only in minutes no entry covers. Minutes two entries b
 once, on the other ticket and on the session's own. This holds after review too: `jcf sync review`
 lets the window be written, it does not make the other ticket's time count less. Entries linked to a
 session (jcf's own writes, read back by ID) are counted on their own instead, and a top-up still
-lands around where they sit now, even after one was moved to another ticket. Old entries with a
-session marker are ordinary time like any other.
+lands around where they sit now, even after one was moved to another ticket. A row confirmed onto
+another ticket also steps around the session's own entries. A corrected entry and ordinary time over
+the same minutes count once. Old entries with a session marker are ordinary time like any other.
 
 Worth being exact about what "only those" means, because it is a _local read_ boundary and a
 _disclosure_ boundary, and they are not in the same place. Claude names each project directory after
@@ -477,7 +478,9 @@ provider APIs offer no atomic protection from external edits between re-read and
 Changing tickets creates a replacement before deleting the original. Before POST, the private
 ledger stores a `Pending` replacement intent containing the provider/account scope, original entry
 ID and ticket, and requested ticket, bounds and description. The returned replacement ID is persisted
-before verification. A verified replacement retains the original session claim, or is remembered as
+before verification. jcf verifies the replacement by reading it back by ID and checking it matches
+the request; a replacement that cannot be read back, or reads back as something else, keeps the
+original and leaves the intent held. A verified replacement retains the original session claim, or is remembered as
 ordinary provider time, before DELETE. Deleting the original atomically releases its tracking and
 clears the intent. The provider/account scope and intent stay in the owner-only ledger. Entry IDs,
 ticket, bounds and description appear in the authenticated saved-entry snapshot; HTTP responses

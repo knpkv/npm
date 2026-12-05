@@ -211,7 +211,9 @@ const confirmAgainst = (
         ...SourceConsumption.boundElsewhereIntervals(
           [...executionRows, ...unlinkedRows],
           evidence.rowId,
-          refreshed.sourceEntries
+          refreshed.sourceEntries,
+          // A retargeted write lands on another row: the session's own row is then elsewhere too.
+          `${freshPrepared.day}:${freshPrepared.ticketKey}`
         )
       ]
     ))

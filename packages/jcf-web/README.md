@@ -170,8 +170,8 @@ Two things may be overruled, and both are said out loud in what gets written:
   only until its provider operation finishes and does not publish a watch resume cursor.
 - Reconciliation only adds. Nothing is deleted unless you delete it yourself: the saved-entry editor
   edits a Jira worklog or Clockify entry, moves it to another ticket, or — after a second, explicit
-  confirmation — deletes it. A ticket change creates the replacement before deleting the original; if
-  the original cannot be removed, both entry ids are reported and the original may still exist.
+  confirmation — deletes it. A ticket change creates the replacement, reads it back by ID, and only then deletes
+  the original; if the replacement does not read back as written, or the original cannot be removed, both entry ids are reported and the original may still exist.
   Deleting an entry releases its session claim, so that time is suggested again; moving one carries
   the claim to the replacement, so the time is not offered twice. Moves persist an intent before
   create: uncertain or partial results remain held across restart and retries cannot POST another

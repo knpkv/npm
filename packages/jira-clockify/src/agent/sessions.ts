@@ -1300,12 +1300,12 @@ export const buildSessionProposals = (
       const clockifySeconds = existing?.clockifySeconds ?? 0
       const jiraSeconds = existing?.jiraSeconds ?? 0
       const sourceRowId = `${credit.day}:${credit.ticketKey}`
-      const heldByBlock = SourceConsumption.consumptionForBlocks(
+      const correctedOutside = SourceConsumption.correctedOutsideBlocks(
         consumptionRows,
         sourceRowId,
         credit.blocks,
         sides,
-        options.sourceEntries
+        options.sourceEntries ?? []
       )
       const ambiguousClockify = SourceConsumption.unlinkedClockifyOverlaps(
         credit.blocks,
@@ -1323,11 +1323,21 @@ export const buildSessionProposals = (
             Math.min(block.endMs, interval.endMs) > Math.max(block.startMs, interval.startMs)
           )
         )
+      // Placement also steps around entries bound to this session under another ticket.
+      const boundElsewhere = SourceConsumption.boundElsewhereIntervals(
+        consumptionRows,
+        sourceRowId,
+        options.sourceEntries
+      ).filter((interval) =>
+        credit.blocks.some((block) => Math.min(block.endMs, interval.endMs) > Math.max(block.startMs, interval.startMs))
+      )
+      const coveredElsewhere = [...elsewhere, ...boundElsewhere]
       const blocks: ReadonlyArray<CreditedBlock> = credit.blocks.map((block, index) => {
-        const corrected = heldByBlock[index] ?? { clockify: 0, jira: 0 }
+        // Minutes any entry covers count once; a corrected entry moved out of the block adds the rest.
+        const corrected = correctedOutside[index] ?? { clockify: 0, jira: 0 }
         const held = {
-          clockify: corrected.clockify + SourceConsumption.coveredBeyond(block, own, elsewhere, "clockify"),
-          jira: corrected.jira + SourceConsumption.coveredBeyond(block, own, elsewhere, "jira")
+          clockify: corrected.clockify + SourceConsumption.coveredBeyond(block, own, coveredElsewhere, "clockify"),
+          jira: corrected.jira + SourceConsumption.coveredBeyond(block, own, coveredElsewhere, "jira")
         }
         return {
           ...block,
@@ -1344,14 +1354,6 @@ export const buildSessionProposals = (
       // Overlapping entries on this ticket count once toward its day.
       const ordinaryClockifySeconds = clockifySeconds - SourceConsumption.overlapExcessSeconds(own, "clockify")
       const ordinaryJiraSeconds = jiraSeconds - SourceConsumption.overlapExcessSeconds(own, "jira")
-      // Placement also steps around entries bound to this session under another ticket.
-      const boundElsewhere = SourceConsumption.boundElsewhereIntervals(
-        consumptionRows,
-        sourceRowId,
-        options.sourceEntries
-      ).filter((interval) =>
-        credit.blocks.some((block) => Math.min(block.endMs, interval.endMs) > Math.max(block.startMs, interval.startMs))
-      )
       return {
         ticketKey: credit.ticketKey,
         day: credit.day,
@@ -1365,7 +1367,7 @@ export const buildSessionProposals = (
         clockifySeconds,
         jiraSeconds,
         recordedIntervals: own,
-        coveredElsewhere: [...elsewhere, ...boundElsewhere],
+        coveredElsewhere,
         // Zero for a side that is out of scope, never the whole day: its tally was not read, so the
         // only defensible statement about its gap is that this run makes none.
         clockifyDelta: sides.clockify ? gap(credit.seconds, ordinaryClockifySeconds + correctedClockifySeconds, 1) : 0,

@@ -538,16 +538,37 @@ export const layer = Layer.effect(
         description
       }
       yield* identifyReplacement(input.expected, snapshot.scope, knownReplacement)
+      // The create response alone does not prove the entry exists: read it back by ID before the
+      // binding moves to it and the original is deleted.
+      const readBack = yield* snapshot.client.getTimeEntry(snapshot.auth.workspaceId, saved.id, undefined).pipe(
+        Effect.mapError((cause) =>
+          new SavedEntryError({
+            reason: "partial",
+            message:
+              "A Clockify replacement was created but could not be verified; the original was retained. Refresh before retrying.",
+            replacement: knownReplacement,
+            cause
+          })
+        )
+      )
+      if (readBack.timeInterval.end == null) {
+        return yield* new SavedEntryError({
+          reason: "partial",
+          message: "Clockify returned an unexpected replacement; the original was retained. Refresh before retrying.",
+          replacement: knownReplacement
+        })
+      }
       const replacement: RecordedEntry = {
-        id: saved.id,
+        id: readBack.id,
         source: "clockify",
-        ticketKey: parseTicketKey(saved.description),
-        startMs: yield* instant(saved.timeInterval.start),
-        endMs: yield* instant(saved.timeInterval.end),
-        description: saved.description
+        ticketKey: parseTicketKey(readBack.description),
+        startMs: yield* instant(readBack.timeInterval.start),
+        endMs: yield* instant(readBack.timeInterval.end),
+        description: readBack.description
       }
       if (
-        saved.userId !== snapshot.auth.userId || saved.workspaceId !== snapshot.auth.workspaceId ||
+        readBack.id !== saved.id ||
+        readBack.userId !== snapshot.auth.userId || readBack.workspaceId !== snapshot.auth.workspaceId ||
         replacement.ticketKey !== ticketKey || replacement.startMs !== input.startMs ||
         replacement.endMs !== input.endMs || replacement.description !== description
       ) {
