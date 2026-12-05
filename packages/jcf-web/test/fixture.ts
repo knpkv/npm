@@ -46,6 +46,7 @@ export const fixtureWeek = (monday = "2026-09-07", scope: WeekPlanResponse["scop
         clockifyDelta: scope === "jira" ? 0 : 7200,
         jiraDelta: scope === "clockify" ? 0 : 7200,
         confidence: null,
+        coveredElsewhere: [],
         maxSeconds: 7200,
         sessionCount: 2,
         signal: "branch"

@@ -122,6 +122,7 @@ jcf timer edit
 
 jcf issue list --json
 jcf sync reconcile
+jcf sync review
 
 jcf auth status
 jcf config show

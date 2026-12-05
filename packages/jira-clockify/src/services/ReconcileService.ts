@@ -37,6 +37,7 @@ import * as Path from "effect/Path"
 import * as Predicate from "effect/Predicate"
 import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
+import * as Semaphore from "effect/Semaphore"
 import {
   activeWindows,
   type AgentChoice,
@@ -60,7 +61,7 @@ import { localDay, nextLocalMidnight, splitIntervalByLocalDay } from "../utils/t
 import { AgentSessionReader } from "./AgentSessionReader.js"
 import { ConfigService } from "./ConfigService.js"
 import { HomeDirectory } from "./HomeDirectory.js"
-import { postJiraWorklog } from "./internal/JiraWorklogPost.js"
+import { postedCommentDocument, postedSeconds, postJiraWorklog } from "./internal/JiraWorklogPost.js"
 import { retryTransport } from "./internal/retryTransport.js"
 import { JiraAccess } from "./JiraAccess.js"
 import { readJiraDeletionEvidence } from "./ProviderDeletion.js"
@@ -70,16 +71,25 @@ import {
   type JiraWriteState,
   make as makeProviderSnapshots
 } from "./ProviderSnapshots.js"
-import { jiraWorklogDescription, type RecordedEntry } from "./SavedEntries.js"
+import { jiraCreatedAtMs, jiraWorklogText, type RecordedEntry } from "./SavedEntries.js"
 import {
   type AttributionChoice,
   type CandidateFact,
   SessionAttributor,
   type SessionDescribeAnswer
 } from "./SessionAttributor.js"
-import { checkUpdate, reviewWindow, type SourceBinding, type SourceIdentity, SourceLedger } from "./SourceLedger.js"
+import {
+  checkUpdate,
+  entryFingerprint,
+  type LedgerFile as SourceLedgerFile,
+  reviewWindow,
+  type SourceBinding,
+  type SourceIdentity,
+  SourceLedger,
+  type SourceWindow
+} from "./SourceLedger.js"
 import { candidateFact, type RankingFacts, readRankingFacts, ticketPriority } from "./TicketRanking.js"
-import { type JiraWorklogOutcome, TimerService } from "./TimerService.js"
+import { type JiraWorklogOutcome, TimerService, type WorklogParams } from "./TimerService.js"
 
 export type { RecordedEntry } from "./SavedEntries.js"
 
@@ -469,11 +479,72 @@ export interface RefreshRecordedOptions {
   /** Jira issues that must be read directly even when its eventually consistent JQL omits them. */
   readonly jiraIssueKeys?: ReadonlyArray<string> | undefined
   /**
-   * Review provider windows in memory and persist nothing. Set by a narrowed preview: its partial
-   * attribution misses the source markers of skipped tickets, and recording that view would mark
-   * their entries ordinary and block the next real write.
+   * Review provider windows in memory and persist nothing. Set by a narrowed preview: it attributes
+   * only some tickets, and recording that partial view as reviewed would let a later real write skip
+   * the review of entries it never showed.
    */
   readonly previewLedger?: boolean | undefined
+}
+
+/**
+ * How the review command treats one provider entry it shows. Only `ordinary` entries are marked
+ * reviewed: a `linked` entry is already bound to a session, and an `outside` entry starts outside the
+ * window and is shown for context only. A source marker in the text makes no difference.
+ */
+export type ReviewStatus = "ordinary" | "linked" | "outside"
+
+/** One provider entry as the review command shows it. */
+export interface ReviewEntry {
+  readonly id: string
+  readonly ticketKey: string | null
+  readonly startMs: number
+  readonly endMs: number
+  readonly description: string | null
+  /** What marking it reviewed records: its {@link entryFingerprint}, over the exact stored text. */
+  readonly fingerprint: string
+  readonly status: ReviewStatus
+}
+
+/** One provider's entries over a window, read for a person's private review. */
+export interface ProviderReview {
+  readonly window: SourceWindow
+  /** The Clockify scope an older ledger may still carry; checked again when the window is marked. */
+  readonly legacyScope: string | undefined
+  readonly entries: ReadonlyArray<ReviewEntry>
+}
+
+/**
+ * Classify a window's provider entries for review, ordered by start then id.
+ *
+ * @internal
+ */
+export const classifyReviewEntries = (
+  entries: ReadonlyArray<RecordedEntry>,
+  window: SourceWindow,
+  bindings: ReadonlyArray<SourceBinding>
+): ReadonlyArray<ReviewEntry> => {
+  const bound = new Set(
+    bindings.filter((binding) => binding.provider === window.provider && binding.scope === window.scope)
+      .map((binding) => binding.entryId)
+  )
+  const status = (entry: RecordedEntry): ReviewStatus =>
+    bound.has(entry.id)
+      ? "linked"
+      : entry.startMs < window.fromMs || entry.startMs >= window.toMs
+      ? "outside"
+      : "ordinary"
+  return [...new Map(entries.filter((entry) => entry.source === window.provider).map((entry) => [entry.id, entry]))
+    .values()]
+    .map((entry) => ({
+      id: entry.id,
+      ticketKey: entry.ticketKey,
+      startMs: entry.startMs,
+      endMs: entry.endMs,
+      description: entry.description,
+      fingerprint: entryFingerprint(entry),
+      status: status(entry)
+    }))
+    .sort((a, b) => a.startMs - b.startMs || a.id.localeCompare(b.id))
 }
 
 export interface ReconcileServiceContract {
@@ -584,6 +655,20 @@ export interface ReconcileServiceContract {
       readonly sides?: ReconcileSides | undefined
     }
   ) => Effect.Effect<SessionProposalReport, ReconcileError>
+  /**
+   * Read one provider's entries over the period for a person's private review. Reads only; the
+   * window is marked by {@link markReviewed} once the person confirmed what was shown.
+   */
+  readonly reviewEntries: (
+    period: ReconcilePeriod,
+    provider: "clockify" | "jira"
+  ) => Effect.Effect<ProviderReview, ReconcileError>
+  /**
+   * Mark a window reviewed exactly as it was shown. Reads the window again first and refuses when an
+   * entry was added, removed, moved, edited or relinked since, so a person only ever clears what they saw.
+   * Only the review command calls this, after the person typed the entry count.
+   */
+  readonly markReviewed: (review: ProviderReview) => Effect.Effect<void, ReconcileError>
 }
 
 export class ReconcileService extends Context.Service<ReconcileService, ReconcileServiceContract>()(
@@ -800,6 +885,10 @@ export const layer = Layer.effect(
     const sessionReader = yield* AgentSessionReader
     const attributor = yield* SessionAttributor
     const sourceLedger = yield* SourceLedger
+    // One ledger reader at a time in this process: a scan's ledger read, provider read and window
+    // check, or a review confirmation's re-read and mark, finish before the next one starts, so a
+    // window is never checked against a read another scan or review has already moved on.
+    const ledgerPermit = yield* Semaphore.make(1)
 
     const provideGuard = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
@@ -1154,10 +1243,10 @@ export const layer = Layer.effect(
                 ticketKey: issueKey,
                 startMs: startedMs,
                 endMs: endedMs,
-                description: yield* Schema.decodeUnknownEffect(Schema.UndefinedOr(Schema.Json))(wl.comment).pipe(
-                  Effect.flatMap(jiraWorklogDescription),
+                ...(yield* Schema.decodeUnknownEffect(Schema.UndefinedOr(Schema.Json))(wl.comment).pipe(
+                  Effect.flatMap(jiraWorklogText),
                   Effect.mapError((cause) => new ReconcileError({ message: cause.message, cause }))
-                )
+                ))
               }
             // Clockify and session evidence use local calendar slices. Apply the same accounting
             // policy to Jira's duration even though Jira stores it as one start-day worklog, or a
@@ -1240,11 +1329,11 @@ export const layer = Layer.effect(
      * A non-2xx response therefore remains uncertain even when its numeric status is 404.
      */
     const readClockifyBinding = (
-      binding: SourceBinding,
+      entryId: string,
       snapshot: ClockifyWriteSnapshot
     ): Effect.Effect<typeof ClockifyApi.GetTimeEntry200.Type, ReconcileError> =>
       snapshot.client.httpClient.execute(
-        HttpClientRequest.get(`/v1/workspaces/${snapshot.auth.workspaceId}/time-entries/${binding.entryId}`).pipe(
+        HttpClientRequest.get(`/v1/workspaces/${snapshot.auth.workspaceId}/time-entries/${entryId}`).pipe(
           HttpClientRequest.setUrlParam("hydrated", "false")
         )
       ).pipe(
@@ -1276,7 +1365,7 @@ export const layer = Layer.effect(
       const current = currentEntries.find((entry) => entry.source === binding.provider && entry.id === binding.entryId)
       if (current !== undefined) return Effect.succeed({ _tag: "Present", entry: current })
       const read = binding.provider === "clockify"
-        ? readClockifyBinding(binding, clockifySnapshot).pipe(
+        ? readClockifyBinding(binding.entryId, clockifySnapshot).pipe(
           Effect.flatMap((entry) => {
             const start = entry.timeInterval.start
             const end = entry.timeInterval.end
@@ -1387,13 +1476,10 @@ export const layer = Layer.effect(
         const stored = yield* sourceLedger.read.pipe(
           Effect.mapError((cause) => new ReconcileError({ message: cause.message, cause }))
         )
-        const hasMarker = sourceEntries.some((entry) =>
-          entry.description !== null && SourceConsumption.markers(entry.description).length > 0
-        )
         const mayBeBound = sourceEntries.some((entry) =>
           stored.bindings.some((binding) => binding.provider === sourceProvider && binding.entryId === entry.id)
         )
-        if (!hasMarker && !mayBeBound) return { _tag: "Ordinary" }
+        if (!mayBeBound) return { _tag: "Ordinary" }
 
         if (jiraSnapshot === null) {
           return {
@@ -1409,14 +1495,8 @@ export const layer = Layer.effect(
         const verifiedSource = stored.bindings.filter((binding) =>
           binding.provider === sourceProvider && binding.scope === sourceScope && sourceIds.has(binding.entryId)
         )
-        if (
-          verifiedSource.length === 0 ||
-          sourceEntries.some((entry) =>
-            entry.description !== null && SourceConsumption.markers(entry.description).length > 0 &&
-            !verifiedSource.some((binding) => binding.entryId === entry.id)
-          )
-        ) {
-          return { _tag: "Refused", message: "Direction source marker is not verified by the private ledger" }
+        if (verifiedSource.length === 0) {
+          return { _tag: "Refused", message: "Direction source entry is not a jcf write linked in the private ledger" }
         }
         const sourceKeys = new Map(
           verifiedSource.map((binding) => [
@@ -1564,6 +1644,116 @@ export const layer = Layer.effect(
       )
     }
 
+    /**
+     * A by-hand write (web manual entry, classic copy) has no session to bind to, so the next scan
+     * would see an entry it does not know, and within days already reviewed that holds. Note it, read
+     * back exactly as a scan reads it, as known ordinary time. The write already happened: a failed note is a warning, never a
+     * failed write a caller might retry. The entry then counts like one added by hand: it holds within
+     * days already reviewed until `jcf sync review`, and on later days it is ordinary unknown time.
+     */
+    const noteOwnWrite = Effect.fn("ReconcileService.noteOwnWrite")(
+      function*(provider: "clockify" | "jira", scope: string, entry: RecordedEntry) {
+        yield* sourceLedger.noteOwnWrite(provider, scope, {
+          entryId: entry.id,
+          startMs: entry.startMs,
+          fingerprint: entryFingerprint(entry)
+        })
+      }
+    )
+
+    const ownWriteUnnoted = Effect.fn("ReconcileService.ownWriteUnnoted")(function*(cause: unknown) {
+      yield* Effect.logWarning(
+        "jcf wrote this entry but could not note it; it counts like one added by hand: within days already reviewed it holds until `jcf sync review`, on later days it is ordinary time",
+        cause
+      )
+    })
+
+    /**
+     * Notes a by-hand Jira worklog only when it is provably the one just posted: the Jira login is the
+     * one read before the POST and still current after it, and the worklog read back through that
+     * login still has the posted start (to the millisecond), duration and comment. Anything else (another site, an edit
+     * in between, no ID) is left unnoted and counts like an entry added by hand.
+     */
+    const noteOwnJiraWrite = Effect.fn("ReconcileService.noteOwnJiraWrite")(
+      function*(pinned: JiraWriteSnapshot | null, params: WorklogParams, entryId: string | undefined) {
+        if (entryId === undefined || entryId === "") return yield* ownWriteUnnoted("Jira returned no worklog ID")
+        if (pinned === null) return yield* ownWriteUnnoted("Jira account unverified")
+        const after = (yield* jiraWriteState).snapshot
+        if (after === null || after.ledgerScope !== pinned.ledgerScope || after.heldScope !== pinned.heldScope) {
+          return yield* ownWriteUnnoted("The Jira account changed during the write")
+        }
+        const worklog = toRawWorklog(yield* pinned.client.getWorklog(params.ticketKey, entryId, undefined))
+        if (
+          worklog === null || !isReadableWorklog(worklog) || worklog.id !== entryId ||
+          worklog.author.accountId !== pinned.accountId
+        ) return yield* ownWriteUnnoted("Jira returned an incomplete worklog")
+        const startMs = new Date(worklog.started).getTime()
+        const comment = yield* Schema.decodeUnknownEffect(Schema.UndefinedOr(Schema.Json))(worklog.comment)
+        const text = yield* jiraWorklogText(comment)
+        if (
+          startMs !== params.startedAt.getTime() ||
+          worklog.timeSpentSeconds !== postedSeconds(params.durationSeconds) ||
+          text.evidence !== (yield* jiraWorklogText(postedCommentDocument(params.comment))).evidence
+        ) return yield* ownWriteUnnoted("The Jira worklog changed after it was posted")
+        yield* noteOwnWrite("jira", pinned.ledgerScope, {
+          id: worklog.id,
+          source: "jira",
+          ticketKey: params.ticketKey,
+          startMs,
+          endMs: startMs + worklog.timeSpentSeconds * 1000,
+          ...text
+        })
+      },
+      Effect.catch(ownWriteUnnoted)
+    )
+
+    /**
+     * Reads a just-posted Jira worklog back by its ID through the login that posted it, before any
+     * binding is written. Succeeds only when it is this write: same ID and account, the posted start to
+     * the millisecond, duration and comment. The success carries Jira's creation time when Jira gives a
+     * usable one. Any failure leaves the binding unwritten, so the caller keeps the write intent pending.
+     */
+    const readBackJiraWrite = Effect.fn("ReconcileService.readBackJiraWrite")(
+      function*(pinned: JiraWriteSnapshot, params: WorklogParams, entryId: string) {
+        const value = yield* pinned.client.getWorklog(params.ticketKey, entryId, undefined)
+        const worklog = toRawWorklog(value)
+        if (
+          worklog === null || !isReadableWorklog(worklog) || worklog.id !== entryId ||
+          worklog.author.accountId !== pinned.accountId
+        ) return yield* new ReconcileError({ message: "Jira returned an incomplete worklog" })
+        const comment = yield* Schema.decodeUnknownEffect(Schema.UndefinedOr(Schema.Json))(worklog.comment)
+        const text = yield* jiraWorklogText(comment)
+        if (
+          new Date(worklog.started).getTime() !== params.startedAt.getTime() ||
+          worklog.timeSpentSeconds !== postedSeconds(params.durationSeconds) ||
+          text.evidence !== (yield* jiraWorklogText(postedCommentDocument(params.comment))).evidence
+        ) return yield* new ReconcileError({ message: "The Jira worklog read back differs from the one posted" })
+        return jiraCreatedAtMs(value.created)
+      }
+    )
+
+    /**
+     * Reads a just-created Clockify entry back by its ID, before any binding is written. Succeeds only
+     * when it is this write: same ID, user and workspace, the posted start and end (Clockify keeps whole
+     * seconds) and the posted description.
+     */
+    const readBackClockifyWrite = Effect.fn("ReconcileService.readBackClockifyWrite")(
+      function*(
+        snapshot: ClockifyWriteSnapshot,
+        entryId: string,
+        posted: { readonly start: Date; readonly end: Date; readonly description: string }
+      ) {
+        const entry = yield* readClockifyBinding(entryId, snapshot)
+        const second = (value: string | null | undefined) => Math.floor(new Date(value ?? "").getTime() / 1000)
+        if (
+          entry.id !== entryId || entry.userId !== snapshot.auth.userId ||
+          entry.workspaceId !== snapshot.auth.workspaceId || entry.description !== posted.description ||
+          second(entry.timeInterval.start) !== Math.floor(posted.start.getTime() / 1000) ||
+          second(entry.timeInterval.end) !== Math.floor(posted.end.getTime() / 1000)
+        ) return yield* new ReconcileError({ message: "The Clockify entry read back differs from the one created" })
+      }
+    )
+
     const applyToJiraUnGuarded = (
       ticketKey: string,
       day: string,
@@ -1582,8 +1772,8 @@ export const layer = Layer.effect(
         if (!(yield* sourceScopeIsCurrent(source))) {
           return { _tag: "Failed", message: "The source provider account changed since this direction was read" }
         }
-        const state = source === undefined ? undefined : yield* jiraWriteState
-        const snapshot = state?.snapshot ?? null
+        const state = yield* jiraWriteState
+        const snapshot = state.snapshot
         const identity: SourceIdentity | undefined = source === undefined || snapshot === null ? undefined : {
           rowId: source.rowId,
           sourceStartMs: source.sourceStartMs,
@@ -1595,7 +1785,7 @@ export const layer = Layer.effect(
           scope: snapshot.ledgerScope
         }
         if (source !== undefined && identity === undefined) {
-          return state?.availability === "not-logged-in"
+          return state.availability === "not-logged-in"
             ? { _tag: "NotLoggedIn" }
             : { _tag: "VerificationUnavailable" }
         }
@@ -1637,10 +1827,15 @@ export const layer = Layer.effect(
           durationSeconds: seconds,
           comment: comment !== undefined && comment.trim() !== "" ? comment.trim() : "Reconciled from Clockify"
         }
+        // The verified client posts and reads back, so a login switched mid-write cannot redirect the
+        // POST to another site while the read-back still checks the first one.
         const posted = writeSnapshot === null
           ? yield* timer.logWorklog(params)
           : yield* postJiraWorklog(writeSnapshot.client, params)
-        if (identity === undefined) return posted
+        if (identity === undefined) {
+          if (posted._tag === "Posted") yield* noteOwnJiraWrite(snapshot, params, posted.entryId)
+          return posted
+        }
         if (posted._tag === "NotLoggedIn") {
           const released = yield* Effect.result(sourceLedger.release(identity))
           return released._tag === "Failure"
@@ -1661,25 +1856,19 @@ export const layer = Layer.effect(
             message: "Jira may have written time without returning an entry ID; manual recovery required"
           }
         }
-        // An exact provider read may add a Jira-clock checkpoint; its failure cannot undo a confirmed POST.
-        const createdAtMs = writeSnapshot === null
+        // Only an entry read back as this write is bound. An unproved one stays a pending intent, which
+        // refuses a retry of the same source until someone reconciles it by hand.
+        const readBack = writeSnapshot === null
           ? undefined
-          : yield* writeSnapshot.client.getWorklog(ticketKey, posted.entryId, undefined).pipe(
-            Effect.flatMap((worklog) => {
-              const value = worklog.created === undefined ? NaN : new Date(worklog.created).getTime()
-              const valid = worklog.id === posted.entryId &&
-                worklog.author?.accountId === writeSnapshot.accountId &&
-                Number.isSafeInteger(value) && value >= 0
-              return valid
-                ? Effect.succeed(value)
-                : Effect.logWarning("Jira creation checkpoint is incomplete; deletion reconciliation stays held")
-                  .pipe(Effect.as(undefined))
-            }),
-            Effect.catch(() =>
-              Effect.logWarning("Jira creation checkpoint is unavailable; deletion reconciliation stays held")
-                .pipe(Effect.as(undefined))
-            )
-          )
+          : yield* Effect.result(readBackJiraWrite(writeSnapshot, params, posted.entryId))
+        if (readBack === undefined || readBack._tag === "Failure") {
+          yield* Effect.logWarning("Jira wrote time that could not be read back as this write", readBack?.failure)
+          return {
+            _tag: "Failed",
+            message: "Jira wrote time but could not read it back as this write; manual recovery required"
+          }
+        }
+        const createdAtMs = readBack.success
         const bound = yield* Effect.result(sourceLedger.bind(identity, posted.entryId, createdAtMs))
         return bound._tag === "Failure"
           ? { _tag: "Failed", message: "Jira wrote time but its private binding failed; manual recovery required" }
@@ -1771,11 +1960,12 @@ export const layer = Layer.effect(
           }
           return yield* new ReconcileError({ message: "The Clockify account changed before the write" })
         }
+        const description = `[${ticketKey}] ${
+          note !== undefined && note.trim() !== "" ? note.trim() : "Reconciled from Jira"
+        }`
         const created = yield* current.client.createTimeEntry(current.auth.workspaceId, {
           payload: {
-            description: `[${ticketKey}] ${
-              note !== undefined && note.trim() !== "" ? note.trim() : "Reconciled from Jira"
-            }`,
+            description,
             start: start.toISOString(),
             end: end.toISOString(),
             // Stated, not left to Clockify's own default. `jcf timer start` already sends it, so
@@ -1788,6 +1978,15 @@ export const layer = Layer.effect(
           Effect.mapError((e) => new ReconcileError({ message: `Clockify create failed: ${e.message}`, cause: e }))
         )
         if (identity !== undefined) {
+          // Only an entry read back as this write is bound; an unproved one stays a pending intent.
+          yield* readBackClockifyWrite(current, created.id, { start, end, description }).pipe(
+            Effect.mapError((cause) =>
+              new ReconcileError({
+                message: "Clockify wrote time but could not read it back as this write; manual recovery required",
+                cause
+              })
+            )
+          )
           yield* sourceLedger.bind(identity, created.id).pipe(
             Effect.mapError((cause) =>
               new ReconcileError({
@@ -1796,7 +1995,20 @@ export const layer = Layer.effect(
               })
             )
           )
+          return true
         }
+        const createdStartMs = new Date(created.timeInterval?.start ?? "").getTime()
+        const createdEndMs = new Date(created.timeInterval?.end ?? "").getTime()
+        yield* Number.isFinite(createdStartMs) && Number.isFinite(createdEndMs) && createdEndMs > createdStartMs
+          ? noteOwnWrite("clockify", current.scope, {
+            id: created.id,
+            source: "clockify",
+            ticketKey: parseTicketKey(created.description),
+            startMs: createdStartMs,
+            endMs: createdEndMs,
+            description: created.description ?? null
+          }).pipe(Effect.catch(ownWriteUnnoted))
+          : ownWriteUnnoted("Clockify returned an incomplete entry")
         return true
       })
 
@@ -2061,9 +2273,14 @@ export const layer = Layer.effect(
       pinnedJiraState?: JiraWriteState,
       /**
        * A Jira tally taken under `pinnedJiraState` earlier in the same read, with the issue keys it
-       * was required to cover. Reused only when it covers every key this refresh needs.
+       * was required to cover and the ledger it was read against. Reused only when it covers every
+       * key this refresh needs and the ledger is unchanged.
        */
-      preReadJira?: { readonly tally: JiraTallyRows; readonly requiredKeys: ReadonlyArray<string> }
+      preReadJira?: {
+        readonly tally: JiraTallyRows
+        readonly requiredKeys: ReadonlyArray<string>
+        readonly ledger: SourceLedgerFile
+      }
     ) {
       const ignoredTickets = new Set((yield* config.get).sessionIgnoredTickets)
       const ignored = [...new Map([
@@ -2085,9 +2302,9 @@ export const layer = Layer.effect(
       const previewLedger = options?.previewLedger === true ? yield* Ref.make(stored) : undefined
       const ensureWindow: typeof sourceLedger.ensureWindow = previewLedger === undefined
         ? sourceLedger.ensureWindow
-        : (window, observed, markerBindings, legacyScope) =>
+        : (window, observed, legacyScope) =>
           Ref.get(previewLedger).pipe(
-            Effect.flatMap((current) => reviewWindow(current, window, observed, markerBindings, legacyScope)),
+            Effect.flatMap((current) => reviewWindow(current, window, observed, legacyScope)),
             Effect.flatMap(checkUpdate),
             Effect.flatMap((next) => Ref.set(previewLedger, next))
           )
@@ -2138,28 +2355,34 @@ export const layer = Layer.effect(
           ...(options?.jiraIssueKeys ?? [])
         ])
       ]
+      // The pre-read ran before this permit, and the tally can settle the review window. Every jcf
+      // write reserves and then binds in the ledger, so an unchanged ledger means no jcf write
+      // landed since; a changed one means Jira is read afresh here.
+      const reusedJira = preReadJira !== undefined && JSON.stringify(preReadJira.ledger) === JSON.stringify(stored)
+        ? preReadJira
+        : undefined
       // Covered means read directly or found holding my time; anything else is read fresh, so reuse
       // is an optimization the result never depends on.
       const covered = new Set([
-        ...(preReadJira?.requiredKeys ?? []),
-        ...(preReadJira?.tally.rows ?? []).map((row) => row.ticketKey),
-        ...(preReadJira?.tally.unseen ?? [])
+        ...(reusedJira?.requiredKeys ?? []),
+        ...(reusedJira?.tally.rows ?? []).map((row) => row.ticketKey),
+        ...(reusedJira?.tally.unseen ?? [])
       ])
       // Keys the pre-read did not cover — usually tickets the agent or a split chose — are read on
       // their own and merged. They held none of my time in the pre-read's search, so their rows
       // cannot duplicate it. If the top-up fails, the refresh falls back to a full read.
       const missingKeys = jiraIssueKeys.filter((key) => !covered.has(key))
-      const topUp = preReadJira === undefined || pinnedJiraState === undefined || missingKeys.length === 0
+      const topUp = reusedJira === undefined || pinnedJiraState === undefined || missingKeys.length === 0
         ? undefined
         : yield* Effect.result(jiraTally(period, missingKeys, jiraSnapshot, "required-only"))
-      const jiraPreRead = preReadJira === undefined || pinnedJiraState === undefined
+      const jiraPreRead = reusedJira === undefined || pinnedJiraState === undefined
         ? undefined
         : missingKeys.length === 0
-        ? preReadJira.tally
+        ? reusedJira.tally
         : topUp?._tag === "Success"
         ? {
-          rows: [...preReadJira.tally.rows, ...topUp.success.rows],
-          unseen: [...preReadJira.tally.unseen, ...topUp.success.unseen]
+          rows: [...reusedJira.tally.rows, ...topUp.success.rows],
+          unseen: [...reusedJira.tally.unseen, ...topUp.success.unseen]
         }
         : undefined
       const [{ jiraUnseen, recorded, unlinkedClockify }, excludedDays] = yield* Effect.all([
@@ -2195,57 +2418,13 @@ export const layer = Layer.effect(
       ]
       for (const [provider, scope] of providerScopes) {
         if (previous.attributed.length === 0) break
+        // A reviewed window is checked again on every run: an entry added, edited or moved since its
+        // review is not what the person cleared, so it holds writes until reviewed again.
         if (scope === null) continue
-        const known = stored.reviewedWindows.some((window) =>
-          window.provider === provider &&
-          window.scope === scope && window.fromMs <= period.from.getTime() && window.toMs >= period.to.getTime()
-        )
-        if (known) continue
         const observed = [...new Map(
           entries.filter((entry) => entry.source === provider)
             .map((entry) => [entry.id, entry])
         ).values()]
-        const markerBindings = observed.flatMap(
-          (entry): ReadonlyArray<SourceIdentity & { readonly entryId: string }> => {
-            const references = entry.description === null ? [] : SourceConsumption.sourceReferences(entry.description)
-            if (references.length !== 1 || entry.ticketKey === null) return []
-            const reference = references[0]
-            if (reference === undefined) return []
-            const sourceCredit = previous.attributed.find((credit) =>
-              `${credit.day}:${credit.ticketKey}` === reference.rowId
-            )
-            if (
-              sourceCredit === undefined ||
-              !sourceCredit.blocks.some((block) =>
-                reference.sourceStartMs >= (block.sourceStartMs ?? block.startMs) &&
-                reference.sourceStartMs < block.endMs
-              )
-            ) return []
-            return [{
-              provider,
-              scope,
-              entryId: entry.id,
-              rowId: reference.rowId,
-              sourceStartMs: reference.sourceStartMs,
-              startMs: entry.startMs,
-              endMs: entry.endMs,
-              seconds: (entry.endMs - entry.startMs) / 1000,
-              ticketKey: entry.ticketKey
-            }]
-          }
-        )
-        const verified = [
-          ...stored.bindings.filter((binding) =>
-            binding.provider === provider && binding.scope === scope &&
-            observed.some((entry) => entry.id === binding.entryId)
-          ),
-          ...markerBindings.filter((binding) =>
-            !stored.bindings.some((knownBinding) =>
-              knownBinding.provider === provider && knownBinding.scope === scope &&
-              knownBinding.entryId === binding.entryId
-            )
-          )
-        ]
         yield* ensureWindow(
           {
             provider,
@@ -2253,8 +2432,11 @@ export const layer = Layer.effect(
             fromMs: period.from.getTime(),
             toMs: period.to.getTime()
           },
-          observed.map((entry) => ({ entryId: entry.id, startMs: entry.startMs })),
-          verified,
+          observed.map((entry) => ({
+            entryId: entry.id,
+            startMs: entry.startMs,
+            fingerprint: entryFingerprint(entry)
+          })),
           provider === "clockify" ? clockifySnapshot?.legacyScope : undefined
         ).pipe(
           Effect.catchTag("SourceLedgerError", (cause) => {
@@ -2268,20 +2450,6 @@ export const layer = Layer.effect(
       const verifiedLedger = yield* (previewLedger === undefined ? sourceLedger.read : Ref.get(previewLedger)).pipe(
         Effect.mapError((cause) => new ReconcileError({ message: cause.message, cause }))
       )
-      if (previous.attributed.length > 0) {
-        for (const entry of entries) {
-          const scope = entry.source === "clockify" ? clockifyScope : jiraScope
-          if (
-            scope !== null && entry.description !== null &&
-            SourceConsumption.markers(entry.description).length > 0 &&
-            !verifiedLedger.bindings.some((binding) =>
-              binding.provider === entry.source && binding.entryId === entry.id && binding.scope === scope
-            )
-          ) {
-            writeBlocked[entry.source] = "An unlinked source marker needs private manual review before session writes"
-          }
-        }
-      }
       const sourceEntries: ReadonlyArray<SourceConsumption.ResolvedEntry> = verifiedLedger.bindings.filter((binding) =>
         binding.provider === "clockify" ? binding.scope === clockifyScope : binding.scope === jiraScope
       ).flatMap((binding) => {
@@ -2327,7 +2495,7 @@ export const layer = Layer.effect(
         jiraAvailability: jiraState?.availability,
         excludedDays
       }
-    })
+    }, (effect) => ledgerPermit.withPermits(1)(effect))
 
     const proposeFromSessions = (
       period: ReconcilePeriod,
@@ -2375,7 +2543,7 @@ export const layer = Layer.effect(
             ])
           ]
           const tally = yield* Effect.result(jiraTally(period, requiredKeys, rankingSnapshot))
-          return tally._tag === "Success" ? { tally: tally.success, requiredKeys } : undefined
+          return tally._tag === "Success" ? { tally: tally.success, requiredKeys, ledger: stored } : undefined
         })
         const ranking = rankingSnapshot !== undefined
           ? yield* readRankingFacts(
@@ -2494,6 +2662,79 @@ export const layer = Layer.effect(
         )
       })
 
+    const reviewEntries = Effect.fn("ReconcileService.reviewEntries")(function*(
+      period: ReconcilePeriod,
+      provider: "clockify" | "jira"
+    ) {
+      const stored = yield* sourceLedger.read.pipe(
+        Effect.mapError((cause) => new ReconcileError({ message: cause.message, cause }))
+      )
+      const clockifySnapshot = provider === "clockify" ? yield* clockifyWriteSnapshot : undefined
+      const jiraSnapshot = provider === "jira" ? (yield* jiraWriteState).snapshot : null
+      const scope = clockifySnapshot?.scope ?? jiraSnapshot?.ledgerScope ?? null
+      if (scope === null) {
+        return yield* new ReconcileError({
+          message: "Jira access for this account is not verified, so its entries cannot be reviewed"
+        })
+      }
+      const { recorded, unlinkedClockify } = yield* readRecorded(period, {
+        sides: { clockify: provider === "clockify", jira: provider === "jira" },
+        jiraIssueKeys: [
+          ...new Set(
+            stored.bindings.filter((binding) => binding.provider === "jira" && binding.scope === scope)
+              .map((binding) => binding.ticketKey)
+          )
+        ],
+        clockifySnapshot,
+        jiraSnapshot
+      })
+      if (
+        recorded.some((row) =>
+          row.intervals.some((interval) => interval.source === provider && interval.entry === undefined)
+        )
+      ) {
+        return yield* new ReconcileError({ message: "A provider entry has no ID, so it cannot be reviewed" })
+      }
+      const window: SourceWindow = { provider, scope, fromMs: period.from.getTime(), toMs: period.to.getTime() }
+      const entries = [
+        ...recorded.flatMap((row) =>
+          row.intervals.flatMap((interval) => interval.entry === undefined ? [] : [interval.entry])
+        ),
+        ...unlinkedClockify.flatMap((slice) => slice.entry === undefined ? [] : [slice.entry])
+      ]
+      const classified = classifyReviewEntries(entries, window, stored.bindings)
+      return { window, legacyScope: clockifySnapshot?.legacyScope, entries: classified }
+    })
+
+    // What a person confirmed: the window and, per entry, its identity, start and treatment.
+    const shown = (review: ProviderReview) =>
+      JSON.stringify([
+        review.window.provider,
+        review.window.scope,
+        review.window.fromMs,
+        review.window.toMs,
+        review.entries.map((entry) => [entry.id, entry.startMs, entry.fingerprint, entry.status])
+      ])
+
+    const markReviewed = Effect.fn("ReconcileService.markReviewed")(function*(review: ProviderReview) {
+      const current = yield* reviewEntries(
+        { from: new Date(review.window.fromMs), to: new Date(review.window.toMs) },
+        review.window.provider
+      )
+      if (shown(current) !== shown(review)) {
+        return yield* new ReconcileError({ message: "The entries changed since they were shown; run the review again" })
+      }
+      yield* sourceLedger.markReviewed(
+        current.window,
+        current.entries.filter((entry) => entry.status === "ordinary").map((entry) => ({
+          entryId: entry.id,
+          startMs: entry.startMs,
+          fingerprint: entry.fingerprint
+        })),
+        current.legacyScope
+      ).pipe(Effect.mapError((cause) => new ReconcileError({ message: cause.message, cause })))
+    }, (effect) => ledgerPermit.withPermits(1)(effect))
+
     return {
       compare,
       compareDirection,
@@ -2501,7 +2742,9 @@ export const layer = Layer.effect(
       applyToClockify,
       describeProposals,
       proposeFromSessions,
-      refreshRecordedTime
+      refreshRecordedTime,
+      reviewEntries,
+      markReviewed
     }
   })
 )

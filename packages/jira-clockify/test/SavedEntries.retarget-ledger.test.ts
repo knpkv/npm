@@ -3,7 +3,7 @@ import { Effect, Layer, Result } from "effect"
 import * as TestClock from "effect/testing/TestClock"
 import { ReconcileService } from "../src/services/ReconcileService.js"
 import { layer as savedLayer, type RecordedEntry, SavedEntries } from "../src/services/SavedEntries.js"
-import { type LedgerFile, SourceLedger, SourceLedgerError } from "../src/services/SourceLedger.js"
+import { entryFingerprint, type LedgerFile, SourceLedger, SourceLedgerError } from "../src/services/SourceLedger.js"
 import { FAKE_HOME, FAKE_USER_ID, FAKE_WORKSPACE_ID, makeFakeHeadless } from "../src/testing/fakeHeadless.js"
 
 // Each case composes an isolated runtime around its own fake world, like the other service suites.
@@ -22,7 +22,7 @@ const original: RecordedEntry = {
   description: "[PROJ-1] ordinary work"
 }
 const reviewed: LedgerFile = {
-  version: 5,
+  version: 6,
   reviewedWindows: [{ provider: "clockify", scope, fromMs: period.from.getTime(), toMs: period.to.getTime() }],
   pending: [],
   bindings: [],
@@ -30,9 +30,9 @@ const reviewed: LedgerFile = {
   observedUnbound: [{ provider: "clockify", scope, entryId: original.id, startMs }]
 }
 
-const fixture = (deletesFail = false) => {
+const fixtureOptions = (deletesFail = false) => {
   const cwd = `${FAKE_HOME}/dev/work`
-  return makeFakeHeadless({
+  return {
     writtenFiles: { [`${FAKE_HOME}/.jcf/source-consumption.v1.json`]: JSON.stringify(reviewed) },
     config: { sessionRoots: [cwd] },
     transcripts: {
@@ -51,8 +51,10 @@ const fixture = (deletesFail = false) => {
       description: original.description ?? ""
     }],
     clockifyDeletesFail: deletesFail
-  })
+  }
 }
+
+const fixture = (deletesFail = false) => makeFakeHeadless(fixtureOptions(deletesFail))
 
 const update = {
   expected: original,
@@ -70,6 +72,43 @@ describe("ordinary saved-entry replacement ledger", () => {
       const saved = yield* SavedEntries
       const first = yield* saved.update(update).pipe(Effect.result)
       expect(Result.isFailure(first) && first.failure.reason).toBe("partial")
+      const retry = yield* saved.update(update).pipe(Effect.result)
+      expect(Result.isFailure(retry) && retry.failure.reason).toBe("conflict")
+      expect(fake.world.createdClockifyEntries).toHaveLength(1)
+    }).pipe(Effect.provide(fake.layer))
+  })
+
+  // The original is deleted only once the replacement reads back by ID as the requested move. The
+  // fault and the patch apply only to reads of the replacement.
+  it.effect.each(
+    [
+      { name: "cannot be read back", fault: "500", patch: undefined },
+      { name: "reads back as another entry", fault: undefined, patch: { description: "[PROJ-2] edited elsewhere" } }
+    ] satisfies ReadonlyArray<{
+      readonly name: string
+      readonly fault: "500" | undefined
+      readonly patch: { readonly description: string } | undefined
+    }>
+  )("keeps the original when the replacement $name", ({ fault, patch }) => {
+    const readsReplacement = () => fake.world.clockifyRequests.at(-1)?.url.includes("/time-entries/created-") === true
+    const fake = makeFakeHeadless({
+      ...fixtureOptions(),
+      get clockifyExactEntryReadFault() {
+        return readsReplacement() ? fault : undefined
+      },
+      get clockifyExactEntryPatch() {
+        return readsReplacement() ? patch : undefined
+      }
+    })
+    return Effect.gen(function*() {
+      const saved = yield* SavedEntries
+      const ledger = yield* SourceLedger
+      const first = yield* saved.update(update).pipe(Effect.result)
+      expect(Result.isFailure(first) && first.failure.reason).toBe("partial")
+      expect(Result.isFailure(first) && first.failure.replacement?.ticketKey).toBe("PROJ-2")
+      expect(fake.world.createdClockifyEntries).toHaveLength(1)
+      expect(fake.world.deletedClockifyEntries).toEqual([])
+      expect((yield* ledger.read).replacementIntents).toMatchObject([{ entryId: original.id, ticketKey: "PROJ-2" }])
       const retry = yield* saved.update(update).pipe(Effect.result)
       expect(Result.isFailure(retry) && retry.failure.reason).toBe("conflict")
       expect(fake.world.createdClockifyEntries).toHaveLength(1)
@@ -203,7 +242,8 @@ describe("ordinary saved-entry replacement ledger", () => {
           provider: "clockify",
           scope,
           entryId: replacement.id,
-          startMs
+          startMs,
+          fingerprint: entryFingerprint(replacement)
         }])
         expect(report.writeBlocked?.clockify).toBeUndefined()
       }).pipe(Effect.provide(fake.layer))

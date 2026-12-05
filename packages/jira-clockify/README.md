@@ -122,7 +122,33 @@ jcf sync reconcile --agent claude --calendar  # ...with an hour-by-hour grid of 
 jcf sync reconcile --agent claude --json      # Reporting only: one JSON value, nothing logged
 jcf sync reconcile --agent claude --only clockify  # Read and write Clockify alone (or --only jira)
 jcf sync reconcile --agent claude --ticket RPS-1,RPS-2 --yes  # Write those tickets' rows, no picker
+jcf sync review --only jira --since 2026-11-13 --until 2026-12-04  # Review unlinked earlier entries yourself
 ```
+
+A write holds when earlier entries in its window are not linked to any session (`manual review` in
+the output): jcf cannot tell whether they already cover the time it would log. `jcf sync review`
+lists those entries and, after you type how many there are, marks them reviewed so the write goes
+ahead; anything else, Ctrl-C or Ctrl-D cancels. It clears only what it showed: every later run checks
+the window again, and an entry added, moved, lengthened, reworded or put on another ticket since holds
+until reviewed again. Only a link counts: jcf links an entry to a session when it writes it and
+reads its ID back. An entry it never linked is ordinary time, whatever its description says, so
+entries carrying a session marker from before links existed hold once and need one `jcf sync review`
+per window. An entry that starts before the window is cleared by reviewing the window it starts in.
+Entries jcf writes by hand itself (a web manual entry, a classic copy) count as reviewed while
+unchanged, from the first run on. A Jira write counts only after jcf reads it back from the same site
+and account it wrote to and finds it as written; after a login switched mid-run, an edit in between,
+or a reply without a worklog ID it counts like an entry added by hand: it holds within days already
+reviewed, and on later days it is ordinary time. A session write links only after jcf reads it back
+from Clockify or Jira and finds it as written; when that read fails or shows anything else, the row
+reports manual recovery and the session's time stays held, so a rerun does not write it again.
+Anything else added to reviewed history holds. Jira
+entries are compared on the exact comment, so changing a link, card, mention or formatting counts as
+rewording, and Jira entries reviewed by an earlier version hold once more. Ticket keys and descriptions are printed with control
+and bidirectional characters shown as `\u{…}`, so an entry cannot redraw the screen you count from.
+
+It runs only when input and output are both a terminal, which stops an agent or a pipe from reading
+the list or clearing the hold. A program that opens its own pseudo-terminal (`script -q`, a pty
+library) can still type the count, so run it yourself.
 
 An agent run reads both systems before it proposes anything, because a side it cannot read looks the
 same as a side with nothing recorded. If one is not connected the run stops before planning and says
@@ -134,7 +160,15 @@ session belongs to and how long it accounts for, subtracts
 what Clockify and Jira already hold, and offers each remaining gap for confirmation. Every row shows
 the signal behind it — the git branch, the directory path, a standing ticket, or a reading of the
 transcript — so a wrong attribution is visible before you accept it. It is a mode switch, not a
-direction, so combining it with `clockify-to-jira` is an error.
+direction, so combining it with `clockify-to-jira` is an error. An entry on another ticket that
+overlaps a session covers those minutes: that time was logged there, so the session does not log it
+again, and a top-up lands only in minutes no entry covers. Minutes two entries both cover count
+once, on the other ticket and on the session's own. This holds after review too: `jcf sync review`
+lets the window be written, it does not make the other ticket's time count less. Entries linked to a
+session (jcf's own writes, read back by ID) are counted on their own instead, and a top-up still
+lands around where they sit now, even after one was moved to another ticket. A row confirmed onto
+another ticket also steps around the session's own entries. A corrected entry and ordinary time over
+the same minutes count once. Old entries with a session marker are ordinary time like any other.
 
 Worth being exact about what "only those" means, because it is a _local read_ boundary and a
 _disclosure_ boundary, and they are not in the same place. Claude names each project directory after
@@ -215,14 +249,14 @@ a session whose prompts do not say what was done gets no sentence rather than an
 Session consumption is private to `~/.jcf/source-consumption.v1.json` (owner-only mode). A confirmed
 write binds its source block to the returned provider entry ID and account scope; later description
 edits, including removal of the source suffix, do not reset its consumed seconds. A complete provider
-read still observes genuine duration changes and deletions. The suffix can import a legacy entry on
-first read, but text alone does not override an existing ID binding.
+read still observes genuine duration changes and deletions. Only that binding links an entry to a
+session: the suffix is text, so an entry carrying one that jcf never bound is ordinary time.
 
-The same private file now stores version 5: it also remembers the IDs and original starts of ordinary
+The same private file now stores version 6: it also remembers the IDs and original starts of ordinary
 entries seen in a newly reviewed forward interval, separately by provider and account. Repeated or
 overlapping review can recognize those entries. A new unmarked entry in older coverage or a changed
 start for a remembered ID needs manual review; the tool does not infer its origin from a timestamp.
-Versions 1 through 4 upgrade only on a successful atomic write. Versions 1 and 2 load without
+Versions 1 through 5 upgrade only on a successful atomic write. Versions 1 and 2 load without
 inventing ordinary entries; earlier versions never invent replacement intents or Jira creation
 checkpoints. New Clockify evidence is scoped to the configured endpoint, workspace, and user verified by
 that credential. Older Clockify scopes cannot prove the endpoint: affected windows, observations,
@@ -230,12 +264,14 @@ pending intents, and bindings remain intact and held for private manual review. 
 the endpoint nor editing a description turns them into a fresh empty account. Jira evidence remains
 independent.
 
-First use with earlier unmarked entries fails closed. Review the affected provider/window privately,
-back up the ledger, then record the exact reviewed window, provider/account-scoped ordinary entry
-IDs and starts, and any recoverable entry-ID bindings in its versioned JSON. If those facts cannot
-be recovered, leave the window held; do not guess links or paste account and entry IDs into tickets
-or logs. A pending intent means a create may have succeeded before its ID was recorded: verify the provider entry before
-resolving it, or leave the window held. Removing the ledger or pending intent is not a safe retry.
+First use with earlier entries fails closed. Clear it with `jcf sync review` for that
+provider and window (see above); never edit the ledger by hand to review ordinary entries. Two cases
+need private hand work instead. A pending intent means a create may have succeeded before its ID was
+recorded: verify the provider entry before resolving it, or leave the window held. Older Clockify
+scopes that cannot prove the endpoint: back up the ledger, then move only entry-ID bindings you can
+verify under the current scope; if those facts cannot be recovered, leave the window held. Do not
+guess links or paste account and entry IDs into tickets or logs. Removing the ledger or pending
+intent is not a safe retry.
 On Linux, a lock whose recorded process has ended in the same PID namespace can be recovered under
 an exclusive recovery guard. Legacy, unreadable, or uncertain locks and leftover temporary ledger
 files still need private manual review; never remove a lock while its holder may be running.
@@ -433,15 +469,18 @@ Clockify updates preserve project, task, tags, billable state and entry type. Ru
 locked and time-off entries are refused; custom-field entries are refused because the
 generated API schema cannot safely round-trip their values. Jira time-only updates keep
 the original rich comment; changed descriptions become plain paragraphs, replacing
-formatting and embeds. Mention and emoji labels are readable in the editor; cards and
-media have no plain-text representation. Updates leave
+formatting and embeds. The editor shows each block (paragraph, list item, heading) on its own
+line, mention and emoji labels as text, link targets in brackets after their text, and cards and
+media by URL or reference. Updates leave
 Jira estimates and visibility unchanged. The service serializes local updates, but the
 provider APIs offer no atomic protection from external edits between re-read and save.
 
 Changing tickets creates a replacement before deleting the original. Before POST, the private
 ledger stores a `Pending` replacement intent containing the provider/account scope, original entry
 ID and ticket, and requested ticket, bounds and description. The returned replacement ID is persisted
-before verification. A verified replacement retains the original session claim, or is remembered as
+before verification. jcf verifies the replacement by reading it back by ID and checking it matches
+the request; a replacement that cannot be read back, or reads back as something else, keeps the
+original and leaves the intent held. A verified replacement retains the original session claim, or is remembered as
 ordinary provider time, before DELETE. Deleting the original atomically releases its tracking and
 clears the intent. The provider/account scope and intent stay in the owner-only ledger. Entry IDs,
 ticket, bounds and description appear in the authenticated saved-entry snapshot; HTTP responses

@@ -23,5 +23,6 @@ export {
   prepareProposal,
   type ProposedWrite,
   proposeWrite,
-  selectedBlocks
+  selectedBlocks,
+  withCoverageElsewhere
 } from "@knpkv/jira-clockify/agent/writePlanning.js"

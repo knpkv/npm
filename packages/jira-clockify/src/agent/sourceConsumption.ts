@@ -23,6 +23,27 @@ export interface RecordedRow {
   }>
 }
 
+interface Span {
+  readonly startMs: number
+  readonly endMs: number
+}
+
+interface SessionBlock extends Span {
+  readonly sourceStartMs?: number | undefined
+}
+
+/** Milliseconds the spans cover together, each instant once. */
+const unionMs = (spans: ReadonlyArray<Span>): number => {
+  let coveredMs = 0
+  let endMs = Number.NEGATIVE_INFINITY
+  for (const span of [...spans].sort((a, b) => a.startMs - b.startMs)) {
+    const startMs = Math.max(span.startMs, endMs)
+    if (span.endMs > startMs) coveredMs += span.endMs - startMs
+    endMs = Math.max(endMs, span.endMs)
+  }
+  return coveredMs
+}
+
 /** Existing provider seconds overlapping one credited block, unioned and capped by its credit. */
 export const recordedSecondsInBlock = (
   block: { readonly startMs: number; readonly endMs: number; readonly seconds: number },
@@ -32,26 +53,31 @@ export const recordedSecondsInBlock = (
     readonly source: Source
   }>,
   source: Source
-): number => {
-  const overlaps = intervals
-    .filter((interval) => interval.source === source)
-    .map((interval) => ({
-      startMs: Math.max(block.startMs, interval.startMs),
-      endMs: Math.min(block.endMs, interval.endMs)
-    }))
-    .filter((interval) => interval.endMs > interval.startMs)
-    .sort((a, b) => a.startMs - b.startMs)
-  let coveredMs = 0
-  let endMs = Number.NEGATIVE_INFINITY
-  for (const overlap of overlaps) {
-    const startMs = Math.max(overlap.startMs, endMs)
-    if (overlap.endMs > startMs) coveredMs += overlap.endMs - startMs
-    endMs = Math.max(endMs, overlap.endMs)
-  }
-  return Math.min(block.seconds, coveredMs / 1000)
+): number =>
+  Math.min(
+    block.seconds,
+    unionMs(
+      intervals
+        .filter((interval) => interval.source === source)
+        .map((interval) => ({
+          startMs: Math.max(block.startMs, interval.startMs),
+          endMs: Math.min(block.endMs, interval.endMs)
+        }))
+    ) / 1000
+  )
+
+/**
+ * Seconds a ticket's day total counts twice because its entries overlap: their summed length minus
+ * their union. A day total minus this counts every minute once, so two entries over the same half
+ * hour hold half an hour, while two adjacent half hours still hold an hour.
+ */
+export const overlapExcessSeconds = (intervals: ReadonlyArray<CoveredInterval>, source: Source): number => {
+  const spans = intervals.filter((interval) => interval.source === source && interval.endMs > interval.startMs)
+  return (spans.reduce((total, span) => total + span.endMs - span.startMs, 0) - unionMs(spans)) / 1000
 }
 
-const sourceMarkerPattern = /\[jcf-source:([^\]]+)\]/g
+// Markers are machine-written without whitespace, so a line break or space always ends one.
+const sourceMarkerPattern = /\[jcf-source:([^\]\s]+)\]/g
 
 /** Complete durable markers already present in a provider description. */
 export const markers = (
@@ -77,31 +103,6 @@ export const blockKey = (rowId: string, sourceStartMs: number): string => JSON.s
 /** Provider-visible correlation retained when a person changes the attributed ticket. */
 export const marker = (rowId: string, sourceStartMs: number): string =>
   `[jcf-source:${encodeURIComponent(rowId)}:${String(sourceStartMs)}]`
-
-const parsedMarker = (
-  value: string
-): { readonly key: string; readonly rowId: string; readonly sourceStartMs: number } | undefined => {
-  const separator = value.lastIndexOf(":")
-  if (separator < 0) return undefined
-  const sourceStartMs = Number(value.slice(separator + 1))
-  if (!Number.isFinite(sourceStartMs)) return undefined
-  try {
-    const rowId = decodeURIComponent(value.slice(0, separator))
-    return { key: blockKey(rowId, sourceStartMs), rowId, sourceStartMs }
-  } catch {
-    return undefined
-  }
-}
-
-/** Legacy migration hints only; descriptions never replace an existing provider-ID binding. */
-export const sourceReferences = (description: string): ReadonlyArray<{
-  readonly rowId: string
-  readonly sourceStartMs: number
-}> =>
-  [...description.matchAll(sourceMarkerPattern)].flatMap((match) => {
-    const parsed = match[1] === undefined ? undefined : parsedMarker(match[1])
-    return parsed === undefined ? [] : [{ rowId: parsed.rowId, sourceStartMs: parsed.sourceStartMs }]
-  })
 
 interface MarkedEntry {
   readonly entryEndMs: number
@@ -139,57 +140,110 @@ export const unlinkedClockifyOverlaps = (
   )
 }
 
-/** Marker-bearing provider entries, deduplicated across day slices and omitted from their source row. */
+/** One provider entry's wall-clock span. */
+export interface CoveredInterval {
+  readonly source: Source
+  readonly startMs: number
+  readonly endMs: number
+}
+
+/**
+ * Ordinary entries on other tickets, as provider intervals.
+ *
+ * An entry someone logged by hand on another ticket during a session says that wall-clock time went
+ * there, so the session must not log it again. Entries jcf wrote (bound in the private ledger) are
+ * accounted by their binding and never count here; an entry that only carries a source marker is
+ * ordinary time and does. Callers union these with the ticket's own entries, so time two entries
+ * cover counts once and a write lands only in what neither covers.
+ */
+export const otherTicketIntervals = (
+  recorded: ReadonlyArray<RecordedRow>,
+  ticketKey: string,
+  resolved: ReadonlyArray<ResolvedEntry> = []
+): ReadonlyArray<CoveredInterval> => {
+  const bound = new Set(resolved.map((entry) => `${entry.source}\u0000${entry.id}`))
+  const seen = new Set<string>()
+  return recorded.flatMap((row) =>
+    row.ticketKey === undefined || row.ticketKey === ticketKey ?
+      [] :
+      row.intervals.flatMap(({ entry }) => {
+        if (entry === undefined) return []
+        const key = `${entry.source}\u0000${entry.id}`
+        if (bound.has(key) || seen.has(key)) return []
+        seen.add(key)
+        return [{ source: entry.source, startMs: entry.startMs, endMs: entry.endMs }]
+      })
+  )
+}
+
+/**
+ * Where entries the ledger binds to a session row sit now, outside the row a write lands on
+ * (`placedRowId`, the session's own row unless the write is retargeted). The placed row's entries are
+ * already its own cover, so placement leaves only these other minutes out, and a top-up never lands
+ * over a corrected entry.
+ */
+export const boundElsewhereIntervals = (
+  recorded: ReadonlyArray<RecordedRow>,
+  rowId: string,
+  resolved: ReadonlyArray<ResolvedEntry> = [],
+  placedRowId: string = rowId
+): ReadonlyArray<CoveredInterval> => {
+  const bound = new Map(
+    resolved.filter((entry) => entry.rowId === rowId).map((entry) => [`${entry.source}\u0000${entry.id}`, entry])
+  )
+  const seen = new Set<string>()
+  return recorded.flatMap((row) =>
+    `${row.day}:${row.ticketKey}` === placedRowId ?
+      [] :
+      row.intervals.flatMap(({ entry }) => {
+        if (entry === undefined) return []
+        const key = `${entry.source}\u0000${entry.id}`
+        if (!bound.has(key) || seen.has(key)) return []
+        seen.add(key)
+        return [{ source: entry.source, startMs: entry.startMs, endMs: entry.endMs }]
+      })
+  )
+}
+
+/** Seconds of a block that entries elsewhere cover beyond what the ticket's own entries already do. */
+export const coveredBeyond = (
+  block: { readonly startMs: number; readonly endMs: number; readonly seconds: number },
+  own: ReadonlyArray<CoveredInterval>,
+  elsewhere: ReadonlyArray<CoveredInterval>,
+  source: Source
+): number => recordedSecondsInBlock(block, [...own, ...elsewhere], source) - recordedSecondsInBlock(block, own, source)
+
+/**
+ * Entries the private ledger binds to a session block, deduplicated across day slices and omitted from
+ * their source row. Only a binding counts: a source marker in the text links nothing.
+ */
 const markedEntries = (
   recorded: ReadonlyArray<RecordedRow>,
-  resolved?: ReadonlyArray<ResolvedEntry>
+  resolved: ReadonlyArray<ResolvedEntry>
 ): ReadonlyArray<MarkedEntry> => {
   const discovered: Array<MarkedEntry> = []
   const seen = new Set<string>()
-  const byId = new Map((resolved ?? []).map((entry) => [`${entry.source}\u0000${entry.id}`, entry]))
+  const byId = new Map(resolved.map((entry) => [`${entry.source}\u0000${entry.id}`, entry]))
   for (const row of recorded) {
     for (const interval of row.intervals) {
       const entry = interval.entry
       if (entry === undefined) continue
       const bound = byId.get(`${entry.source}\u0000${entry.id}`)
-      if (bound !== undefined) {
-        const key = blockKey(bound.rowId, bound.sourceStartMs)
-        const seenKey = `${entry.source}\u0000${entry.id}\u0000${key}`
-        if (!seen.has(seenKey) && `${row.day}:${row.ticketKey}` !== bound.rowId) {
-          seen.add(seenKey)
-          discovered.push({
-            entryEndMs: bound.endMs,
-            entryStartMs: bound.startMs,
-            id: entry.id,
-            key,
-            rowId: bound.rowId,
-            seconds: Math.max(0, (bound.endMs - bound.startMs) / 1000),
-            source: entry.source,
-            sourceStartMs: bound.sourceStartMs
-          })
-        }
-        continue
-      }
-      // Once a private ledger was read, editable prose cannot create an unverified source link.
-      if (resolved !== undefined) continue
-      if (entry?.description === null || entry?.description === undefined) continue
-      for (const match of entry.description.matchAll(sourceMarkerPattern)) {
-        const parsed = match[1] === undefined ? undefined : parsedMarker(match[1])
-        if (parsed === undefined || `${row.day}:${row.ticketKey}` === parsed.rowId) continue
-        const seenKey = `${entry.source}\u0000${entry.id}\u0000${parsed.key}`
-        if (seen.has(seenKey)) continue
-        seen.add(seenKey)
-        discovered.push({
-          entryEndMs: entry.endMs,
-          entryStartMs: entry.startMs,
-          id: entry.id,
-          key: parsed.key,
-          rowId: parsed.rowId,
-          seconds: Math.max(0, (entry.endMs - entry.startMs) / 1000),
-          source: entry.source,
-          sourceStartMs: parsed.sourceStartMs
-        })
-      }
+      if (bound === undefined) continue
+      const key = blockKey(bound.rowId, bound.sourceStartMs)
+      const seenKey = `${entry.source}\u0000${entry.id}\u0000${key}`
+      if (seen.has(seenKey) || `${row.day}:${row.ticketKey}` === bound.rowId) continue
+      seen.add(seenKey)
+      discovered.push({
+        entryEndMs: bound.endMs,
+        entryStartMs: bound.startMs,
+        id: entry.id,
+        key,
+        rowId: bound.rowId,
+        seconds: Math.max(0, (bound.endMs - bound.startMs) / 1000),
+        source: entry.source,
+        sourceStartMs: bound.sourceStartMs
+      })
     }
   }
   return discovered
@@ -203,18 +257,14 @@ const markedEntries = (
  * then provider-time overlap. Each marker chooses one block so a long edited entry cannot consume
  * two genuinely separate stretches.
  */
-export const consumptionForBlocks = (
+const assignedEntries = (
   recorded: ReadonlyArray<RecordedRow>,
   rowId: string,
-  blocks: ReadonlyArray<{
-    readonly startMs: number
-    readonly endMs: number
-    readonly sourceStartMs?: number | undefined
-  }>,
-  sides: { readonly clockify: boolean; readonly jira: boolean } = { clockify: true, jira: true },
-  resolved?: ReadonlyArray<ResolvedEntry>
-): ReadonlyArray<ConsumedSeconds> => {
-  const result = blocks.map((): ConsumedSeconds => ({ clockify: 0, jira: 0 }))
+  blocks: ReadonlyArray<SessionBlock>,
+  sides: { readonly clockify: boolean; readonly jira: boolean },
+  resolved: ReadonlyArray<ResolvedEntry>
+): ReadonlyArray<{ readonly index: number; readonly entry: MarkedEntry }> => {
+  const assigned: Array<{ readonly index: number; readonly entry: MarkedEntry }> = []
   for (const entry of markedEntries(recorded, resolved)) {
     if (entry.rowId !== rowId || !sides[entry.source]) continue
     let index = -1
@@ -247,19 +297,62 @@ export const consumptionForBlocks = (
         }
       }
     }
+    if (index >= 0 && index < blocks.length) assigned.push({ index, entry })
+  }
+  return assigned
+}
+
+const sumByBlock = (
+  blocks: ReadonlyArray<SessionBlock>,
+  assigned: ReadonlyArray<{ readonly index: number; readonly entry: MarkedEntry }>,
+  seconds: (entry: MarkedEntry, block: SessionBlock) => number
+): ReadonlyArray<ConsumedSeconds> => {
+  const result = blocks.map((): ConsumedSeconds => ({ clockify: 0, jira: 0 }))
+  for (const { entry, index } of assigned) {
     const current = result[index]
-    if (index < 0 || current === undefined) continue
-    result[index] = { ...current, [entry.source]: current[entry.source] + entry.seconds }
+    const block = blocks[index]
+    if (current === undefined || block === undefined) continue
+    result[index] = { ...current, [entry.source]: current[entry.source] + seconds(entry, block) }
   }
   return result
 }
+
+/** Corrected seconds per block: every bound entry's whole duration, wherever it sits now. */
+export const consumptionForBlocks = (
+  recorded: ReadonlyArray<RecordedRow>,
+  rowId: string,
+  blocks: ReadonlyArray<SessionBlock>,
+  sides: { readonly clockify: boolean; readonly jira: boolean } = { clockify: true, jira: true },
+  resolved: ReadonlyArray<ResolvedEntry> = []
+): ReadonlyArray<ConsumedSeconds> =>
+  sumByBlock(blocks, assignedEntries(recorded, rowId, blocks, sides, resolved), (entry) => entry.seconds)
+
+/**
+ * The part of each block's corrected seconds that its bound entries do not sit inside the block for.
+ * Callers count the in-block part as covered minutes, unioned with every other entry there, and add
+ * this remainder: a corrected entry moved away still consumes its credit, and one coinciding with
+ * another entry counts once.
+ */
+export const correctedOutsideBlocks = (
+  recorded: ReadonlyArray<RecordedRow>,
+  rowId: string,
+  blocks: ReadonlyArray<SessionBlock>,
+  sides: { readonly clockify: boolean; readonly jira: boolean },
+  resolved: ReadonlyArray<ResolvedEntry>
+): ReadonlyArray<ConsumedSeconds> =>
+  sumByBlock(blocks, assignedEntries(recorded, rowId, blocks, sides, resolved), (entry, block) =>
+    Math.max(
+      0,
+      entry.seconds -
+        Math.max(0, Math.min(block.endMs, entry.entryEndMs) - Math.max(block.startMs, entry.entryStartMs)) / 1000
+    ))
 
 /** Rebuild corrected-ticket consumption from provider entries, preserving sides not read. */
 export const reconcile = (
   recorded: ReadonlyArray<RecordedRow>,
   previous: Consumption = new Map(),
   sides: { readonly clockify: boolean; readonly jira: boolean } = { clockify: true, jira: true },
-  resolved?: ReadonlyArray<ResolvedEntry>
+  resolved: ReadonlyArray<ResolvedEntry> = []
 ): Consumption => {
   const discovered: Consumption = new Map()
   for (const entry of markedEntries(recorded, resolved)) {

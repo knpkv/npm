@@ -21,6 +21,7 @@ import type {
   NotMineRowResponse,
   OwnershipMode,
   RecordedIntervalResponse,
+  SavedEntry,
   WeekPlanResponse,
   WeekRowResponse,
   WeekScopeName
@@ -103,23 +104,26 @@ export const reconcileConsumption = (
   for (const credit of report.attributed) {
     const recorded = report.recorded.find((row) => row.ticketKey === credit.ticketKey && row.day === credit.day)
     const sourceRowId = `${credit.day}:${credit.ticketKey}`
-    const markedByBlock = SourceConsumption.consumptionForBlocks(
+    // Any entry over the same minutes covers them once — this ticket's own, another ticket's, or one
+    // this session wrote under another ticket — and a corrected entry moved out of a block adds the rest.
+    const cover = [
+      ...(recorded?.intervals ?? []),
+      ...SourceConsumption.otherTicketIntervals(consumptionRows, credit.ticketKey, report.sourceEntries),
+      ...SourceConsumption.boundElsewhereIntervals(consumptionRows, sourceRowId, report.sourceEntries)
+    ]
+    const markedByBlock = SourceConsumption.correctedOutsideBlocks(
       consumptionRows,
       sourceRowId,
       credit.blocks,
       report.sides,
-      report.sourceEntries
+      report.sourceEntries ?? []
     )
     for (const [index, block] of credit.blocks.entries()) {
       const key = evidenceBlockKey(sourceRowId, block)
       const old = previous.get(key) ?? { clockify: 0, jira: 0 }
       const marked = markedByBlock[index] ?? { clockify: 0, jira: 0 }
-      const ordinaryClockify = SourceConsumption.recordedSecondsInBlock(
-        block,
-        recorded?.intervals ?? [],
-        "clockify"
-      )
-      const ordinaryJira = SourceConsumption.recordedSecondsInBlock(block, recorded?.intervals ?? [], "jira")
+      const ordinaryClockify = SourceConsumption.recordedSecondsInBlock(block, cover, "clockify")
+      const ordinaryJira = SourceConsumption.recordedSecondsInBlock(block, cover, "jira")
       const jiraVerified = report.jiraAvailability === undefined || report.jiraAvailability === "verified"
       const value = {
         clockify: report.sides.clockify
@@ -226,6 +230,11 @@ const toWire = (draft: RowDraft, consumption: HeldPlan["consumption"]): WeekRowR
     maxSeconds: draft.proposal.sessionSeconds,
     sessionCount: draft.proposal.sessionIds.length,
     signal: draft.proposal.signal,
+    coveredElsewhere: (draft.proposal.coveredElsewhere ?? []).map(({ endMs, source, startMs }) => ({
+      endMs,
+      source,
+      startMs
+    })),
     ...(draft.proposal.writeBlocked !== undefined &&
       (draft.proposal.writeBlocked.clockify !== undefined || draft.proposal.writeBlocked.jira !== undefined) && {
       writeBlocked: {
@@ -257,6 +266,20 @@ export const withProjectedConsumption = (held: HeldPlan, consumption: HeldPlan["
         }
     )
   }
+})
+
+/**
+ * The browser's copy of a provider entry: its summary fields and handle only. Evidence stays on the
+ * server, where conflict checks read it.
+ */
+const savedEntry = (entry: ReconcileService.RecordedEntry, revision: string): SavedEntry => ({
+  revision,
+  id: entry.id,
+  source: entry.source,
+  ticketKey: entry.ticketKey,
+  startMs: entry.startMs,
+  endMs: entry.endMs,
+  description: entry.description
 })
 
 /**
@@ -308,7 +331,7 @@ export const buildWeekPlan = (options: {
       if (interval.entry === undefined) return projected
       return {
         ...projected,
-        entry: { ...interval.entry, revision: options.entryRevision?.(interval.entry) ?? options.planId }
+        entry: savedEntry(interval.entry, options.entryRevision?.(interval.entry) ?? options.planId)
       }
     })
   }
@@ -391,7 +414,7 @@ export const buildWeekPlan = (options: {
         { entry, ...slice }
       ) => {
         if (entry === undefined) return slice
-        return { ...slice, entry: { ...entry, revision: options.entryRevision?.(entry) ?? options.planId } }
+        return { ...slice, entry: savedEntry(entry, options.entryRevision?.(entry) ?? options.planId) }
       }),
       scope: options.scope,
       sessionCount: options.report.sessionCount,

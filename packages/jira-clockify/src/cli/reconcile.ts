@@ -42,7 +42,39 @@ const TOLERANCE_SECONDS = 60
 /** Start of a local calendar day `YYYY-MM-DD` (00:00 local). */
 const startOfDay = (day: string): Date => new Date(`${day}T00:00:00`)
 
-const isYmd = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s)
+const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+/** A real calendar day as `YYYY-MM-DD`: `2026-02-30` and `2026-13-01` are not days, `2028-02-29` is. */
+const isYmd = (s: string): boolean => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(s)
+  if (match === null) return false
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  // Earlier years are refused: date arithmetic maps two-digit years to the 1900s.
+  if (year < 1970) return false
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+  const days = month === 2 && leap ? 29 : DAYS_IN_MONTH[month - 1]
+  return days !== undefined && day >= 1 && day <= days
+}
+
+const MINUTE_MS = 60_000
+const DAY_MS = 24 * 60 * MINUTE_MS
+
+// A local day as one comparable number. Unlike the `YYYY-MM-DD` string it still orders past year 9999,
+// where the day after 9999-12-31 is 10000-01-01.
+const dayKey = (at: Date): number => at.getFullYear() * 10_000 + (at.getMonth() + 1) * 100 + at.getDate()
+
+/**
+ * Whether `atMs` cleanly splits the local days before `day` (a {@link dayKey}) from `day` and later:
+ * within a day either side, every minute before it is an earlier day and every minute from it on is
+ * `day` or later. A clock turned back across midnight (Goose Bay's 1988-10-30 00:01 back to 22:01)
+ * breaks this, and a window ending or starting there would leave part of a day it names outside, or
+ * take in part of a day it does not.
+ */
+const cleanDayEdge = (atMs: number, day: number): boolean =>
+  Array.from({ length: (2 * DAY_MS) / MINUTE_MS }, (_, i) => atMs - DAY_MS + i * MINUTE_MS)
+    .every((t) => (t < atMs) === (dayKey(new Date(t)) < day))
 
 /**
  * Resolve the reconcile window from flags (local-day aligned, half-open `[from, to)`):
@@ -64,7 +96,21 @@ export const resolvePeriod = (opts: {
     const toDay = opts.until ?? localDay(today)
     if (!isYmd(fromDay) || !isYmd(toDay)) return { error: "Use --since/--until as YYYY-MM-DD." }
     if (fromDay > toDay) return { error: "--since must be on or before --until." }
-    return { from: startOfDay(fromDay), to: endExclusive(toDay) }
+    // A day the local zone skipped (Samoa dropped 2011-12-30) parses as the next one; refuse it
+    // rather than quietly covering a day the person did not type.
+    const skipped = [fromDay, toDay].find((day) => localDay(startOfDay(day)) !== day)
+    if (skipped !== undefined) return { error: `${skipped} does not exist in this time zone.` }
+    const from = startOfDay(fromDay)
+    const to = endExclusive(toDay)
+    // A day the clock re-entered after midnight comes in two pieces; refuse it as a bound rather
+    // than cover half of it.
+    const split = !cleanDayEdge(from.getTime(), dayKey(from)) ?
+      fromDay
+      : !cleanDayEdge(to.getTime(), dayKey(to)) ?
+      toDay
+      : undefined
+    if (split !== undefined) return { error: `${split} is split in two by a clock change in this time zone.` }
+    return { from, to }
   }
   if (opts.week) {
     const todayStart = startOfDay(localDay(today))
@@ -1130,13 +1176,4 @@ export const reconcile = Command.make(
         (lease) => lease._tag === "Held" ? WatchLease.releaseGuard(lease) : Effect.void
       )
     })
-)
-
-export const sync = Command.make("sync", {}, () => Console.log("Usage: jcf sync reconcile")).pipe(
-  Command.withDescription("Compare Clockify and Jira and fill in what one is missing"),
-  Command.withSubcommands([
-    reconcile.pipe(
-      Command.withDescription("Compare a day or week of Clockify entries with Jira worklogs, and copy what is missing")
-    )
-  ])
 )

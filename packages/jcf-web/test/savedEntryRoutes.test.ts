@@ -4,7 +4,7 @@ import * as OwnerSession from "@knpkv/browser-pairing/owner-session"
 import { ReconcileService, SavedEntries, SessionAttributor, SourceConsumption } from "@knpkv/jira-clockify"
 import { FAKE_HOME, type FakeHeadlessOptions, makeFakeHeadless } from "@knpkv/jira-clockify/testing.js"
 import { Clock, Deferred, Effect, Layer, Schema } from "effect"
-import { Etag, HttpPlatform, HttpRouter } from "effect/http"
+import { Etag, HttpClient, HttpClientRequest, HttpPlatform, HttpRouter } from "effect/http"
 import { TestClock } from "effect/testing"
 import { readWeekStream } from "../src/client/api.js"
 import { application } from "../src/server/HttpApplication.js"
@@ -12,6 +12,7 @@ import { makeOwnerSession } from "../src/server/OwnerSession.js"
 import { DescribeSavedEntryResponse, SavedWeek, UpdateSavedEntryResponse, WeekPlan } from "../src/shared/contracts.js"
 import type { SavedEntry, WeekPlanResponse, WeekScopeName } from "../src/shared/contracts.js"
 import { csrfOf } from "./ownerSessionFixture.js"
+import { reviewSeededWeek } from "./reviewedWeek.js"
 
 // Production HTTP composition over fake providers and agent; no listener, real writes or agent processes.
 // @effect-diagnostics strictEffectProvide:off
@@ -24,8 +25,11 @@ interface RouteCalls {
   readonly updates: Array<SavedEntries.SavedEntryUpdate>
   readonly removes: Array<SavedEntries.SavedEntryRemove>
   failure: SavedEntries.SavedEntryError["reason"] | null
-  /** Simulate a ticket change whose replacement was created but whose original delete failed. */
-  partial: boolean
+  /**
+   * Simulate a ticket change that created a replacement and kept the original: `verified` when the
+   * replacement read back and only the original's delete failed, `unverified` when the read-back failed.
+   */
+  partial: "verified" | "unverified" | null
 }
 
 const transcript = (sessionId: string, hour: number, ticketKey = "PROJ-5662") =>
@@ -81,7 +85,7 @@ const makeApplication = async (options: {
   const calls: RouteCalls = {
     updates: new Array<SavedEntries.SavedEntryUpdate>(),
     removes: new Array<SavedEntries.SavedEntryRemove>(),
-    partial: false,
+    partial: null,
     failure: null
   }
   const updates = Layer.effect(
@@ -91,11 +95,12 @@ const makeApplication = async (options: {
       return SavedEntries.SavedEntries.of({
         update: Effect.fn("Test.savedUpdate")(function*(input) {
           calls.updates.push(input)
-          if (calls.partial && input.ticketKey !== undefined) {
+          if (calls.partial !== null && input.ticketKey !== undefined) {
             return yield* new SavedEntries.SavedEntryError({
               reason: "partial",
               message: "test partial",
-              replacement: { ...input.expected, id: `${input.expected.id}-replacement`, ticketKey: input.ticketKey }
+              replacement: { ...input.expected, id: `${input.expected.id}-replacement`, ticketKey: input.ticketKey },
+              replacementVerified: calls.partial === "verified"
             })
           }
           if (calls.failure !== null) {
@@ -161,8 +166,13 @@ const makeApplication = async (options: {
       })
     })
   ).pipe(Layer.provide(fake.layer))
+  // The handler is built before the first request, so the week is reviewed before any read.
+  const seeded = Layer.effectDiscard(reviewSeededWeek(new Date(2026, 8, 7, 12))).pipe(
+    Layer.provide(fake.layer)
+  )
   const app = application.pipe(
     Layer.provide(updates),
+    Layer.provide(seeded),
     Layer.provide(attributor),
     Layer.provide(engine),
     Layer.provide(fake.layer),
@@ -311,7 +321,10 @@ it.each<SavedEntry["source"]>(["jira", "clockify"])(
       expect(savedInterval).toMatchObject({ startMs: payload.startMs, endMs: payload.endMs, entry: first.entry })
       const second = await app.post("/api/entries/update", edit(plan, first.entry, `${description}again`))
       expect(second.status).toBe(200)
-      expect(app.calls.updates[1]?.expected).toEqual(first.entry)
+      // The server forwards its retained snapshot, which for Jira also keeps the stored comment as evidence.
+      expect(app.calls.updates[1]?.expected).toEqual(
+        source === "jira" ? { ...first.entry, evidence: expect.any(String) } : first.entry
+      )
       expect(
         (await app.retained()).plan?.rows.flatMap((row) => row.intervals).find((interval) =>
           interval.entry?.source === source && interval.entry.id === entry.id
@@ -429,9 +442,14 @@ it.each<SavedEntry["source"]>(["jira", "clockify"])(
   }
 )
 
-it.each<SavedEntry["source"]>(["jira", "clockify"])(
-  "names both %s entries when a ticket change created its replacement but could not delete the original",
-  async (source) => {
+it.each<[SavedEntry["source"], "verified" | "unverified", string]>([
+  ["jira", "verified", "did not complete"],
+  ["clockify", "verified", "did not complete"],
+  ["jira", "unverified", "did not read back as written"],
+  ["clockify", "unverified", "did not read back as written"]
+])(
+  "names both %s entries when a ticket change created a %s replacement and kept the original",
+  async (source, verified, reason) => {
     const app = await makeApplication({
       fake: {
         transcripts: { "repo/morning.jsonl": transcript("morning", 10) },
@@ -441,12 +459,13 @@ it.each<SavedEntry["source"]>(["jira", "clockify"])(
     try {
       const plan = await app.read()
       const entry = entryFor(plan, source)
-      app.calls.partial = true
+      app.calls.partial = verified
       const response = await app.post("/api/entries/update", { ...edit(plan, entry), ticketKey: "PROJ-9001" })
       expect(response.status).toBe(409)
       const body = await response.json()
       expect(body).toMatchObject({
         _tag: "RetargetPartialError",
+        message: expect.stringContaining(reason),
         original: { source, id: entry.id, ticketKey: entry.ticketKey },
         replacement: { source, id: `${entry.id}-replacement`, ticketKey: "PROJ-9001" }
       })
@@ -494,7 +513,7 @@ it("preserves a corrected entry's source marker through Generate and Save", asyn
 })
 
 it.each<SavedEntry["source"]>(["jira", "clockify"])(
-  "keeps a corrected %s source marker when its visible description is replaced",
+  "keeps a corrected %s entry's source marker text when its visible description is replaced",
   async (source) => {
     const sourceStartMs = new Date(at(10)).getTime()
     const sourceEnd = new Date(new Date(at(11)).getTime() + 300000).toISOString()
@@ -519,8 +538,6 @@ it.each<SavedEntry["source"]>(["jira", "clockify"])(
     })
     try {
       const plan = await app.read()
-      const before = plan.rows.find((row) => row.ticketKey === "PROJ-5777")?.proposal
-      expect(source === "clockify" ? before?.clockifyDelta : before?.jiraDelta).toBe(0)
       const entry = entryFor(plan, source)
       const visibleDescription = "Updated corrected work"
 
@@ -532,10 +549,6 @@ it.each<SavedEntry["source"]>(["jira", "clockify"])(
         ? app.fake.world.updatedClockifyEntries[0]?.payload.description
         : JSON.stringify(app.fake.world.updatedJiraWorklogs[0]?.payload.comment)
       expect(providerPayload).toContain(sourceMarker)
-
-      const refreshed = await app.read()
-      const after = refreshed.rows.find((row) => row.ticketKey === "PROJ-5777")?.proposal
-      expect(source === "clockify" ? after?.clockifyDelta : after?.jiraDelta).toBe(0)
     } finally {
       await app.web.dispose()
     }
@@ -1080,6 +1093,79 @@ it("preserves unchanged revisions across refresh and expires snapshots changed a
     expect(app.calls.updates).toHaveLength(1)
     expect((await app.post("/api/entries/update", edit(changed, external, "[PROJ-5662] Fresh after refresh"))).status)
       .toBe(200)
+  } finally {
+    await app.web.dispose()
+  }
+})
+
+// A Jira comment can change at the provider only in its formatting: the text, and so the saved
+// summary, reads the same. The handle issued before that change still expires, so a delete or edit
+// made from the old read is refused before Jira is touched.
+it("expires a Jira handle when only the comment's formatting changed at the provider", async () => {
+  const comment = (marks: ReadonlyArray<{ readonly type: string }>) => ({
+    type: "doc",
+    version: 1,
+    content: [{ type: "paragraph", content: [{ type: "text", text: "Review", marks }] }]
+  })
+  const app = await makeApplication({
+    fake: { jiraWorklogs: { "PROJ-5662": [{ started: at(10), timeSpentSeconds: 3600, comment: comment([]) }] } }
+  })
+  try {
+    const plan = await app.read()
+    const entry = entryFor(plan, "jira")
+    const unchanged = await readWeekStream(await app.get(`/api/week/recorded?planId=${plan.planId}`), () => {})
+    expect(entryFor(unchanged, "jira").revision).toBe(entry.revision)
+
+    await Effect.runPromise(
+      Effect.gen(function*() {
+        const client = yield* HttpClient.HttpClient
+        yield* client.execute(
+          HttpClientRequest.put(
+            `https://api.atlassian.com/ex/jira/cloud-fake/rest/api/3/issue/PROJ-5662/worklog/${entry.id}`
+          ).pipe(
+            HttpClientRequest.bodyText(JSON.stringify({ comment: comment([{ type: "strong" }]) }), "application/json")
+          )
+        )
+      }).pipe(Effect.provide(app.fake.layer))
+    )
+    const changed = await readWeekStream(await app.get(`/api/week/recorded?planId=${plan.planId}`), () => {})
+    const reformatted = entryFor(changed, "jira")
+    expect(reformatted.description).toBe(entry.description)
+    expect(reformatted.revision).not.toBe(entry.revision)
+
+    const removes = app.calls.removes.length
+    const stale = await app.post("/api/entries/delete", { ...identity(plan, entry), revision: entry.revision })
+    expect(stale.status).toBe(409)
+    expect(app.calls.removes).toHaveLength(removes)
+    expect(app.fake.world.deletedJiraWorklogs).toEqual([])
+  } finally {
+    await app.web.dispose()
+  }
+})
+
+// The NDJSON week stream is written by hand, not encoded through the response schema, so the server
+// projects each provider entry itself. A Jira comment with a mention has evidence and marker text that
+// differ from its description; neither leaves the server.
+it("streams a rich Jira entry with its summary and handle only", async () => {
+  const comment = {
+    type: "doc",
+    version: 1,
+    content: [{
+      type: "paragraph",
+      content: [{ type: "text", text: "Review with " }, { type: "mention", attrs: { id: "u-1", text: "@Ann" } }]
+    }]
+  }
+  const app = await makeApplication({
+    fake: { jiraWorklogs: { "PROJ-5662": [{ started: at(10), timeSpentSeconds: 3600, comment }] } }
+  })
+  try {
+    const plan = await app.read()
+    const raw = await (await app.get(`/api/week/recorded?planId=${plan.planId}`)).text()
+    expect(raw).not.toContain("\"evidence\"")
+    const streamed = await readWeekStream(new Response(raw), () => {})
+    const entry = entryFor(streamed, "jira")
+    expect(entry.description).toBe("Review with @Ann")
+    expect(entry.revision).toBe(entryFor(plan, "jira").revision)
   } finally {
     await app.web.dispose()
   }

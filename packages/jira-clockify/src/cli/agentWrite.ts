@@ -457,7 +457,8 @@ export const applyProposal = (
     day: proposal.day,
     clockifySeconds: proposal.clockifySeconds,
     jiraSeconds: proposal.jiraSeconds,
-    intervals: proposal.recordedIntervals ?? []
+    intervals: proposal.recordedIntervals ?? [],
+    coveredElsewhere: proposal.coveredElsewhere ?? []
   }])
   if (planned._tag === "Write") {
     const cap = (

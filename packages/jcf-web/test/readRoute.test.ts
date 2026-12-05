@@ -10,6 +10,7 @@ import { application } from "../src/server/HttpApplication.js"
 import { makeOwnerSession } from "../src/server/OwnerSession.js"
 import type { ReadProgress } from "../src/shared/contracts.js"
 import { csrfOf } from "./ownerSessionFixture.js"
+import { reviewSeededWeek } from "./reviewedWeek.js"
 
 // This test is an HTTP application entry point over isolated provider fixtures.
 // @effect-diagnostics strictEffectProvide:off
@@ -47,8 +48,11 @@ it("authenticates streamed reads and sends real engine stages before the retaine
         })).join("\n")
     }
   })
+  // The handler is built before the first request, so the week is reviewed before any read.
+  const seeded = Layer.effectDiscard(reviewSeededWeek(new Date(2026, 8, 7, 12))).pipe(Layer.provide(fake.layer))
   const app = application.pipe(
     Layer.provide(fake.layer),
+    Layer.provide(seeded),
     Layer.provideMerge(Layer.succeed(OwnerSession.OwnerSession, secrets)),
     Layer.provide(Etag.layer),
     Layer.provideMerge(NodeServices.layer),

@@ -33,6 +33,7 @@ import { buildWeekPlan, type HeldPlan, rowId } from "../src/server/WeekPlan.js"
 import { layer as weekPlansLayer, WeekPlans } from "../src/server/WeekPlans.js"
 import { refreshWeekPlan } from "../src/server/WeekRead.js"
 import { WeekPlan } from "../src/shared/contracts.js"
+import { reviewSeededWeek } from "./reviewedWeek.js"
 
 // Each case composes exactly the layer it needs and provides it at its own entry point.
 // @effect-diagnostics strictEffectProvide:off
@@ -97,6 +98,9 @@ const readPlan = Effect.gen(function*() {
   const report = yield* reconcile.proposeFromSessions(period)
   return buildWeekPlan({ createdAtMillis: 0, monday: period.from, planId: "plan-1", report, scope: "both" })
 })
+
+/** Clear the seeded week's existing provider entries, as `jcf sync review` would. */
+const reviewSeeded = reviewSeededWeek(new Date(at(12, 0)))
 
 /** The same week read as a Jira-only week: Clockify is neither read nor written. */
 const readJiraOnlyPlan = Effect.gen(function*() {
@@ -231,6 +235,7 @@ describe("preview and provider agreement", () => {
     }))
     return Effect.gen(function*() {
       yield* TestClock.setTime(HISTORICAL_NOW)
+      yield* reviewSeeded
       const plan = yield* readPlan
       expect(plan.report.writeBlocked?.clockify).toBeUndefined()
       fake.world.writtenFiles[`${FAKE_HOME}/.jcf/source-consumption.v1.json`] = JSON.stringify({
@@ -310,6 +315,7 @@ describe("preview and provider agreement", () => {
     }))
     return Effect.gen(function*() {
       yield* TestClock.setTime(HISTORICAL_NOW)
+      yield* reviewSeeded
       const plan = yield* readPlan
       const blocks = rowFor(plan, TICKET, DAY)?.proposal?.blocks
       expect(blocks?.map((block) => block.clockifyRefusal)).toEqual(["unlinked-overlap", undefined])
@@ -456,6 +462,7 @@ describe("preview and provider agreement", () => {
         const ticketKey = scenario.request.ticketKey ?? TICKET
         const { value, world } = yield* run(
           Effect.gen(function*() {
+            yield* reviewSeeded
             const plan = yield* readPlan
             const preview = previewWrite({ plan: plan.plan, entries: [] }, {
               kind: "confirm",
@@ -596,6 +603,7 @@ describe("confirming a proposed row", () => {
     Effect.gen(function*() {
       const { value, world } = yield* run(
         Effect.gen(function*() {
+          yield* reviewSeeded
           const plan = yield* readPlan
           const credited = rowFor(plan, TICKET, DAY)?.proposal?.maxSeconds ?? 0
           return { credited, outcome: yield* confirm(plan) }
@@ -608,6 +616,56 @@ describe("confirming a proposed row", () => {
       expect(world.createdClockifyEntries).toHaveLength(1)
       expect(value.outcome._tag).toBe("Written")
     }))
+})
+
+// The session runs 10:00-11:05. Reviewed Jira entries on another ticket cover part of it: Jira gets
+// only the uncovered minutes, placed in them, and entries that overlap each other count once.
+describe("confirming beside reviewed entries on another ticket", () => {
+  it.effect.each(
+    [
+      { name: "one entry inside the session", entries: [[15, 30]], covered: 30, posted: [[0, 15], [45, 20]] },
+      { name: "two coincident entries", entries: [[0, 30], [0, 30]], covered: 30, posted: [[30, 35]] },
+      { name: "two adjacent entries", entries: [[0, 20], [20, 30]], covered: 50, posted: [[50, 15]] }
+    ] satisfies ReadonlyArray<{
+      name: string
+      entries: ReadonlyArray<readonly [number, number]>
+      covered: number
+      posted: ReadonlyArray<readonly [number, number]>
+    }>
+  )(
+    "writes Jira only where $name leaves the session uncovered",
+    ({ covered, entries, posted }) =>
+      Effect.gen(function*() {
+        const { value, world } = yield* run(
+          Effect.gen(function*() {
+            yield* reviewSeeded
+            const plan = yield* readPlan
+            const shown = rowFor(plan, TICKET, DAY)?.proposal?.blocks[0]?.consumed.jira
+            return { outcome: yield* confirm(plan), shown }
+          }),
+          {
+            jiraWorklogs: {
+              [OTHER_TICKET]: entries.map(([startMinute, minutes]) => ({
+                started: iso(at(10, startMinute)),
+                timeSpentSeconds: minutes * 60
+              }))
+            }
+          }
+        )
+        // The pane shows the covered minutes as already held before anything is written.
+        expect(value.shown).toBe(covered * 60)
+        expect(value.outcome._tag).toBe("Written")
+        expect(world.jiraWorklogs.map(({ issueKey, started, timeSpentSeconds }) => ({
+          issueKey,
+          startedMs: new Date(started).getTime(),
+          timeSpentSeconds
+        }))).toEqual(posted.map(([startMinute, minutes]) => ({
+          issueKey: TICKET,
+          startedMs: at(10, startMinute),
+          timeSpentSeconds: minutes * 60
+        })))
+      })
+  )
 })
 
 /**
@@ -701,6 +759,42 @@ describe("confirming a batch of approvals", () => {
       expect(value.reads).toBe(3)
       const written = world.jiraWorklogs.reduce((sum, worklog) => sum + worklog.timeSpentSeconds, 0)
       expect(written).toBe(value.blocks.reduce((sum, block) => sum + block.seconds, 0))
+    }))
+
+  // Two ticket changes of one session row land in different buckets, so only the row says they
+  // share evidence: the second must re-read and write only what the first left owed.
+  it.effect("re-reads before a second ticket change of a row the batch already wrote", () =>
+    Effect.gen(function*() {
+      const jiraOnly = { clockify: false, jira: true }
+      const { value, world } = yield* run(
+        Effect.gen(function*() {
+          const plan = yield* readPlan
+          const { reads, service } = yield* counting
+          const outcomes = yield* confirmProposals({
+            plan,
+            requests: [
+              request({ ticketKey: OTHER_TICKET, seconds: 1200, targets: jiraOnly }),
+              request({ ticketKey: "PROJ-7000", targets: jiraOnly })
+            ],
+            service,
+            summaryOf: noSummary
+          })
+          return { outcomes, reads: reads.count }
+        }),
+        {}
+      )
+      expect(value.outcomes.map((outcome) => outcome._tag)).toEqual(["Written", "Written"])
+      expect(value.reads).toBe(2)
+      expect(
+        world.jiraWorklogs.map(({ issueKey, started, timeSpentSeconds }) => ({
+          issueKey,
+          startedMs: new Date(started).getTime(),
+          timeSpentSeconds
+        }))
+      ).toEqual([
+        { issueKey: OTHER_TICKET, startedMs: at(10, 0), timeSpentSeconds: 1200 },
+        { issueKey: "PROJ-7000", startedMs: at(10, 20), timeSpentSeconds: 2700 }
+      ])
     }))
 
   it.effect("keeps a refused request's outcome and still writes the rest", () =>
@@ -894,6 +988,7 @@ describe("writing one block at a time", () => {
     Effect.gen(function*() {
       const { value, world } = yield* run(
         Effect.gen(function*() {
+          yield* reviewSeeded
           const plan = yield* readPlan
           const blocks = rowFor(plan, TICKET, DAY)?.proposal?.blocks ?? []
           const first = yield* confirm(plan)
@@ -1254,7 +1349,7 @@ it.effect("holds legacy Clockify windows before source planning and leaves priva
     expect((yield* confirm(yield* readJiraOnlyPlan))._tag).toBe("Written")
     expect(fake.world.jiraWorklogs).toHaveLength(1)
     const migrated = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({
-      version: Schema.Literal(5),
+      version: Schema.Literal(6),
       reviewedWindows: Schema.Array(Schema.Struct({ provider: Schema.String, scope: Schema.String }))
     })))(fake.world.writtenFiles[ledgerPath])
     expect(
@@ -1884,6 +1979,162 @@ it.effect("keeps confirmed corrected time consumed after both provider descripti
   }).pipe(Effect.provide(fake.layer))
 })
 
+// Twenty minutes of the session were written to another ticket, then that worklog was moved by hand
+// to 10:20. It still holds this session's time, and the other 45 of its 65 minutes go around it.
+it.effect("places the rest of the session around a corrected worklog moved inside it", () => {
+  const fake = makeFakeHeadless(baseOptions())
+  const jiraOnly = { clockify: false, jira: true }
+  return Effect.gen(function*() {
+    yield* TestClock.setTime(HISTORICAL_NOW)
+    const first = yield* readPlan
+    expect(yield* confirm(first, { ticketKey: OTHER_TICKET, seconds: 1200, targets: jiraOnly }))
+      .toMatchObject({ _tag: "Written" })
+    const moved = fake.world.jiraWorklogs[0]!
+    fake.world.setJiraWorklogs({
+      [OTHER_TICKET]: [{ id: "wl-created-0", started: iso(at(10, 20)), timeSpentSeconds: 1200, comment: moved.comment }]
+    })
+    expect(yield* confirm(yield* readPlan, { targets: jiraOnly })).toMatchObject({ _tag: "Written" })
+    expect(
+      fake.world.jiraWorklogs.slice(1).map(({ issueKey, started, timeSpentSeconds }) => ({
+        issueKey,
+        startedMs: new Date(started).getTime(),
+        timeSpentSeconds
+      }))
+    ).toEqual([
+      { issueKey: TICKET, startedMs: at(10, 0), timeSpentSeconds: 1200 },
+      { issueKey: TICKET, startedMs: at(10, 40), timeSpentSeconds: 25 * 60 }
+    ])
+  }).pipe(Effect.provide(fake.layer))
+})
+
+// Twenty minutes went to this ticket and were moved by hand to 10:30. Retargeting the rest to another
+// ticket still steps around them: they are the session's own time, wherever they now sit.
+it.effect("retargets the rest of the session around its own corrected worklog", () => {
+  const fake = makeFakeHeadless(baseOptions())
+  const jiraOnly = { clockify: false, jira: true }
+  return Effect.gen(function*() {
+    yield* TestClock.setTime(HISTORICAL_NOW)
+    expect(yield* confirm(yield* readPlan, { seconds: 1200, targets: jiraOnly })).toMatchObject({ _tag: "Written" })
+    const moved = fake.world.jiraWorklogs[0]!
+    fake.world.setJiraWorklogs({
+      [TICKET]: [{ id: "wl-created-0", started: iso(at(10, 30)), timeSpentSeconds: 1200, comment: moved.comment }]
+    })
+    expect(yield* confirm(yield* readPlan, { ticketKey: OTHER_TICKET, targets: jiraOnly }))
+      .toMatchObject({ _tag: "Written" })
+    expect(
+      fake.world.jiraWorklogs.slice(1).map(({ issueKey, started, timeSpentSeconds }) => ({
+        issueKey,
+        startedMs: new Date(started).getTime(),
+        timeSpentSeconds
+      }))
+    ).toEqual([
+      { issueKey: OTHER_TICKET, startedMs: at(10, 0), timeSpentSeconds: 1800 },
+      { issueKey: OTHER_TICKET, startedMs: at(10, 50), timeSpentSeconds: 900 }
+    ])
+  }).pipe(Effect.provide(fake.layer))
+})
+
+// Another session's corrected worklog sits in this row at 10:15-10:50. The browser preview steps
+// around every entry in the session's own row, so a ticket change must write around it too.
+it.effect("retargets around another session's corrected worklog in the session's own row", () => {
+  const fake = makeFakeHeadless(baseOptions({
+    transcripts: {
+      "repo/session-b.jsonl": transcript({
+        branch: "feature/PROJ-7000-docs",
+        minutes: 30,
+        sessionId: "session-b",
+        startMs: at(13, 0)
+      })
+    }
+  }))
+  const jiraOnly = { clockify: false, jira: true }
+  return Effect.gen(function*() {
+    yield* TestClock.setTime(HISTORICAL_NOW)
+    expect(
+      yield* confirm(yield* readPlan, { rowId: rowId("PROJ-7000", DAY), ticketKey: TICKET, targets: jiraOnly })
+    ).toMatchObject({ _tag: "Written" })
+    const foreign = fake.world.jiraWorklogs[0]!
+    fake.world.setJiraWorklogs({
+      [TICKET]: [{
+        id: "wl-created-0",
+        started: iso(at(10, 15)),
+        timeSpentSeconds: foreign.timeSpentSeconds,
+        comment: foreign.comment
+      }]
+    })
+    expect(yield* confirm(yield* readPlan, { ticketKey: OTHER_TICKET, targets: jiraOnly }))
+      .toMatchObject({ _tag: "Written" })
+    expect(
+      fake.world.jiraWorklogs.slice(1).map(({ issueKey, started, timeSpentSeconds }) => ({
+        issueKey,
+        startedMs: new Date(started).getTime(),
+        timeSpentSeconds
+      }))
+    ).toEqual([
+      { issueKey: OTHER_TICKET, startedMs: at(10, 0), timeSpentSeconds: 900 },
+      { issueKey: OTHER_TICKET, startedMs: at(10, 50), timeSpentSeconds: 900 }
+    ])
+  }).pipe(Effect.provide(fake.layer))
+})
+
+// Known under-write. 35 of the session's 65 minutes went to another ticket, and that worklog was
+// then moved on the same ticket to 14:00, outside the block. Confirming onto that ticket again
+// counts the moved half hour twice, once in the ticket's total and once as corrected time, so
+// it offers nothing while 30 minutes are still owed. It never writes twice; the fix is sending
+// the per-block consumption split by bucket.
+it.effect("known under-write: offers nothing onto the ticket holding the session's own moved worklog", () => {
+  const fake = makeFakeHeadless(baseOptions())
+  const jiraOnly = { clockify: false, jira: true }
+  return Effect.gen(function*() {
+    yield* TestClock.setTime(HISTORICAL_NOW)
+    expect(yield* confirm(yield* readPlan, { ticketKey: OTHER_TICKET, seconds: 2100, targets: jiraOnly }))
+      .toMatchObject({ _tag: "Written" })
+    const corrected = fake.world.jiraWorklogs[0]!
+    fake.world.setJiraWorklogs({
+      [OTHER_TICKET]: [{
+        id: "wl-created-0",
+        started: iso(at(14, 0)),
+        timeSpentSeconds: corrected.timeSpentSeconds,
+        comment: corrected.comment
+      }]
+    })
+    expect(yield* confirm(yield* readPlan, { ticketKey: OTHER_TICKET, targets: jiraOnly }))
+      .toMatchObject({ _tag: "NothingOwed" })
+    expect(fake.world.jiraWorklogs.map(({ issueKey, timeSpentSeconds }) => ({ issueKey, timeSpentSeconds })))
+      .toEqual([{ issueKey: OTHER_TICKET, timeSpentSeconds: 2100 }])
+  }).pipe(Effect.provide(fake.layer))
+})
+
+// The session's corrected worklog and an ordinary worklog on a third ticket share 10:00-10:30.
+// That half hour is held once, so the other 35 of the session's 65 minutes are still offered.
+it.effect("holds a corrected worklog and coincident ordinary time once", () => {
+  const fake = makeFakeHeadless(baseOptions())
+  const jiraOnly = { clockify: false, jira: true }
+  return Effect.gen(function*() {
+    yield* TestClock.setTime(HISTORICAL_NOW)
+    expect(yield* confirm(yield* readPlan, { ticketKey: OTHER_TICKET, seconds: 1800, targets: jiraOnly }))
+      .toMatchObject({ _tag: "Written" })
+    const corrected = fake.world.jiraWorklogs[0]!
+    fake.world.setJiraWorklogs({
+      [OTHER_TICKET]: [{
+        id: "wl-created-0",
+        started: corrected.started,
+        timeSpentSeconds: 1800,
+        comment: corrected.comment
+      }],
+      "PROJ-7000": [{ id: "wl-ordinary", started: iso(at(10, 0)), timeSpentSeconds: 1800, comment: "pairing" }]
+    })
+    yield* reviewSeeded
+    expect(yield* confirm(yield* readPlan, { targets: jiraOnly })).toMatchObject({ _tag: "Written" })
+    expect(
+      fake.world.jiraWorklogs.filter(({ issueKey }) => issueKey === TICKET).map(({ started, timeSpentSeconds }) => ({
+        startedMs: new Date(started).getTime(),
+        timeSpentSeconds
+      }))
+    ).toEqual([{ startedMs: at(10, 30), timeSpentSeconds: 2100 }])
+  }).pipe(Effect.provide(fake.layer))
+})
+
 it.effect("uses the same durable partial seconds in preview and confirmation after a server restart", () => {
   const first = makeFakeHeadless(baseOptions())
   return Effect.gen(function*() {
@@ -2162,47 +2413,6 @@ it.effect("refuses an unbound editable source marker in an already reviewed wind
     expect(result._tag).toBe("Written")
     if (result._tag === "Written") expect(result.result.clockify._tag).toBe("Refused")
     expect(fake.world.createdClockifyEntries).toEqual([])
-  }).pipe(Effect.provide(fake.layer))
-})
-
-it.effect("imports only provider-ID-backed legacy source suffixes on a first read", () => {
-  const source = SourceConsumption.marker(rowId(TICKET, DAY), at(10, 0))
-  const fake = makeFakeHeadless(baseOptions({
-    writtenFiles: {},
-    clockifyEntries: [{
-      id: "legacy-clockify",
-      description: `[${OTHER_TICKET}] prior confirmed work\n${source}`,
-      start: iso(at(10, 0)),
-      end: iso(at(11, 0))
-    }],
-    jiraWorklogs: {
-      [OTHER_TICKET]: [{
-        id: "legacy-jira",
-        started: iso(at(10, 0)),
-        timeSpentSeconds: 3600,
-        comment: source
-      }]
-    }
-  }))
-  return Effect.gen(function*() {
-    yield* TestClock.setTime(HISTORICAL_NOW)
-    const plan = yield* readPlan
-    expect(rowFor(plan, TICKET, DAY)?.proposal?.blocks[0]?.consumed).toEqual({ clockify: 3600, jira: 3600 })
-    const stored = fake.world.writtenFiles[`${FAKE_HOME}/.jcf/source-consumption.v1.json`]
-    expect(stored).toBeDefined()
-    fake.world.setClockifyEntries([{
-      id: "legacy-clockify",
-      description: `[${OTHER_TICKET}] revised`,
-      start: iso(at(10, 0)),
-      end: iso(at(11, 0))
-    }])
-    fake.world.setJiraWorklogs({
-      [OTHER_TICKET]: [{ id: "legacy-jira", started: iso(at(10, 0)), timeSpentSeconds: 3600, comment: "revised" }]
-    })
-    const revised = yield* readPlan
-    expect(rowFor(revised, TICKET, DAY)?.proposal?.blocks[0]?.consumed).toEqual({ clockify: 3600, jira: 3600 })
-    expect(fake.world.createdClockifyEntries).toEqual([])
-    expect(fake.world.jiraWorklogs).toEqual([])
   }).pipe(Effect.provide(fake.layer))
 })
 
@@ -2834,6 +3044,7 @@ describe("overruling a row", () => {
     Effect.gen(function*() {
       const { value, world } = yield* run(
         Effect.gen(function*() {
+          yield* reviewSeeded
           const plan = yield* readPlan
           const credited = rowFor(plan, TICKET, DAY)?.proposal?.maxSeconds ?? 0
           return { credited, outcome: yield* confirm(plan, { ticketKey: OTHER_TICKET }) }

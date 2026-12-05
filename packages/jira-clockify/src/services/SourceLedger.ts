@@ -54,8 +54,41 @@ const ObservedUnbound = Schema.Struct({
   provider: Schema.Literals(["clockify", "jira"]),
   scope: Schema.NonEmptyString,
   entryId: Schema.NonEmptyString,
-  startMs: Schema.Finite
+  startMs: Schema.Finite,
+  /**
+   * The {@link entryFingerprint} of the entry when it was admitted or shown in a review. Missing only on
+   * records written before fingerprints were kept: such an entry holds until a person reviews it again.
+   */
+  fingerprint: Schema.optionalKey(Schema.NonEmptyString)
 })
+
+/** One provider entry as a scan sees it, with its {@link entryFingerprint}. */
+export interface ObservedEntry {
+  readonly entryId: string
+  readonly startMs: number
+  readonly fingerprint: string
+}
+
+/** An entry a person reviewed, with the fingerprint of what they were shown. */
+export interface ReviewedEntry {
+  readonly entryId: string
+  readonly startMs: number
+  readonly fingerprint: string
+}
+
+/**
+ * An entry's end, ticket and text as one exact key, so the ledger can tell a reviewed entry was later
+ * lengthened, moved to another ticket or reworded. The text is the exact stored comment where the
+ * provider keeps more than its description (Jira), so an edit the description cannot show still
+ * counts. The ID and start are stored beside it. Kept as text rather than a digest: equality is all
+ * it is used for, and the ledger is private.
+ */
+export const entryFingerprint = (entry: {
+  readonly endMs: number
+  readonly ticketKey: string | null
+  readonly description: string | null
+  readonly evidence?: string | undefined
+}): string => JSON.stringify([entry.endMs, entry.ticketKey, entry.evidence ?? entry.description])
 
 const LegacyLedgerFile = Schema.Struct({
   version: Schema.Literal(1),
@@ -119,10 +152,15 @@ const ReplacementIntent = Schema.TaggedUnion({
   Verified: { ...ReplacementRequest.fields, replacement: ReplacementEntry }
 })
 
-const LedgerFile = Schema.Struct({
+const V5LedgerFile = Schema.Struct({
   ...V4LedgerFile.fields,
   version: Schema.Literal(5),
   replacementIntents: Schema.Array(ReplacementIntent)
+})
+
+const LedgerFile = Schema.Struct({
+  ...V5LedgerFile.fields,
+  version: Schema.Literal(6)
 }).check(Schema.makeFilter((value) => {
   const keys = value.bindings.map((binding) => JSON.stringify([binding.provider, binding.scope, binding.entryId]))
   const observedKeys = value.observedUnbound.map((entry) =>
@@ -140,13 +178,7 @@ const LedgerFile = Schema.Struct({
     new Set(keys).size === keys.length &&
     new Set(observedKeys).size === observedKeys.length &&
     observedKeys.every((key) => !keys.includes(key)) &&
-    value.observedUnbound.every((entry) =>
-      entry.entryId.trim() !== "" &&
-      value.reviewedWindows.some((window) =>
-        window.provider === entry.provider && window.scope === entry.scope &&
-        window.fromMs <= entry.startMs && entry.startMs < window.toMs
-      )
-    ) &&
+    value.observedUnbound.every((entry) => entry.entryId.trim() !== "") &&
     value.pending.every(validDuration) && value.bindings.every((binding) =>
       validDuration(binding) && (binding.jiraCreatedAtMs === undefined || binding.provider === "jira")
     )
@@ -155,7 +187,7 @@ const LedgerFile = Schema.Struct({
 export type LedgerFile = typeof LedgerFile.Type
 
 const empty: LedgerFile = {
-  version: 5,
+  version: 6,
   reviewedWindows: [],
   pending: [],
   bindings: [],
@@ -163,19 +195,25 @@ const empty: LedgerFile = {
   replacementIntents: []
 }
 const decodeStored = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Union([LegacyLedgerFile, V2LedgerFile, V3LedgerFile, V4LedgerFile, LedgerFile])),
+  Schema.fromJsonString(
+    Schema.Union([LegacyLedgerFile, V2LedgerFile, V3LedgerFile, V4LedgerFile, V5LedgerFile, LedgerFile])
+  ),
   { onExcessProperty: "error" }
 )
+// Before v6, bindings held marker imports next to verified writes, with nothing telling them apart.
+// Only an entry jcf wrote and read back by ID links a session, so a migration keeps none: their
+// entries become ordinary time, held until one `jcf sync review` per window.
 const decode = (content: string) =>
   decodeStored(content).pipe(
     Effect.flatMap((stored) =>
-      stored.version === 5
+      stored.version === 6
         ? Effect.succeed(stored)
         : Schema.decodeEffect(LedgerFile)({
           ...stored,
-          version: 5,
+          version: 6,
+          bindings: [],
           observedUnbound: stored.version === 1 ? [] : stored.observedUnbound,
-          replacementIntents: []
+          replacementIntents: stored.version === 5 ? stored.replacementIntents : []
         })
     )
   )
@@ -215,7 +253,9 @@ export interface SourceLedgerContract {
   /** Copy source claims or remember an ordinary replacement before the original can be deleted. */
   readonly verifyReplacement: (
     entry: EntryIdentity,
-    replacement: ReplacementEntry
+    replacement: ReplacementEntry,
+    /** The replacement's {@link entryFingerprint}, so a later edit of it holds like any reviewed entry. */
+    fingerprint: string
   ) => Effect.Effect<void, SourceLedgerError>
   /** Remove only the deleted entry's scoped bindings; other providers and accounts retain their claims. */
   readonly removeEntry: (
@@ -228,9 +268,20 @@ export interface SourceLedgerContract {
   ) => Effect.Effect<void, SourceLedgerError>
   readonly ensureWindow: (
     window: SourceWindow,
-    observed: ReadonlyArray<{ readonly entryId: string; readonly startMs: number }>,
-    markerBindings: ReadonlyArray<SourceBinding>,
+    observed: ReadonlyArray<ObservedEntry>,
     legacyScope?: string
+  ) => Effect.Effect<void, SourceLedgerError>
+  /** Persist a person's private review of one provider window; see {@link markReviewed}. */
+  readonly markReviewed: (
+    window: SourceWindow,
+    ordinary: ReadonlyArray<ReviewedEntry>,
+    legacyScope?: string
+  ) => Effect.Effect<void, SourceLedgerError>
+  /** Remember an entry jcf just wrote by hand as known ordinary time; see {@link noteOwnWrite}. */
+  readonly noteOwnWrite: (
+    provider: "clockify" | "jira",
+    scope: string,
+    entry: ReviewedEntry
   ) => Effect.Effect<void, SourceLedgerError>
 }
 
@@ -272,87 +323,179 @@ export const checkUpdate = (next: LedgerFile): Effect.Effect<LedgerFile, SourceL
   )
 
 /**
- * Records one provider window as reviewed, binding its source-marked entries and noting the rest as
- * ordinary. Pure over the ledger: `ensureWindow` persists the result, and a preview applies it in
- * memory so a narrowed run never leaves its partial view in the ledger.
+ * Records one provider window as reviewed, noting every entry no ledger binding claims as ordinary,
+ * each with its fingerprint. Only bindings count as session writes: an entry carrying a source marker
+ * but no binding is ordinary time like any other. Pure over the ledger: `ensureWindow` persists the
+ * result, and a preview applies it in memory so a narrowed run never leaves its partial view in the
+ * ledger. Returns `current` itself when the window adds nothing, so a caller can skip the write.
+ *
+ * Holds with `review-required` when an entry already noted changed its start or fingerprint (or was
+ * noted before fingerprints were kept), or when a new ordinary entry is not later than everything
+ * already reviewed.
  */
-export const reviewWindow = (
+export const reviewWindow = Effect.fn("SourceLedger.reviewWindow")(function*(
   current: LedgerFile,
   window: SourceWindow,
-  observed: ReadonlyArray<{ readonly entryId: string; readonly startMs: number }>,
-  markerBindings: ReadonlyArray<SourceBinding>,
+  observed: ReadonlyArray<ObservedEntry>,
   legacyScope?: string
-): Effect.Effect<LedgerFile, SourceLedgerError> =>
-  Effect.gen(function*() {
-    if (window.provider === "clockify" && legacyScope !== undefined) {
-      yield* rejectLegacyClockify(current, legacyScope)
-    }
-    if (
-      window.toMs <= window.fromMs ||
-      observed.some((entry) => entry.entryId.trim() === "" || !Number.isFinite(entry.startMs))
-    ) {
-      return yield* new SourceLedgerError({ message: "Invalid provider review window" })
-    }
-    const priorWindows = current.reviewedWindows.filter((known) =>
-      known.provider === window.provider && known.scope === window.scope
+) {
+  if (window.provider === "clockify" && legacyScope !== undefined) {
+    yield* rejectLegacyClockify(current, legacyScope)
+  }
+  if (
+    window.toMs <= window.fromMs ||
+    observed.some((entry) => entry.entryId.trim() === "" || !Number.isFinite(entry.startMs))
+  ) {
+    return yield* new SourceLedgerError({ message: "Invalid provider review window" })
+  }
+  const priorWindows = current.reviewedWindows.filter((known) =>
+    known.provider === window.provider && known.scope === window.scope
+  )
+  const latestReviewedEnd = priorWindows.reduce((latest, known) => Math.max(latest, known.toMs), -Infinity)
+  const knownBoundIds = new Set(
+    current.bindings.filter((binding) => binding.provider === window.provider && binding.scope === window.scope)
+      .map((binding) => binding.entryId)
+  )
+  const ordinaryById = new Map(
+    current.observedUnbound.filter((entry) => entry.provider === window.provider && entry.scope === window.scope)
+      .map((entry) => [entry.entryId, entry])
+  )
+  const newlyOrdinary = observed.filter((entry) =>
+    !knownBoundIds.has(entry.entryId) && !ordinaryById.has(entry.entryId)
+  )
+  if (
+    new Set(observed.map((entry) => entry.entryId)).size !== observed.length ||
+    observed.some((entry) => {
+      const known = ordinaryById.get(entry.entryId)
+      // A reviewed entry stays cleared only while it is what the person saw.
+      return known !== undefined && (known.startMs !== entry.startMs || known.fingerprint !== entry.fingerprint)
+    }) ||
+    newlyOrdinary.some((entry) =>
+      priorWindows.length === 0 || window.fromMs > latestReviewedEnd ||
+      entry.startMs < latestReviewedEnd ||
+      entry.startMs < window.fromMs || entry.startMs >= window.toMs
     )
-    const latestReviewedEnd = priorWindows.reduce((latest, known) => Math.max(latest, known.toMs), -Infinity)
-    const knownBindings = [...current.bindings, ...markerBindings].filter((binding) =>
-      binding.provider === window.provider && binding.scope === window.scope
+  ) {
+    return yield* new SourceLedgerError({
+      message: "Unlinked earlier provider entries need private manual review before session writes",
+      reason: "review-required"
+    })
+  }
+  const covered = priorWindows.some((known) => known.fromMs <= window.fromMs && known.toMs >= window.toMs)
+  if (covered && newlyOrdinary.length === 0) return current
+  const next: LedgerFile = {
+    ...current,
+    reviewedWindows: covered ? current.reviewedWindows : [...current.reviewedWindows, window],
+    observedUnbound: [
+      ...current.observedUnbound,
+      ...newlyOrdinary.map((entry) => ({
+        provider: window.provider,
+        scope: window.scope,
+        entryId: entry.entryId,
+        startMs: entry.startMs,
+        fingerprint: entry.fingerprint
+      }))
+    ]
+  }
+  return next
+})
+
+/**
+ * Records a window the person reviewed by hand (`jcf sync review`): each listed entry becomes an
+ * ordinary entry with the start and fingerprint it had when shown, and the window becomes reviewed.
+ * A later scan still checks every entry of the window, so only these entries, unchanged, stop
+ * holding; one edited, added or starting outside the window holds again. Only the review command
+ * calls this, after the person typed the count of entries it lists; a scan never does. Entries
+ * already linked to a session are refused, because a review would otherwise turn a claim into
+ * ordinary time.
+ */
+export const markReviewed = Effect.fn("SourceLedger.markReviewed")(function*(
+  current: LedgerFile,
+  window: SourceWindow,
+  ordinary: ReadonlyArray<ReviewedEntry>,
+  legacyScope?: string
+) {
+  if (window.provider === "clockify" && legacyScope !== undefined) {
+    yield* rejectLegacyClockify(current, legacyScope)
+  }
+  const inScope = (entry: { readonly provider: string; readonly scope: string }) =>
+    entry.provider === window.provider && entry.scope === window.scope
+  const ids = new Set(ordinary.map((entry) => entry.entryId))
+  if (
+    window.toMs <= window.fromMs || ordinary.length === 0 || ids.size !== ordinary.length ||
+    ordinary.some((entry) =>
+      entry.entryId.trim() === "" || entry.fingerprint === "" || !Number.isFinite(entry.startMs) ||
+      entry.startMs < window.fromMs || entry.startMs >= window.toMs
     )
-    const knownBoundIds = new Set(knownBindings.map((binding) => binding.entryId))
-    const previousOrdinary = current.observedUnbound.filter((entry) =>
-      entry.provider === window.provider && entry.scope === window.scope
-    )
-    const ordinaryById = new Map(previousOrdinary.map((entry) => [entry.entryId, entry.startMs]))
-    if (
-      new Set(observed.map((entry) => entry.entryId)).size !== observed.length ||
-      markerBindings.some((binding) =>
-        binding.provider !== window.provider || binding.scope !== window.scope ||
-        binding.entryId.trim() === "" ||
-        ordinaryById.has(binding.entryId)
-      ) ||
-      observed.some((entry) => ordinaryById.has(entry.entryId) && ordinaryById.get(entry.entryId) !== entry.startMs)
-    ) {
-      return yield* new SourceLedgerError({
-        message: "Unlinked earlier provider entries need private manual review before session writes",
-        reason: "review-required"
-      })
-    }
-    const newlyOrdinary = observed.filter((entry) =>
-      !knownBoundIds.has(entry.entryId) && !ordinaryById.has(entry.entryId)
-    )
-    if (
-      newlyOrdinary.some((entry) =>
-        priorWindows.length === 0 || window.fromMs > latestReviewedEnd ||
-        entry.startMs < latestReviewedEnd ||
-        entry.startMs < window.fromMs || entry.startMs >= window.toMs
-      )
-    ) {
-      return yield* new SourceLedgerError({
-        message: "Unlinked earlier provider entries need private manual review before session writes",
-        reason: "review-required"
-      })
-    }
-    const covered = priorWindows.some((known) => known.fromMs <= window.fromMs && known.toMs >= window.toMs)
-    return {
-      ...current,
-      reviewedWindows: covered ? current.reviewedWindows : [...current.reviewedWindows, window],
-      bindings: [
-        ...current.bindings,
-        ...markerBindings.filter((binding) =>
-          !current.bindings.some((known) =>
-            known.provider === binding.provider &&
-            known.scope === binding.scope && known.entryId === binding.entryId
-          )
-        )
-      ],
-      observedUnbound: [
-        ...current.observedUnbound,
-        ...newlyOrdinary.map((entry) => ({ provider: window.provider, scope: window.scope, ...entry }))
-      ]
-    }
-  })
+  ) {
+    return yield* new SourceLedgerError({ message: "Invalid provider review window" })
+  }
+  if (current.bindings.some((binding) => inScope(binding) && ids.has(binding.entryId))) {
+    return yield* new SourceLedgerError({ message: "A reviewed entry is already linked to a session" })
+  }
+  const covered = current.reviewedWindows.some((known) =>
+    inScope(known) && known.fromMs <= window.fromMs && known.toMs >= window.toMs
+  )
+  const next: LedgerFile = {
+    ...current,
+    reviewedWindows: covered ? current.reviewedWindows : [...current.reviewedWindows, window],
+    observedUnbound: [
+      ...current.observedUnbound.filter((entry) => !(inScope(entry) && ids.has(entry.entryId))),
+      ...ordinary.map((entry) => ({
+        provider: window.provider,
+        scope: window.scope,
+        entryId: entry.entryId,
+        startMs: entry.startMs,
+        fingerprint: entry.fingerprint
+      }))
+    ]
+  }
+  return next
+})
+
+/**
+ * Records an entry jcf itself just wrote outside a session (a by-hand web entry or a classic copy),
+ * read back from the provider and fingerprinted like a scan, so the next scan treats it as known
+ * ordinary time instead of an unreviewed later entry. Windows are left alone: only this entry, while
+ * unchanged, stops holding. It needs no reviewed window around it: a fresh ledger or a day past the
+ * reviewed ones remembers it too, while unknown entries next to it still hold. An entry already
+ * linked to a session, or noted with another start or fingerprint, is refused; noting the same entry
+ * again changes nothing.
+ */
+export const noteOwnWrite = Effect.fn("SourceLedger.noteOwnWrite")(function*(
+  current: LedgerFile,
+  provider: "clockify" | "jira",
+  scope: string,
+  entry: ReviewedEntry
+) {
+  const sameEntryId = (known: { readonly provider: string; readonly scope: string; readonly entryId: string }) =>
+    known.provider === provider && known.scope === scope && known.entryId === entry.entryId
+  if (
+    scope.trim() === "" || entry.entryId.trim() === "" || entry.fingerprint === "" ||
+    !Number.isFinite(entry.startMs)
+  ) {
+    return yield* new SourceLedgerError({ message: "Invalid own provider entry" })
+  }
+  if (current.bindings.some(sameEntryId)) {
+    return yield* new SourceLedgerError({ message: "An own provider entry is already linked to a session" })
+  }
+  const known = current.observedUnbound.find(sameEntryId)
+  if (known !== undefined) {
+    if (known.startMs === entry.startMs && known.fingerprint === entry.fingerprint) return current
+    return yield* new SourceLedgerError({ message: "An own provider entry was already noted differently" })
+  }
+  const next: LedgerFile = {
+    ...current,
+    observedUnbound: [...current.observedUnbound, {
+      provider,
+      scope,
+      entryId: entry.entryId,
+      startMs: entry.startMs,
+      fingerprint: entry.fingerprint
+    }]
+  }
+  return next
+})
 
 /** A pending remote create never becomes permission to repeat it after a crash. */
 export const layer = Layer.effect(
@@ -466,8 +609,8 @@ export const layer = Layer.effect(
       )
     )
 
-    const update = (change: (current: LedgerFile) => Effect.Effect<LedgerFile, SourceLedgerError>) =>
-      Effect.gen(function*() {
+    const update = Effect.fn("SourceLedger.update")(
+      function*(change: (current: LedgerFile) => Effect.Effect<LedgerFile, SourceLedgerError>) {
         yield* fs.makeDirectory(dir, { recursive: true })
         const directory = yield* fs.stat(dir)
         if (directory.type !== "Directory" || (directory.mode & 0o022) !== 0) {
@@ -482,13 +625,13 @@ export const layer = Layer.effect(
           yield* fs.rename(temporary, file)
           yield* syncPath(dir)
         }).pipe(Effect.onExit(() => fs.remove(lock)))
-      }).pipe(
-        Effect.mapError((cause) =>
-          cause._tag === "SourceLedgerError"
-            ? cause
-            : new SourceLedgerError({ message: "Could not update private consumption ledger", cause })
-        )
+      },
+      Effect.mapError((cause) =>
+        cause._tag === "SourceLedgerError"
+          ? cause
+          : new SourceLedgerError({ message: "Could not update private consumption ledger", cause })
       )
+    )
 
     const assertNoLegacyClockify = (legacyScope: string) =>
       read.pipe(Effect.flatMap((current) => rejectLegacyClockify(current, legacyScope)))
@@ -628,12 +771,13 @@ export const layer = Layer.effect(
       }]
     }
 
-    const verifyReplacement: SourceLedgerContract["verifyReplacement"] = (entry, replacement) =>
+    const verifyReplacement: SourceLedgerContract["verifyReplacement"] = (entry, replacement, fingerprint) =>
       update((current) =>
         Effect.gen(function*() {
           const intent = current.replacementIntents.find((value) => sameEntry(value, entry))
           if (
-            intent === undefined || intent._tag !== "Pending" || intent.replacementId !== replacement.entryId ||
+            fingerprint === "" || intent === undefined || intent._tag !== "Pending" ||
+            intent.replacementId !== replacement.entryId ||
             intent.ticketKey !== replacement.ticketKey ||
             current.bindings.some((binding) =>
               binding.provider === entry.provider && binding.scope === entry.scope &&
@@ -667,7 +811,8 @@ export const layer = Layer.effect(
               provider: entry.provider,
               scope: entry.scope,
               entryId: replacement.entryId,
-              startMs: replacement.startMs
+              startMs: replacement.startMs,
+              fingerprint
             }]
           }
         })
@@ -721,12 +866,33 @@ export const layer = Layer.effect(
         })
       )
 
-    const ensureWindow = (
+    const ensureWindow = (window: SourceWindow, observed: ReadonlyArray<ObservedEntry>, legacyScope?: string) =>
+      // A window that adds nothing is settled from a plain read: a report never takes the lock.
+      read.pipe(
+        Effect.flatMap((snapshot) =>
+          reviewWindow(snapshot, window, observed, legacyScope).pipe(
+            Effect.flatMap((next) =>
+              next === snapshot
+                ? Effect.void
+                : update((current) => reviewWindow(current, window, observed, legacyScope))
+            )
+          )
+        )
+      )
+
+    const markReviewedWindow = Effect.fn("SourceLedger.markReviewedWindow")(function*(
       window: SourceWindow,
-      observed: ReadonlyArray<{ readonly entryId: string; readonly startMs: number }>,
-      markerBindings: ReadonlyArray<SourceBinding>,
+      ordinary: ReadonlyArray<ReviewedEntry>,
       legacyScope?: string
-    ) => update((current) => reviewWindow(current, window, observed, markerBindings, legacyScope))
+    ) {
+      yield* update((current) => markReviewed(current, window, ordinary, legacyScope))
+    })
+
+    const noteOwnWriteEntry = Effect.fn("SourceLedger.noteOwnWriteEntry")(
+      function*(provider: "clockify" | "jira", scope: string, entry: ReviewedEntry) {
+        yield* update((current) => noteOwnWrite(current, provider, scope, entry))
+      }
+    )
 
     return SourceLedger.of({
       read,
@@ -739,7 +905,9 @@ export const layer = Layer.effect(
       verifyReplacement,
       removeEntry,
       copyEntry,
-      ensureWindow
+      ensureWindow,
+      markReviewed: markReviewedWindow,
+      noteOwnWrite: noteOwnWriteEntry
     })
   })
 )

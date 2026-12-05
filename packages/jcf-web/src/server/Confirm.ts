@@ -16,7 +16,7 @@
  * @module
  */
 import { AgentWrite, ReconcileService, SourceConsumption, Time } from "@knpkv/jira-clockify"
-import type { PlannedWrite } from "@knpkv/jira-clockify/agent/writePlanning.js"
+import { type PlannedWrite, withCoverageElsewhere } from "@knpkv/jira-clockify/agent/writePlanning.js"
 import { Clock, Effect, Predicate } from "effect"
 import { MINIMUM_WRITE_SECONDS, prepareProposal } from "../shared/writePlanning.js"
 import { ProposalRejectedError, type WriteResultResponse } from "./Api.js"
@@ -199,9 +199,26 @@ const confirmAgainst = (
       consumed: (block, source) => consumption.get(evidenceBlockKey(evidence.rowId, block))?.[source] ?? 0
     })
     if (freshPrepared._tag !== "Prepared") return freshPrepared
-    const write = freshPrepared.plan(
-      ReconcileService.recordedForExecution(refreshed.recorded, refreshed.jiraAvailability)
-    )
+    const executionRows = ReconcileService.recordedForExecution(refreshed.recorded, refreshed.jiraAvailability)
+    // Place the write only in minutes no other ticket's ordinary entry, and no entry this session
+    // already wrote under another ticket, covers. The session's own row counts too, as the browser
+    // preview counts it: a write retargeted to another ticket steps around every entry there.
+    const write = freshPrepared.plan(withCoverageElsewhere(
+      executionRows,
+      freshPrepared.ticketKey,
+      freshPrepared.day,
+      [
+        ...SourceConsumption.otherTicketIntervals(executionRows, freshPrepared.ticketKey, refreshed.sourceEntries),
+        ...executionRows.flatMap((row) => `${row.day}:${row.ticketKey}` === evidence.rowId ? row.intervals : []),
+        ...SourceConsumption.boundElsewhereIntervals(
+          [...executionRows, ...unlinkedRows],
+          evidence.rowId,
+          refreshed.sourceEntries,
+          // A retargeted write lands on another row: the session's own row is then elsewhere too.
+          `${freshPrepared.day}:${freshPrepared.ticketKey}`
+        )
+      ]
+    ))
     if (write._tag === "PastEvidence" || write._tag === "BelowMinimum") return write
 
     const retainedTitle = options.plan.ownership.facts.get(prepared.ticketKey)?.title ?? null
@@ -212,7 +229,7 @@ const confirmAgainst = (
       provenance: freshPrepared.provenance,
       summary
     })
-    // The suffix helps import legacy writes. The private provider-ID binding remains authoritative
+    // The suffix is text only. The private provider-ID binding links the entry to its session, also
     // when a saved entry is relabeled or its description is edited outside jcf.
     const providerWrite: PlannedWrite = write._tag === "NothingOwed"
       ? {
@@ -340,8 +357,11 @@ export const confirmProposals = (options: {
         outcomes.push(ready)
         continue
       }
+      // A write changes what later requests read: re-read before touching the same target bucket or
+      // the same session row again, so two ticket changes of one row cannot both spend its evidence.
       const bucket = `${ready.prepared.ticketKey}\u0000${ready.prepared.day}`
-      if (read === undefined || written.has(bucket)) {
+      const sourceRow = `row\u0000${ready.evidence.rowId}`
+      if (read === undefined || written.has(bucket) || written.has(sourceRow)) {
         read = yield* freshRead(
           options.service,
           options.plan,
@@ -357,7 +377,10 @@ export const confirmProposals = (options: {
       const outcome = yield* confirmAgainst({ ...options, request }, ready, read).pipe(
         Effect.catch((error) => Effect.succeed(failed(error)))
       )
-      if (outcome._tag === "Written") written.add(bucket)
+      if (outcome._tag === "Written") {
+        written.add(bucket)
+        written.add(sourceRow)
+      }
       outcomes.push(outcome)
     }
     return outcomes

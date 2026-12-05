@@ -195,6 +195,30 @@ describe("deltaToApply", () => {
 
 describe("resolvePeriod", () => {
   afterEach(() => vi.useRealTimers())
+  // `new Date` rolls an impossible day over (Feb 30 → Mar 2), so the window would silently move.
+  it("rejects a day that is not on the calendar or before 1970 and accepts a leap day", () => {
+    for (
+      const day of ["2026-02-30", "2026-13-01", "2026-00-10", "2026-04-31", "2100-02-29", "0026-07-01", "1969-12-31"]
+    ) {
+      expect(resolvePeriod({ week: false, since: day, until: day })).toEqual({
+        error: "Use --since/--until as YYYY-MM-DD."
+      })
+    }
+    const leap = resolvePeriod({ week: false, since: "2028-02-29", until: "2028-02-29" })
+    expect("error" in leap).toBe(false)
+    if ("error" in leap) return
+    expect(localDay(leap.from)).toBe("2028-02-29")
+  })
+
+  // The day after 9999-12-31 is 10000-01-01, which sorts before it as a string; the bound is still clean.
+  it("accepts the last four-digit day as a bound", () => {
+    const period = resolvePeriod({ week: false, since: "9999-12-31", until: "9999-12-31" })
+    expect("error" in period).toBe(false)
+    if ("error" in period) return
+    expect(localDay(period.from)).toBe("9999-12-31")
+    expect(period.to.getFullYear()).toBe(10_000)
+  })
+
   // A custom window is inclusive of both days → half-open [from 00:00, until+1 00:00).
   it("builds an inclusive custom window from --since/--until", () => {
     const period = resolvePeriod({ week: false, since: "2026-06-01", until: "2026-06-07" })

@@ -9,7 +9,7 @@ import { ClockifyAuth } from "./ClockifyAuth.js"
 import { ConfigService } from "./ConfigService.js"
 import { make as makeProviderSnapshots } from "./ProviderSnapshots.js"
 import { parseTicketKey, type ProviderScopes } from "./ReconcileService.js"
-import { SourceLedger } from "./SourceLedger.js"
+import { entryFingerprint, SourceLedger } from "./SourceLedger.js"
 
 /** The entire provider entry. Day slices must retain these original bounds and description. */
 export const RecordedEntry = Schema.Struct({
@@ -18,7 +18,12 @@ export const RecordedEntry = Schema.Struct({
   ticketKey: Schema.NullOr(Schema.String),
   startMs: Schema.Number,
   endMs: Schema.Number,
-  description: Schema.NullOr(Schema.String)
+  description: Schema.NullOr(Schema.String),
+  /**
+   * Jira only: the stored comment exactly, as JSON with sorted keys. The description is what a person
+   * reads and drops what ADF carries beyond it (card data, status, dates); a fingerprint compares this.
+   */
+  evidence: Schema.optionalKey(Schema.String)
 })
 export interface RecordedEntry extends Schema.Schema.Type<typeof RecordedEntry> {}
 
@@ -26,7 +31,9 @@ export class SavedEntryError extends Schema.TaggedError<SavedEntryError>()("Save
   reason: Schema.Literals(["validation", "conflict", "provider", "partial"]),
   message: Schema.String,
   cause: Schema.optionalKey(Schema.Defect()),
-  replacement: Schema.optionalKey(RecordedEntry)
+  replacement: Schema.optionalKey(RecordedEntry),
+  /** True only when the ledger recorded `replacement` as read back and verified before the failure. */
+  replacementVerified: Schema.optionalKey(Schema.Boolean)
 }) {}
 
 export interface SavedEntryUpdate {
@@ -72,7 +79,13 @@ const providerError = (cause: unknown) => {
 interface AdfNode {
   readonly type: string
   readonly text?: string
-  readonly attrs?: { readonly text?: string; readonly shortName?: string }
+  readonly attrs?: {
+    readonly text?: string
+    readonly shortName?: string
+    readonly url?: string
+    readonly id?: string
+  }
+  readonly marks?: ReadonlyArray<{ readonly type: string; readonly attrs?: { readonly href?: string } }>
   readonly content?: ReadonlyArray<AdfNode>
 }
 const AdfNode: Schema.Codec<AdfNode> = Schema.Struct({
@@ -80,42 +93,116 @@ const AdfNode: Schema.Codec<AdfNode> = Schema.Struct({
   text: Schema.optionalKey(Schema.String),
   attrs: Schema.optionalKey(Schema.Struct({
     text: Schema.optionalKey(Schema.String),
-    shortName: Schema.optionalKey(Schema.String)
+    shortName: Schema.optionalKey(Schema.String),
+    url: Schema.optionalKey(Schema.String),
+    id: Schema.optionalKey(Schema.String)
   })),
+  marks: Schema.optionalKey(Schema.Array(Schema.Struct({
+    type: Schema.String,
+    attrs: Schema.optionalKey(Schema.Struct({ href: Schema.optionalKey(Schema.String) }))
+  }))),
   content: Schema.optionalKey(Schema.Array(Schema.suspend(() => AdfNode)))
 })
 
+const cardTypes: ReadonlyArray<string> = ["inlineCard", "blockCard", "embedCard"]
+
+// Paragraph-like nodes hold one line of inline content; every other container stacks its children.
+const inlineContainers: ReadonlyArray<string> = ["paragraph", "heading", "codeBlock"]
+const childSeparator = (node: AdfNode) => inlineContainers.includes(node.type) ? "" : "\n"
+
+// Text taken from node attributes, never typed by a person: brackets are escaped so a link target,
+// card URL or mention can never read as a `[jcf-source:…]` marker.
+const attribute = (value: string) => value.replaceAll("[", "%5B").replaceAll("]", "%5D")
+const attributeOr = (value: string | undefined, missing: string) => value === undefined ? missing : attribute(value)
+
 /**
- * Read text and mention/emoji labels without trimming or inserting spaces between inline nodes.
- * Missing labels get explicit markers. Cards, media and other embeds have no text representation
- * here; time-only edits retain them because the update omits the original comment entirely.
+ * Read text and mention/emoji labels without trimming or inserting spaces between inline nodes;
+ * blocks (paragraphs, list items, headings) go on separate lines. Missing labels get explicit markers.
+ * Link targets, card URLs and media references are written out too, so a review shows a changed link
+ * or card like changed words. Formatting alone (bold, panels) changes nothing shown; the fingerprint
+ * compares the canonical comment, so it still counts there. Time-only edits keep the original ADF
+ * because the update omits the comment entirely.
  */
 const adfText = (node: AdfNode): string => {
-  if (node.text !== undefined) return node.text
+  if (node.text !== undefined) {
+    const href = node.marks?.find((mark) => mark.type === "link")?.attrs?.href
+    return href === undefined || href === node.text ? node.text : `${node.text} (${attribute(href)})`
+  }
   if (node.type === "hardBreak") return "\n"
-  if (node.type === "mention") return node.attrs?.text ?? "[mention]"
-  if (node.type === "emoji") return node.attrs?.text ?? node.attrs?.shortName ?? "[emoji]"
-  const separator = node.type === "doc" || node.type === "bulletList" || node.type === "orderedList" ? "\n" : ""
-  return (node.content ?? []).map(adfText).join(separator)
+  if (node.type === "mention") return attributeOr(node.attrs?.text, "[mention]")
+  if (node.type === "emoji") return attributeOr(node.attrs?.text ?? node.attrs?.shortName, "[emoji]")
+  if (cardTypes.includes(node.type)) return attributeOr(node.attrs?.url, "[card]")
+  if (node.type === "media") {
+    const reference = node.attrs?.url ?? node.attrs?.id
+    return reference === undefined ? "[media]" : `[media ${attribute(reference)}]`
+  }
+  return (node.content ?? []).map(adfText).join(childSeparator(node))
 }
 
 /** Jira comments can be absent, plain strings, or ADF; malformed documents are a provider failure. */
+const decodeComment = (comment: Schema.Json) =>
+  Schema.decodeUnknownEffect(Schema.Union([Schema.String, AdfNode]))(comment).pipe(Effect.mapError(providerError))
+
 export const jiraWorklogDescription = Effect.fn("SavedEntries.jiraWorklogDescription")(
   function*(comment: Schema.Json | undefined) {
     if (comment === undefined || comment === null) return null
-    const decoded = yield* Schema.decodeUnknownEffect(Schema.Union([Schema.String, AdfNode]))(comment).pipe(
-      Effect.mapError(providerError)
-    )
+    const decoded = yield* decodeComment(comment)
     return Predicate.isString(decoded) ? decoded : adfText(decoded)
+  }
+)
+
+const isJsonArray = (value: Schema.Json): value is Schema.JsonArray => Array.isArray(value)
+const isJsonObject = (value: Schema.Json): value is Schema.JsonObject =>
+  Predicate.isReadonlyObject(value) && !Array.isArray(value)
+
+// The same JSON with every object's keys in code-unit order, at every depth.
+const sortedJson = (value: Schema.Json): Schema.Json =>
+  isJsonArray(value)
+    ? value.map(sortedJson)
+    : isJsonObject(value)
+    ? Object.fromEntries(
+      Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, nested]) => [
+        key,
+        sortedJson(nested)
+      ])
+    )
+    : value
+
+// Tag order carries no meaning; compare tag sets as sorted text.
+const sortedIds = (ids: ReadonlyArray<string> | null | undefined) => [...(ids ?? [])].sort().join("\u0000")
+
+// Key order is the only freedom JSON gives a provider; sorting it makes equal comments equal text.
+const canonicalJson = (value: Schema.Json): string => JSON.stringify(sortedJson(value))
+
+/**
+ * A Jira comment as a {@link RecordedEntry} carries it: the description a person reads and the exact
+ * comment as evidence. Every Jira read builds entries through this, so their fingerprints agree.
+ */
+export const jiraWorklogText = Effect.fn("SavedEntries.jiraWorklogText")(
+  function*(comment: Schema.Json | undefined) {
+    if (comment === undefined || comment === null) return { description: null }
+    const decoded = yield* decodeComment(comment)
+    const evidence = canonicalJson(comment)
+    if (Predicate.isString(decoded)) return { description: decoded, evidence }
+    return { description: adfText(decoded), evidence }
   }
 )
 
 const assertExpected = (actual: RecordedEntry, expected: RecordedEntry) =>
   actual.id === expected.id && actual.source === expected.source && actual.ticketKey === expected.ticketKey &&
     actual.startMs === expected.startMs && actual.endMs === expected.endMs &&
-    actual.description === expected.description
+    actual.description === expected.description && actual.evidence === expected.evidence
     ? Effect.void
     : Effect.fail(failure("conflict", "Saved entry changed; refresh before editing."))
+
+/**
+ * Jira's provider-created time as a ledger checkpoint. Missing or unparsable means no checkpoint:
+ * the binding still holds, it only cannot prove a later deletion.
+ */
+export const jiraCreatedAtMs = (created: string | undefined): number | undefined => {
+  const createdAtMs = created === undefined ? NaN : new Date(created).getTime()
+  return Number.isSafeInteger(createdAtMs) && createdAtMs >= 0 ? createdAtMs : undefined
+}
 
 const instant = (value: string | null | undefined) =>
   Schema.decodeUnknownEffect(Schema.DateTimeUtcFromString)(value).pipe(
@@ -165,17 +252,6 @@ export const layer = Layer.effect(
           return yield* failure(
             "conflict",
             "This provider has an unresolved saved-entry replacement; review it before retrying."
-          )
-        }
-        if (
-          SourceConsumption.markers(expected.description ?? "").length > 0 &&
-          !stored.bindings.some((binding) =>
-            binding.provider === expected.source && binding.scope === scope && binding.entryId === expected.id
-          )
-        ) {
-          return yield* failure(
-            "conflict",
-            "This entry has an unlinked session marker; review it before changing saved time."
           )
         }
         if (stored.pending.some((pending) => pending.provider === expected.source && pending.scope === scope)) {
@@ -258,7 +334,7 @@ export const layer = Layer.effect(
           ticketKey: input.expected.ticketKey,
           startMs,
           endMs: startMs + current.timeSpentSeconds * 1000,
-          description: yield* jiraWorklogDescription(current.comment)
+          ...(yield* jiraWorklogText(current.comment))
         }, input.expected)
         return { snapshot, current, ticketKey: input.expected.ticketKey }
       }
@@ -297,12 +373,13 @@ export const layer = Layer.effect(
       readonly deleteOriginal: Effect.Effect<void, SavedEntryError>
       readonly createdAtMs?: number
     }) {
-      const partial = (cause: unknown) =>
+      const partial = (replacementVerified: boolean) => (cause: unknown) =>
         new SavedEntryError({
           reason: "partial",
           message:
             "A replacement was created; the original entry may still exist. Refresh and review both entries before retrying.",
           replacement: options.replacement,
+          replacementVerified,
           cause
         })
       const identity = { provider: options.expected.source, scope: options.scope, entryId: options.expected.id }
@@ -312,9 +389,9 @@ export const layer = Layer.effect(
         startMs: options.replacement.startMs,
         endMs: options.replacement.endMs,
         ...(options.createdAtMs !== undefined && { jiraCreatedAtMs: options.createdAtMs })
-      }).pipe(Effect.mapError(partial))
-      yield* options.deleteOriginal.pipe(Effect.mapError(partial))
-      yield* ledger.removeEntry(identity).pipe(Effect.mapError(partial))
+      }, entryFingerprint(options.replacement)).pipe(Effect.mapError(partial(false)))
+      yield* options.deleteOriginal.pipe(Effect.mapError(partial(true)))
+      yield* ledger.removeEntry(identity).pipe(Effect.mapError(partial(true)))
       return options.replacement
     })
 
@@ -351,6 +428,16 @@ export const layer = Layer.effect(
         }
         const text = SourceConsumption.retainMarkers(input.expected.description ?? "", input.description)
         yield* reserveReplacement(input, ticketKey, snapshot.ledgerScope, text)
+        const comment = text === (input.expected.description ?? "") && current.comment !== undefined
+          ? current.comment
+          : {
+            type: "doc",
+            version: 1,
+            content: text.split("\n").map((line) => ({
+              type: "paragraph",
+              content: line === "" ? [] : [{ type: "text", text: line }]
+            }))
+          }
         const created = yield* snapshot.client.addWorklog(ticketKey, {
           params: { adjustEstimate: "leave" },
           payload: {
@@ -358,18 +445,7 @@ export const layer = Layer.effect(
             timeSpentSeconds: Math.floor((input.endMs - input.startMs) / 1000),
             // A restricted worklog must not reappear unrestricted under the new ticket.
             ...(current.visibility !== undefined && { visibility: current.visibility }),
-            ...(text === (input.expected.description ?? "") && current.comment !== undefined
-              ? { comment: current.comment }
-              : {
-                comment: {
-                  type: "doc",
-                  version: 1,
-                  content: text.split("\n").map((line) => ({
-                    type: "paragraph",
-                    content: line === "" ? [] : [{ type: "text", text: line }]
-                  }))
-                }
-              })
+            comment
           }
         }).pipe(Effect.mapError(providerError))
         if (created.id === undefined || created.id.trim() === "") {
@@ -411,31 +487,36 @@ export const layer = Layer.effect(
             replacement: knownReplacement
           })
         }
-        const startMs = yield* instant(saved.started)
+        const unexpected = (cause?: unknown) =>
+          new SavedEntryError({
+            reason: "partial",
+            message: "Jira returned an unexpected replacement; the original was retained. Refresh before retrying.",
+            replacement: knownReplacement,
+            ...(cause !== undefined && { cause })
+          })
+        const startMs = yield* instant(saved.started).pipe(Effect.mapError(unexpected))
         const replacement: RecordedEntry = {
           id: saved.id,
           source: "jira",
           ticketKey,
           startMs,
           endMs: startMs + saved.timeSpentSeconds * 1000,
-          description: yield* jiraWorklogDescription(saved.comment)
+          ...(yield* jiraWorklogText(saved.comment).pipe(Effect.mapError(unexpected)))
         }
+        // The whole comment, not its flattened text: formatting or marks lost on the way must not pass.
         if (
           replacement.startMs !== input.startMs ||
           saved.timeSpentSeconds !== Math.floor((input.endMs - input.startMs) / 1000) ||
-          replacement.description !== text
+          replacement.evidence !== canonicalJson(comment)
         ) {
-          return yield* new SavedEntryError({
-            reason: "partial",
-            message: "Jira returned an unexpected replacement; the original was retained. Refresh before retrying.",
-            replacement: knownReplacement
-          })
+          return yield* unexpected()
         }
+        const createdAtMs = jiraCreatedAtMs(saved.created)
         return yield* finishReplacement({
           expected: input.expected,
           replacement,
           scope: snapshot.ledgerScope,
-          ...(saved.created !== undefined && { createdAtMs: yield* instant(saved.created) }),
+          ...(createdAtMs !== undefined && { createdAtMs }),
           deleteOriginal: readJira({
             expected: input.expected,
             expectedScopes: input.expectedScopes ?? { jira: snapshot.heldScope, clockify: null }
@@ -476,24 +557,48 @@ export const layer = Layer.effect(
         description
       }
       yield* identifyReplacement(input.expected, snapshot.scope, knownReplacement)
-      const replacement: RecordedEntry = {
-        id: saved.id,
-        source: "clockify",
-        ticketKey: parseTicketKey(saved.description),
-        startMs: yield* instant(saved.timeInterval.start),
-        endMs: yield* instant(saved.timeInterval.end),
-        description: saved.description
-      }
-      if (
-        saved.userId !== snapshot.auth.userId || saved.workspaceId !== snapshot.auth.workspaceId ||
-        replacement.ticketKey !== ticketKey || replacement.startMs !== input.startMs ||
-        replacement.endMs !== input.endMs || replacement.description !== description
-      ) {
-        return yield* new SavedEntryError({
+      // The create response alone does not prove the entry exists: read it back by ID before the
+      // binding moves to it and the original is deleted.
+      const readBack = yield* snapshot.client.getTimeEntry(snapshot.auth.workspaceId, saved.id, undefined).pipe(
+        Effect.mapError((cause) =>
+          new SavedEntryError({
+            reason: "partial",
+            message:
+              "A Clockify replacement was created but could not be verified; the original was retained. Refresh before retrying.",
+            replacement: knownReplacement,
+            cause
+          })
+        )
+      )
+      const unexpected = (cause?: unknown) =>
+        new SavedEntryError({
           reason: "partial",
           message: "Clockify returned an unexpected replacement; the original was retained. Refresh before retrying.",
-          replacement: knownReplacement
+          replacement: knownReplacement,
+          ...(cause !== undefined && { cause })
         })
+      if (readBack.timeInterval.end == null) return yield* unexpected()
+      const replacement: RecordedEntry = {
+        id: readBack.id,
+        source: "clockify",
+        ticketKey: parseTicketKey(readBack.description),
+        startMs: yield* instant(readBack.timeInterval.start).pipe(Effect.mapError(unexpected)),
+        endMs: yield* instant(readBack.timeInterval.end).pipe(Effect.mapError(unexpected)),
+        description: readBack.description
+      }
+      // Everything the create copied from the original must read back, or the move changed the entry.
+      if (
+        readBack.id !== saved.id ||
+        readBack.userId !== snapshot.auth.userId || readBack.workspaceId !== snapshot.auth.workspaceId ||
+        replacement.ticketKey !== ticketKey || replacement.startMs !== input.startMs ||
+        replacement.endMs !== input.endMs || replacement.description !== description ||
+        readBack.billable !== current.billable ||
+        (readBack.projectId ?? null) !== (current.projectId ?? null) ||
+        (readBack.taskId ?? null) !== (current.taskId ?? null) ||
+        sortedIds(readBack.tagIds) !== sortedIds(current.tagIds) ||
+        (readBack.type ?? "REGULAR") !== (current.type === "BREAK" ? "BREAK" : "REGULAR")
+      ) {
+        return yield* unexpected()
       }
       return yield* finishReplacement({
         expected: input.expected,
@@ -603,7 +708,7 @@ export const layer = Layer.effect(
         ticketKey: expected.ticketKey,
         startMs: currentStart,
         endMs: currentStart + current.timeSpentSeconds * 1000,
-        description: yield* jiraWorklogDescription(current.comment)
+        ...(yield* jiraWorklogText(current.comment))
       }
       yield* assertExpected(actual, expected)
       const retainedDescription = SourceConsumption.retainMarkers(actual.description ?? "", description)
@@ -639,7 +744,7 @@ export const layer = Layer.effect(
         ticketKey: expected.ticketKey,
         startMs: savedStart,
         endMs: savedStart + saved.timeSpentSeconds * 1000,
-        description: yield* jiraWorklogDescription(saved.comment)
+        ...(yield* jiraWorklogText(saved.comment))
       } satisfies RecordedEntry
     })
 

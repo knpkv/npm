@@ -49,6 +49,7 @@ import { JiraAuth } from "@knpkv/jira-cli/JiraAuth"
 import * as ByteSize from "effect/ByteSize"
 import type * as Cause from "effect/Cause"
 import * as Console from "effect/Console"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
@@ -200,6 +201,7 @@ export interface FakeWorld {
   readonly jiraRequests: Array<{ readonly method: string; readonly url: string }>
   clockifyVerifiedUserId: string
   clockifyUserReadFailuresRemaining: number
+  jiraWorklogReadsHeld: number
   clockifyEntryReadFailuresRemaining: number
   clockifyEntriesReadFailuresRemaining: number
   /** Whether Jira accepts worklogs. Flip it mid-test to model logging back in between two runs. */
@@ -302,10 +304,17 @@ export interface FakeHeadlessOptions {
     | undefined
   /** Test synchronization hook immediately before a description batch is answered. */
   readonly beforeDescribe?: ((world: FakeWorld) => void) | undefined
-  /** Test synchronization hook after a prompt is shown but before its scripted input is read. */
+  /** Test synchronization hook after a prompt is shown but before its scripted input or typed line is read. */
   readonly beforePromptInput?: ((world: FakeWorld) => void) | undefined
-  /** Per-prompt key scripts for command tests with several interactive steps. */
-  readonly promptInputs?: ReadonlyArray<ReadonlyArray<"up" | "down" | "space" | "enter">> | undefined
+  /**
+   * Per-prompt key scripts for command tests with several interactive steps. `{ text }` types its
+   * characters; a script that ends without `enter` is a closed input.
+   */
+  readonly promptInputs?: ReadonlyArray<ReadonlyArray<ScriptedKey>> | undefined
+  /** Report stdin and stdout as a terminal. Off by default, which is how a script or an agent runs. */
+  readonly interactive?: boolean | undefined
+  /** Overrides whether stdout is a terminal; defaults to {@link interactive}. Models output piped away. */
+  readonly stdoutIsTerminal?: boolean | undefined
   /** Test synchronization after a command prints its final pre-write summary. */
   readonly afterConsoleLog?: ((line: string, world: FakeWorld) => void) | undefined
   /**
@@ -329,6 +338,34 @@ export interface FakeHeadlessOptions {
   readonly jiraReadOmitsId?: boolean | undefined
   /** Override an exact Jira worklog response identity without changing the requested fixture. */
   readonly jiraExactWorklogReturnedId?: string | undefined
+  /** Fields an exact Jira worklog read returns in place of the stored ones, as a provider that changed them would. */
+  readonly jiraExactWorklogPatch?: {
+    readonly started?: string
+    readonly created?: string
+    readonly timeSpentSeconds?: number
+    readonly comment?: {
+      readonly type: "doc"
+      readonly version: 1
+      readonly content: ReadonlyArray<{
+        readonly type: "paragraph"
+        readonly content: ReadonlyArray<{
+          readonly type: "text"
+          readonly text: string
+          readonly marks?: ReadonlyArray<{ readonly type: string }>
+        }>
+      }>
+    }
+  } | undefined
+  /** Fields an exact Clockify entry read returns in place of the stored ones. */
+  readonly clockifyExactEntryPatch?: {
+    readonly description?: string
+    readonly userId?: string
+    readonly billable?: boolean
+    readonly projectId?: string
+    readonly taskId?: string
+    readonly tagIds?: ReadonlyArray<string>
+    readonly type?: "REGULAR" | "BREAK"
+  } | undefined
   /** Production-shaped failures at the exact Jira worklog read boundary. */
   readonly jiraExactWorklogReadFault?:
     | "malformed-404"
@@ -358,6 +395,8 @@ export interface FakeHeadlessOptions {
   readonly afterClockifyEntriesRead?: ((page: number, world: FakeWorld) => void) | undefined
   /** Test synchronization after one complete Jira worklog page has been captured. */
   readonly afterJiraWorklogsRead?: ((issueKey: string, startAt: number, world: FakeWorld) => void) | undefined
+  /** Holds every Jira worklog read until it opens; `world.jiraWorklogReadsHeld` counts the reads it held. */
+  readonly jiraWorklogReadGate?: Deferred.Deferred<void> | undefined
   /** Omit the account cached in Jira auth while provider reads remain available. */
   readonly jiraCachedUserMissing?: boolean | undefined
   /** Make Jira's current-user endpoint fail while the stored auth session remains present. */
@@ -396,6 +435,15 @@ export interface FakeHeadlessOptions {
   readonly beforeClockifyWrite?: ((world: FakeWorld) => Effect.Effect<void>) | undefined
   /** Test-only boundary after a remote Clockify create but before its caller records the receipt. */
   readonly afterClockifyWrite?: ((world: FakeWorld) => void) | undefined
+  /** Test-only boundary after Jira accepts a worklog POST and before its response reaches jcf. */
+  readonly afterJiraWrite?:
+    | ((
+      world: FakeWorld,
+      posted: { readonly issueKey: string; readonly id: string; readonly cloudId: string | undefined }
+    ) => void)
+    | undefined
+  /** Test-only boundary after Jira answers who is logged in, before jcf acts on the answer. */
+  readonly afterJiraCurrentUserRead?: ((world: FakeWorld) => void) | undefined
   /** Make the running-timer safety read fail before a timer command can proceed. */
   readonly clockifyRunningTimerReadFails?: boolean | undefined
   /**
@@ -651,10 +699,23 @@ const fakeFileSystemLayer = (
   })
 }
 
+/** One scripted key: a named key, Ctrl-C, or text typed character by character. */
+export type ScriptedKey = "up" | "down" | "space" | "enter" | "ctrl-c" | { readonly text: string }
+
 const keypress = (name: string): Terminal.UserInput => ({
   input: Option.none(),
   key: { name, ctrl: false, meta: false, shift: false }
 })
+
+const scriptedInputs = (key: ScriptedKey): ReadonlyArray<Terminal.UserInput> =>
+  !Predicate.isString(key)
+    ? [...key.text].map((char) => ({
+      input: Option.some(char),
+      key: { name: char, ctrl: false, meta: false, shift: false }
+    }))
+    : key === "ctrl-c"
+    ? [{ input: Option.none(), key: { name: "c", ctrl: true, meta: false, shift: false } }]
+    : [keypress(key)]
 
 /**
  * Translate "keep these rows" into the keys a multi-select actually receives.
@@ -685,7 +746,7 @@ const DEFAULT_COLUMNS = 80
 const fakeTerminalLayer = (
   options: {
     readonly keep: ReadonlyArray<boolean> | undefined
-    readonly promptInputs: ReadonlyArray<ReadonlyArray<"up" | "down" | "space" | "enter">> | undefined
+    readonly promptInputs: ReadonlyArray<ReadonlyArray<ScriptedKey>> | undefined
     readonly columns: number
     readonly beforePromptInput: ((world: FakeWorld) => void) | undefined
   },
@@ -703,7 +764,10 @@ const fakeTerminalLayer = (
         yield* Effect.sync(() => options.beforePromptInput?.(world))
         const queue = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>()
         const promptInput = options.promptInputs?.[prompt++]
-        if (promptInput !== undefined) yield* Queue.offerAll(queue, promptInput.map(keypress))
+        // Like the Node terminal, input ends at Ctrl-C: nothing typed after it reaches the prompt.
+        const quitAt = promptInput?.indexOf("ctrl-c") ?? -1
+        const keys = quitAt === -1 ? promptInput : promptInput?.slice(0, quitAt + 1)
+        if (keys !== undefined) yield* Queue.offerAll(queue, keys.flatMap(scriptedInputs))
         // No script at all means no input, so the prompt ends unanswered.
         if (promptInput === undefined && options.keep !== undefined) {
           yield* Queue.offerAll(queue, pickerKeys(options.keep))
@@ -711,7 +775,7 @@ const fakeTerminalLayer = (
         yield* Queue.end(queue)
         return queue
       }),
-      readLine: Effect.succeed(""),
+      readLine: Effect.sync(() => ""),
       display: (text) =>
         Effect.sync(() => {
           world.prompts.push(text)
@@ -800,6 +864,7 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
     jiraRequests: [],
     clockifyVerifiedUserId: options.clockifyVerifiedUserId ?? FAKE_USER_ID,
     clockifyUserReadFailuresRemaining: 0,
+    jiraWorklogReadsHeld: 0,
     clockifyEntryReadFailuresRemaining: 0,
     clockifyEntriesReadFailuresRemaining: 0,
     jiraWorklogs: [],
@@ -820,7 +885,7 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
     writtenFiles: options.writtenFiles === undefined ?
       {
         [`${FAKE_HOME}/.jcf/source-consumption.v1.json`]: JSON.stringify({
-          version: 3,
+          version: 6,
           reviewedWindows: [
             {
               provider: "clockify",
@@ -842,7 +907,8 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
           ],
           pending: [],
           bindings: [],
-          observedUnbound: []
+          observedUnbound: [],
+          replacementIntents: []
         })
       } :
       { ...options.writtenFiles },
@@ -1067,6 +1133,17 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
     )
   }
 
+  /** A worklog read waiting on {@link FakeHeadlessOptions.jiraWorklogReadGate}, so a test can order two reads. */
+  const heldWorklogRead = (request: HttpClientRequest.HttpClientRequest) => {
+    const gate = options.jiraWorklogReadGate
+    if (gate === undefined || request.method !== "GET" || !/\/issue\/[^/]+\/worklog/.test(request.url)) {
+      return Effect.void
+    }
+    return Effect.sync(() => {
+      world.jiraWorklogReadsHeld++
+    }).pipe(Effect.andThen(Deferred.await(gate)))
+  }
+
   /**
    * The single Jira boundary. Both the generated `JiraApiClient` (reads) and TimerService's raw
    * worklog POST (writes) go through it, so reads exercise the real client's decoding rather than
@@ -1075,357 +1152,377 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
   const httpClientLayer = Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request) =>
-      droppedWorklogRead(request) ?? Effect.sync(() => {
-        const requestJiraLedger = jiraLedgerForUrl(request.url)
-        if (request.url.includes("atlassian")) {
-          world.jiraRequests.push({ method: request.method, url: request.url })
-        }
-        if (request.url.includes("/v1/user") && request.method === "GET") {
-          world.clockifyRequests.push({ method: request.method, url: request.url })
-          if (options.clockifyUserReadFails === true) {
-            return jsonResponse(request, 503, { message: "synthetic verification failure" })
-          }
-          if (world.clockifyUserReadFailuresRemaining > 0) {
-            world.clockifyUserReadFailuresRemaining--
-            return jsonResponse(request, 503, { message: "synthetic verification failure" })
-          }
-          return jsonResponse(request, 200, {
-            id: world.clockifyVerifiedUserId,
-            name: "Fake",
-            email: "fake@example.com",
-            profilePicture: "",
-            status: "ACTIVE"
-          })
-        }
-        const clockifyEntries = request.url.match(/\/v1\/workspaces\/([^/]+)\/user\/([^/]+)\/time-entries/)
-        if (clockifyEntries !== null && request.method === "GET") {
-          world.clockifyRequests.push({ method: request.method, url: request.url })
-          if (world.clockifyEntriesReadFailuresRemaining > 0) {
-            world.clockifyEntriesReadFailuresRemaining--
-            return jsonResponse(request, 503, { message: "synthetic entry read failure" })
-          }
-          if (
-            options.clockifyRunningTimerReadFails === true &&
-            request.urlParams.params.some(([name]) => name === "in-progress")
-          ) {
-            return jsonResponse(request, 503, { message: "synthetic timer read failure" })
-          }
-          const page = Number(request.urlParams.params.find(([name]) => name === "page")?.[1] ?? 1)
-          const cap = options.clockifyPageSize
-          const size = Math.min(
-            Number(request.urlParams.params.find(([name]) => name === "page-size")?.[1] ?? 200),
-            cap ?? 200
-          )
-          const running = runningEntry()
-          const hiddenIds = new Set(options.clockifyListHiddenIds)
-          const visibleLedger = clockifyLedger.filter((entry) => entry.id === undefined || !hiddenIds.has(entry.id))
-          const all = request.urlParams.params.some(([name]) => name === "in-progress")
-            ? running === null ? [] : [running]
-            : running === null
-            ? visibleLedger
-            : [...visibleLedger, running]
-          const entries = all.slice((page - 1) * size, page * size)
-          options.afterClockifyEntriesRead?.(page, world)
-          return jsonResponse(request, 200, entries)
-        }
-        const exactClockifyEntry = request.url.match(/\/v1\/workspaces\/([^/]+)\/time-entries\/([^/?]+)/)
-        if (exactClockifyEntry !== null && request.method === "PUT") {
-          world.clockifyRequests.push({ method: request.method, url: request.url })
-          const index = clockifyLedger.findIndex((entry) => entry.id === exactClockifyEntry[2])
-          const existing = clockifyLedger[index]
-          if (existing === undefined) return jsonResponse(request, 404, { message: "synthetic time entry not found" })
-          const body = request.body
-          if (body._tag !== "Uint8Array") return jsonResponse(request, 400, { message: "missing body" })
-          const payload = Schema.decodeUnknownOption(Schema.fromJsonString(ClockifyApi.UpdateTimeEntryRequestJson))(
-            new TextDecoder().decode(body.body)
-          )
-          if (Option.isNone(payload)) return jsonResponse(request, 400, { message: "invalid body" })
-          const saved = makeTimeEntry({
-            ...existing,
-            ...payload.value,
-            description: payload.value.description ?? existing.description,
-            start: payload.value.start
-          }, existing.id)
-          clockifyLedger[index] = saved
-          world.updatedClockifyEntries.push({ id: existing.id, payload: payload.value })
-          return jsonResponse(request, 200, saved)
-        }
-        if (exactClockifyEntry !== null && request.method === "DELETE") {
-          world.clockifyRequests.push({ method: request.method, url: request.url })
-          if (options.clockifyDeletesFail === true) {
-            return jsonResponse(request, 503, { message: "synthetic delete failure" })
-          }
-          const index = clockifyLedger.findIndex((entry) => entry.id === exactClockifyEntry[2])
-          if (index < 0) return jsonResponse(request, 404, { message: "synthetic time entry not found" })
-          clockifyLedger.splice(index, 1)
-          world.deletedClockifyEntries.push(exactClockifyEntry[2] ?? "")
-          return HttpClientResponse.fromWeb(request, new Response(null, { status: 204 }))
-        }
-        if (exactClockifyEntry !== null && request.method === "GET") {
-          world.clockifyRequests.push({ method: request.method, url: request.url })
-          const fault = options.clockifyExactEntryReadFault
-          if (fault === "malformed-404") {
-            return HttpClientResponse.fromWeb(
-              request,
-              new Response("{", {
-                status: 404,
-                headers: { "content-type": "application/json" }
-              })
-            )
-          }
-          if (fault === "body-failure-404") return bodyFailureResponse(request, 404)
-          if (fault !== undefined) return jsonResponse(request, Number(fault), { message: "synthetic read failure" })
-          const entry = clockifyLedger.find((candidate) => candidate.id === exactClockifyEntry[2])
-          return entry === undefined
-            ? jsonResponse(request, 404, { message: "synthetic time entry not found" })
-            : jsonResponse(request, 200, entry)
-        }
-        if (request.url.match(/\/v1\/workspaces\/[^/]+\/time-entries$/) !== null && request.method === "POST") {
-          world.clockifyRequests.push({ method: request.method, url: request.url })
-          if (options.clockifyWritesFail === true) return jsonResponse(request, 503, { message: "synthetic failure" })
-          const body = request.body
-          if (body._tag !== "Uint8Array" || !("body" in body) || !Predicate.isUint8Array(body.body)) {
-            return jsonResponse(request, 400, { message: "missing body" })
-          }
-          const payload = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({
-            description: Schema.String,
-            start: Schema.String,
-            end: Schema.String,
-            billable: Schema.Boolean
-          })))(new TextDecoder().decode(body.body))
-          if (Option.isNone(payload)) return jsonResponse(request, 400, { message: "invalid body" })
-          const entry = makeTimeEntry(payload.value, `created-${clockifyLedger.length}`)
-          clockifyLedger.push(entry)
-          world.createdClockifyEntries.push(payload.value)
-          options.afterClockifyWrite?.(world)
-          return jsonResponse(request, 201, entry)
-        }
-        const exactWorklog = request.url.match(/issue\/([^/]+)\/worklog\/([^/?]+)/)
-        if (exactWorklog !== null) {
-          const issueKey = exactWorklog[1] ?? ""
-          const id = exactWorklog[2] ?? ""
-          const entries = requestJiraLedger.get(issueKey) ?? []
-          const index = entries.findIndex((entry, index) => (entry.id ?? `wl-${index}`) === id)
-          const entry = entries[index]
-          const fault = options.jiraExactWorklogReadFault
-          if (fault === "malformed-404") {
-            return HttpClientResponse.fromWeb(
-              request,
-              new Response("{", {
-                status: 404,
-                headers: { "content-type": "application/json" }
-              })
-            )
-          }
-          if (fault === "body-failure-404") return bodyFailureResponse(request, 404)
-          if (fault === "permission-404") {
-            return jsonResponse(request, 404, { errorMessages: ["synthetic visibility denied"] })
-          }
-          if (fault === "disabled-404") {
-            return jsonResponse(request, 404, { errorMessages: ["synthetic time tracking unavailable"] })
-          }
-          if (fault === "null-404") return jsonResponse(request, 404, null)
-          if (fault === "empty-404") return jsonResponse(request, 404, {})
-          if (fault !== undefined) return jsonResponse(request, Number(fault), { errorMessages: ["synthetic failure"] })
-          if (entry === undefined) return jsonResponse(request, 404, { errorMessages: ["Worklog not found"] })
-          if (request.method === "DELETE") {
-            if (options.jiraDeletesFail === true) {
-              return jsonResponse(request, 500, { errorMessages: ["synthetic delete failure"] })
+      heldWorklogRead(request).pipe(
+        Effect.andThen(Effect.suspend(() =>
+          droppedWorklogRead(request) ?? Effect.sync(() => {
+            const requestJiraLedger = jiraLedgerForUrl(request.url)
+            if (request.url.includes("atlassian")) {
+              world.jiraRequests.push({ method: request.method, url: request.url })
             }
-            entries.splice(index, 1)
-            world.deletedJiraWorklogs.push({ issueKey, id })
-            return HttpClientResponse.fromWeb(request, new Response(null, { status: 204 }))
-          }
-          if (request.method === "PUT") {
-            const payload = requestPayload(request.body)
-            entries[index] = {
-              ...entry,
-              started: payload.started ?? entry.started,
-              timeSpentSeconds: payload.timeSpentSeconds ?? entry.timeSpentSeconds,
-              ...(payload.comment !== undefined && { comment: payload.comment })
-            }
-            world.updatedJiraWorklogs.push({
-              issueKey,
-              id,
-              payload,
-              adjustEstimate: [...request.urlParams].find(([key]) => key === "adjustEstimate")?.[1]
-            })
-          }
-          return jsonResponse(request, 200, {
-            author: { accountId: options.jiraAccountId ?? FAKE_ACCOUNT_ID },
-            ...entries[index],
-            id: options.jiraReadOmitsId === true ? undefined : options.jiraExactWorklogReturnedId ?? id
-          })
-        }
-        const worklogMatch = request.url.match(/issue\/([^/]+)\/worklog/)
-        if (request.method === "POST" && worklogMatch !== null) {
-          if (options.jiraPostsFail === true) {
-            return jsonResponse(request, 500, { errorMessages: ["synthetic create failure"] })
-          }
-          if (options.jiraPostsRefused === true) {
-            return jsonResponse(request, 400, { errorMessages: ["synthetic refusal"], errors: {} })
-          }
-          const payload = requestPayload(request.body)
-          const issueKey = worklogMatch[1] ?? "unknown"
-          let nextId = 0
-          while (issuedJiraIds.has(`wl-created-${nextId}`)) nextId++
-          const entryId = options.jiraPostedWorklog?.id ?? `wl-created-${nextId}`
-          if (issuedJiraIds.has(entryId)) {
-            return jsonResponse(request, 409, { errorMessages: ["Synthetic worklog ID already exists"] })
-          }
-          issuedJiraIds.add(entryId)
-          const started = payload.started ?? ""
-          const timeSpentSeconds = payload.timeSpentSeconds ?? 0
-          world.jiraWorklogs.push({ issueKey, started, timeSpentSeconds, comment: commentText(payload.comment) })
-          requestJiraLedger.set(issueKey, [...(requestJiraLedger.get(issueKey) ?? []), {
-            id: entryId,
-            ...(options.jiraPostedWorklog !== undefined && {
-              author: { accountId: options.jiraPostedWorklog.accountId },
-              ...(options.jiraPostedWorklog.created !== undefined && { created: options.jiraPostedWorklog.created })
-            }),
-            started,
-            timeSpentSeconds,
-            ...(payload.comment !== undefined && { comment: payload.comment })
-          }])
-          return jsonResponse(request, 201, options.jiraPostOmitsId === true ? {} : { id: entryId })
-        }
-        if (worklogMatch !== null) {
-          const requestedStartAt = Number(request.urlParams.params.find(([name]) => name === "startAt")?.[1] ?? 0)
-          if (requestedStartAt > 0 && options.jiraWorklogPageFault === "failure") {
-            return jsonResponse(request, 500, { errorMessages: ["Later worklog page unavailable"] })
-          }
-          if (options.jiraMissingIssues?.includes(worklogMatch[1] ?? "") === true) {
-            return jsonResponse(request, 404, {
-              errorMessages: ["Issue does not exist or you do not have permission to see it."]
-            })
-          }
-          if (options.jiraWorklogReadFails === true || world.jiraWorklogReadFailuresRemaining > 0) {
-            if (world.jiraWorklogReadFailuresRemaining > 0) world.jiraWorklogReadFailuresRemaining--
-            return jsonResponse(request, 500, { errorMessages: ["Jira is having a moment"] })
-          }
-          const numberParam = (name: string): number | undefined => {
-            const raw = request.urlParams.params.find(([candidate]) => candidate === name)?.[1]
-            if (raw === undefined) return undefined
-            const parsed = Number(raw)
-            return Number.isFinite(parsed) ? parsed : undefined
-          }
-          const startedAfter = numberParam("startedAfter")
-          const startedBefore = numberParam("startedBefore")
-          const startAt = numberParam("startAt") ?? 0
-          const entries = (requestJiraLedger.get(worklogMatch[1] ?? "") ?? []).filter((worklog) => {
-            const startedMs = new Date(worklog.started).getTime()
-            return (startedAfter === undefined || startedMs >= startedAfter) &&
-              (startedBefore === undefined || startedMs < startedBefore)
-          })
-          const pageSize = options.jiraWorklogPageSize ?? entries.length
-          const page = entries.slice(startAt, startAt + pageSize)
-          if (startAt > 0 && options.jiraWorklogPageFault === "missing") {
-            return jsonResponse(request, 200, { startAt, maxResults: pageSize, total: entries.length })
-          }
-          const response = {
-            startAt: startAt > 0 && options.jiraWorklogPageFault === "stalled" ? 0 : startAt,
-            maxResults: pageSize,
-            total: entries.length + (startAt > 0 && options.jiraWorklogPageFault === "inconsistent" ? 1 : 0),
-            worklogs: page.map((worklog, index) => {
-              const id = worklog.id ?? `wl-${startAt + index}`
-              issuedJiraIds.add(id)
-              return {
-                id,
-                author: { accountId: options.jiraAccountId ?? FAKE_ACCOUNT_ID },
-                ...worklog,
-                ...(startAt > 0 && options.jiraWorklogPageFault === "missing-duration" && {
-                  timeSpentSeconds: undefined
-                }),
-                ...(startAt > 0 && options.jiraWorklogPageFault === "missing-started" && { started: undefined }),
-                ...(startAt > 0 && options.jiraWorklogPageFault === "missing-author" && { author: undefined }),
-                ...(startAt > 0 && options.jiraWorklogPageFault === "missing-id" && { id: undefined }),
-                ...(startAt > 0 && options.jiraWorklogPageFault === "empty-id" && { id: "" }),
-                ...(startAt > 0 && options.jiraWorklogPageFault === "spaces-id" && { id: "   " }),
-                ...(startAt > 0 && options.jiraWorklogPageFault === "tab-newline-id" && { id: "\t\n" }),
-                ...(options.jiraReadOmitsId === true && { id: undefined })
+            if (request.url.includes("/v1/user") && request.method === "GET") {
+              world.clockifyRequests.push({ method: request.method, url: request.url })
+              if (options.clockifyUserReadFails === true) {
+                return jsonResponse(request, 503, { message: "synthetic verification failure" })
               }
-            })
-          }
-          options.afterJiraWorklogsRead?.(worklogMatch[1] ?? "", startAt, world)
-          return jsonResponse(request, 200, response)
-        }
-        const issueMatch = request.url.match(/issue\/([^/?]+)(?:\?|$)/)
-        if (request.method === "GET" && issueMatch !== null) {
-          const key = issueMatch[1] ?? ""
-          const summary = (options.issueSummaries ?? {})[key]
-          if (summary === undefined) {
-            return jsonResponse(request, 404, { errorMessages: ["Issue does not exist"] })
-          }
-          const assignee = (options.issueAssignees ?? {})[key]
-          const displayName = (options.issueAssigneeDisplayNames ?? {})[key]
-          return jsonResponse(request, 200, {
-            id: "10000",
-            key,
-            fields: {
-              summary,
-              ...((assignee !== undefined) && {
-                assignee: assignee === null ? null : displayName === null
-                  ? {}
-                  : { displayName: displayName ?? assignee }
+              if (world.clockifyUserReadFailuresRemaining > 0) {
+                world.clockifyUserReadFailuresRemaining--
+                return jsonResponse(request, 503, { message: "synthetic verification failure" })
+              }
+              return jsonResponse(request, 200, {
+                id: world.clockifyVerifiedUserId,
+                name: "Fake",
+                email: "fake@example.com",
+                profilePicture: "",
+                status: "ACTIVE"
               })
             }
-          })
-        }
-        if (request.url.includes("/myself")) {
-          if (options.jiraCurrentUserFails === true || world.jiraCurrentUserReadFailuresRemaining > 0) {
-            if (world.jiraCurrentUserReadFailuresRemaining > 0) world.jiraCurrentUserReadFailuresRemaining--
-            return jsonResponse(request, 500, { errorMessages: ["Current user unavailable"] })
-          }
-          return jsonResponse(request, 200, {
-            accountId: world.jiraAuth.accountId,
-            displayName: "Fake User"
-          })
-        }
-        if (request.url.includes("/search/jql")) {
-          if (world.jiraSearchFailuresRemaining > 0) {
-            world.jiraSearchFailuresRemaining--
-            return jsonResponse(request, 500, { errorMessages: ["Jira search is unavailable"] })
-          }
-          // A `key in (…)` search answers about exactly those keys. Any other JQL keeps the old
-          // behaviour: whatever the ledger happens to hold. The query lives in `urlParams` rather
-          // than in `url` — the client keeps them apart until the request is actually sent.
-          const jql = request.urlParams.params.find(([name]) => name === "jql")?.[1]
-          if (jql?.includes("sprint in openSprints()") === true && options.jiraSprintTickets !== undefined) {
-            return jsonResponse(request, 200, { issues: options.jiraSprintTickets.map((key) => ({ key })) })
-          }
-          const clause = jql === undefined ? null : jql.match(/key in \(([^)]*)\)/)
-          if (clause !== null) {
-            const keys = (clause[1] ?? "").split(",").map((key) => key.trim()).filter((key) => key !== "")
-            const summaries = options.issueSummaries ?? {}
-            const assignees = options.issueAssignees ?? {}
-            const displayNames = options.issueAssigneeDisplayNames ?? {}
-            return jsonResponse(request, 200, {
-              // Only the keys this fake Jira knows about, so a test can model an issue that is gone.
-              issues: keys.filter((key) => summaries[key] !== undefined).map((key, index) => ({
-                id: String(index),
+            const clockifyEntries = request.url.match(/\/v1\/workspaces\/([^/]+)\/user\/([^/]+)\/time-entries/)
+            if (clockifyEntries !== null && request.method === "GET") {
+              world.clockifyRequests.push({ method: request.method, url: request.url })
+              if (world.clockifyEntriesReadFailuresRemaining > 0) {
+                world.clockifyEntriesReadFailuresRemaining--
+                return jsonResponse(request, 503, { message: "synthetic entry read failure" })
+              }
+              if (
+                options.clockifyRunningTimerReadFails === true &&
+                request.urlParams.params.some(([name]) => name === "in-progress")
+              ) {
+                return jsonResponse(request, 503, { message: "synthetic timer read failure" })
+              }
+              const page = Number(request.urlParams.params.find(([name]) => name === "page")?.[1] ?? 1)
+              const cap = options.clockifyPageSize
+              const size = Math.min(
+                Number(request.urlParams.params.find(([name]) => name === "page-size")?.[1] ?? 200),
+                cap ?? 200
+              )
+              const running = runningEntry()
+              const hiddenIds = new Set(options.clockifyListHiddenIds)
+              const visibleLedger = clockifyLedger.filter((entry) => entry.id === undefined || !hiddenIds.has(entry.id))
+              const all = request.urlParams.params.some(([name]) => name === "in-progress")
+                ? running === null ? [] : [running]
+                : running === null
+                ? visibleLedger
+                : [...visibleLedger, running]
+              const entries = all.slice((page - 1) * size, page * size)
+              options.afterClockifyEntriesRead?.(page, world)
+              return jsonResponse(request, 200, entries)
+            }
+            const exactClockifyEntry = request.url.match(/\/v1\/workspaces\/([^/]+)\/time-entries\/([^/?]+)/)
+            if (exactClockifyEntry !== null && request.method === "PUT") {
+              world.clockifyRequests.push({ method: request.method, url: request.url })
+              const index = clockifyLedger.findIndex((entry) => entry.id === exactClockifyEntry[2])
+              const existing = clockifyLedger[index]
+              if (existing === undefined) {
+                return jsonResponse(request, 404, { message: "synthetic time entry not found" })
+              }
+              const body = request.body
+              if (body._tag !== "Uint8Array") return jsonResponse(request, 400, { message: "missing body" })
+              const payload = Schema.decodeUnknownOption(Schema.fromJsonString(ClockifyApi.UpdateTimeEntryRequestJson))(
+                new TextDecoder().decode(body.body)
+              )
+              if (Option.isNone(payload)) return jsonResponse(request, 400, { message: "invalid body" })
+              const saved = makeTimeEntry({
+                ...existing,
+                ...payload.value,
+                description: payload.value.description ?? existing.description,
+                start: payload.value.start
+              }, existing.id)
+              clockifyLedger[index] = saved
+              world.updatedClockifyEntries.push({ id: existing.id, payload: payload.value })
+              return jsonResponse(request, 200, saved)
+            }
+            if (exactClockifyEntry !== null && request.method === "DELETE") {
+              world.clockifyRequests.push({ method: request.method, url: request.url })
+              if (options.clockifyDeletesFail === true) {
+                return jsonResponse(request, 503, { message: "synthetic delete failure" })
+              }
+              const index = clockifyLedger.findIndex((entry) => entry.id === exactClockifyEntry[2])
+              if (index < 0) return jsonResponse(request, 404, { message: "synthetic time entry not found" })
+              clockifyLedger.splice(index, 1)
+              world.deletedClockifyEntries.push(exactClockifyEntry[2] ?? "")
+              return HttpClientResponse.fromWeb(request, new Response(null, { status: 204 }))
+            }
+            if (exactClockifyEntry !== null && request.method === "GET") {
+              world.clockifyRequests.push({ method: request.method, url: request.url })
+              const fault = options.clockifyExactEntryReadFault
+              if (fault === "malformed-404") {
+                return HttpClientResponse.fromWeb(
+                  request,
+                  new Response("{", {
+                    status: 404,
+                    headers: { "content-type": "application/json" }
+                  })
+                )
+              }
+              if (fault === "body-failure-404") return bodyFailureResponse(request, 404)
+              if (fault !== undefined) {
+                return jsonResponse(request, Number(fault), { message: "synthetic read failure" })
+              }
+              const entry = clockifyLedger.find((candidate) => candidate.id === exactClockifyEntry[2])
+              return entry === undefined
+                ? jsonResponse(request, 404, { message: "synthetic time entry not found" })
+                : jsonResponse(request, 200, { ...entry, ...options.clockifyExactEntryPatch })
+            }
+            if (request.url.match(/\/v1\/workspaces\/[^/]+\/time-entries$/) !== null && request.method === "POST") {
+              world.clockifyRequests.push({ method: request.method, url: request.url })
+              if (options.clockifyWritesFail === true) {
+                return jsonResponse(request, 503, { message: "synthetic failure" })
+              }
+              const body = request.body
+              if (body._tag !== "Uint8Array" || !("body" in body) || !Predicate.isUint8Array(body.body)) {
+                return jsonResponse(request, 400, { message: "missing body" })
+              }
+              const payload = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({
+                description: Schema.String,
+                start: Schema.String,
+                end: Schema.String,
+                billable: Schema.Boolean
+              })))(new TextDecoder().decode(body.body))
+              if (Option.isNone(payload)) return jsonResponse(request, 400, { message: "invalid body" })
+              const entry = makeTimeEntry(payload.value, `created-${clockifyLedger.length}`)
+              clockifyLedger.push(entry)
+              world.createdClockifyEntries.push(payload.value)
+              options.afterClockifyWrite?.(world)
+              return jsonResponse(request, 201, entry)
+            }
+            const exactWorklog = request.url.match(/issue\/([^/]+)\/worklog\/([^/?]+)/)
+            if (exactWorklog !== null) {
+              const issueKey = exactWorklog[1] ?? ""
+              const id = exactWorklog[2] ?? ""
+              const entries = requestJiraLedger.get(issueKey) ?? []
+              const index = entries.findIndex((entry, index) => (entry.id ?? `wl-${index}`) === id)
+              const entry = entries[index]
+              const fault = options.jiraExactWorklogReadFault
+              if (fault === "malformed-404") {
+                return HttpClientResponse.fromWeb(
+                  request,
+                  new Response("{", {
+                    status: 404,
+                    headers: { "content-type": "application/json" }
+                  })
+                )
+              }
+              if (fault === "body-failure-404") return bodyFailureResponse(request, 404)
+              if (fault === "permission-404") {
+                return jsonResponse(request, 404, { errorMessages: ["synthetic visibility denied"] })
+              }
+              if (fault === "disabled-404") {
+                return jsonResponse(request, 404, { errorMessages: ["synthetic time tracking unavailable"] })
+              }
+              if (fault === "null-404") return jsonResponse(request, 404, null)
+              if (fault === "empty-404") return jsonResponse(request, 404, {})
+              if (fault !== undefined) {
+                return jsonResponse(request, Number(fault), { errorMessages: ["synthetic failure"] })
+              }
+              if (entry === undefined) return jsonResponse(request, 404, { errorMessages: ["Worklog not found"] })
+              if (request.method === "DELETE") {
+                if (options.jiraDeletesFail === true) {
+                  return jsonResponse(request, 500, { errorMessages: ["synthetic delete failure"] })
+                }
+                entries.splice(index, 1)
+                world.deletedJiraWorklogs.push({ issueKey, id })
+                return HttpClientResponse.fromWeb(request, new Response(null, { status: 204 }))
+              }
+              if (request.method === "PUT") {
+                const payload = requestPayload(request.body)
+                entries[index] = {
+                  ...entry,
+                  started: payload.started ?? entry.started,
+                  timeSpentSeconds: payload.timeSpentSeconds ?? entry.timeSpentSeconds,
+                  ...(payload.comment !== undefined && { comment: payload.comment })
+                }
+                world.updatedJiraWorklogs.push({
+                  issueKey,
+                  id,
+                  payload,
+                  adjustEstimate: [...request.urlParams].find(([key]) => key === "adjustEstimate")?.[1]
+                })
+              }
+              return jsonResponse(request, 200, {
+                author: { accountId: options.jiraAccountId ?? FAKE_ACCOUNT_ID },
+                ...entries[index],
+                ...options.jiraExactWorklogPatch,
+                id: options.jiraReadOmitsId === true ? undefined : options.jiraExactWorklogReturnedId ?? id
+              })
+            }
+            const worklogMatch = request.url.match(/issue\/([^/]+)\/worklog/)
+            if (request.method === "POST" && worklogMatch !== null) {
+              if (options.jiraPostsFail === true) {
+                return jsonResponse(request, 500, { errorMessages: ["synthetic create failure"] })
+              }
+              if (options.jiraPostsRefused === true) {
+                return jsonResponse(request, 400, { errorMessages: ["synthetic refusal"], errors: {} })
+              }
+              const payload = requestPayload(request.body)
+              const issueKey = worklogMatch[1] ?? "unknown"
+              let nextId = 0
+              while (issuedJiraIds.has(`wl-created-${nextId}`)) nextId++
+              const entryId = options.jiraPostedWorklog?.id ?? `wl-created-${nextId}`
+              if (issuedJiraIds.has(entryId)) {
+                return jsonResponse(request, 409, { errorMessages: ["Synthetic worklog ID already exists"] })
+              }
+              issuedJiraIds.add(entryId)
+              const started = payload.started ?? ""
+              const timeSpentSeconds = payload.timeSpentSeconds ?? 0
+              world.jiraWorklogs.push({ issueKey, started, timeSpentSeconds, comment: commentText(payload.comment) })
+              requestJiraLedger.set(issueKey, [...(requestJiraLedger.get(issueKey) ?? []), {
+                id: entryId,
+                ...(options.jiraPostedWorklog !== undefined && {
+                  author: { accountId: options.jiraPostedWorklog.accountId },
+                  ...(options.jiraPostedWorklog.created !== undefined && { created: options.jiraPostedWorklog.created })
+                }),
+                started,
+                timeSpentSeconds,
+                ...(payload.comment !== undefined && { comment: payload.comment })
+              }])
+              options.afterJiraWrite?.(world, {
+                issueKey,
+                id: entryId,
+                cloudId: request.url.match(/\/ex\/jira\/([^/]+)\//u)?.[1]
+              })
+              return jsonResponse(request, 201, options.jiraPostOmitsId === true ? {} : { id: entryId })
+            }
+            if (worklogMatch !== null) {
+              const requestedStartAt = Number(request.urlParams.params.find(([name]) => name === "startAt")?.[1] ?? 0)
+              if (requestedStartAt > 0 && options.jiraWorklogPageFault === "failure") {
+                return jsonResponse(request, 500, { errorMessages: ["Later worklog page unavailable"] })
+              }
+              if (options.jiraMissingIssues?.includes(worklogMatch[1] ?? "") === true) {
+                return jsonResponse(request, 404, {
+                  errorMessages: ["Issue does not exist or you do not have permission to see it."]
+                })
+              }
+              if (options.jiraWorklogReadFails === true || world.jiraWorklogReadFailuresRemaining > 0) {
+                if (world.jiraWorklogReadFailuresRemaining > 0) world.jiraWorklogReadFailuresRemaining--
+                return jsonResponse(request, 500, { errorMessages: ["Jira is having a moment"] })
+              }
+              const numberParam = (name: string): number | undefined => {
+                const raw = request.urlParams.params.find(([candidate]) => candidate === name)?.[1]
+                if (raw === undefined) return undefined
+                const parsed = Number(raw)
+                return Number.isFinite(parsed) ? parsed : undefined
+              }
+              const startedAfter = numberParam("startedAfter")
+              const startedBefore = numberParam("startedBefore")
+              const startAt = numberParam("startAt") ?? 0
+              const entries = (requestJiraLedger.get(worklogMatch[1] ?? "") ?? []).filter((worklog) => {
+                const startedMs = new Date(worklog.started).getTime()
+                return (startedAfter === undefined || startedMs >= startedAfter) &&
+                  (startedBefore === undefined || startedMs < startedBefore)
+              })
+              const pageSize = options.jiraWorklogPageSize ?? entries.length
+              const page = entries.slice(startAt, startAt + pageSize)
+              if (startAt > 0 && options.jiraWorklogPageFault === "missing") {
+                return jsonResponse(request, 200, { startAt, maxResults: pageSize, total: entries.length })
+              }
+              const response = {
+                startAt: startAt > 0 && options.jiraWorklogPageFault === "stalled" ? 0 : startAt,
+                maxResults: pageSize,
+                total: entries.length + (startAt > 0 && options.jiraWorklogPageFault === "inconsistent" ? 1 : 0),
+                worklogs: page.map((worklog, index) => {
+                  const id = worklog.id ?? `wl-${startAt + index}`
+                  issuedJiraIds.add(id)
+                  return {
+                    id,
+                    author: { accountId: options.jiraAccountId ?? FAKE_ACCOUNT_ID },
+                    ...worklog,
+                    ...(startAt > 0 && options.jiraWorklogPageFault === "missing-duration" && {
+                      timeSpentSeconds: undefined
+                    }),
+                    ...(startAt > 0 && options.jiraWorklogPageFault === "missing-started" && { started: undefined }),
+                    ...(startAt > 0 && options.jiraWorklogPageFault === "missing-author" && { author: undefined }),
+                    ...(startAt > 0 && options.jiraWorklogPageFault === "missing-id" && { id: undefined }),
+                    ...(startAt > 0 && options.jiraWorklogPageFault === "empty-id" && { id: "" }),
+                    ...(startAt > 0 && options.jiraWorklogPageFault === "spaces-id" && { id: "   " }),
+                    ...(startAt > 0 && options.jiraWorklogPageFault === "tab-newline-id" && { id: "\t\n" }),
+                    ...(options.jiraReadOmitsId === true && { id: undefined })
+                  }
+                })
+              }
+              options.afterJiraWorklogsRead?.(worklogMatch[1] ?? "", startAt, world)
+              return jsonResponse(request, 200, response)
+            }
+            const issueMatch = request.url.match(/issue\/([^/?]+)(?:\?|$)/)
+            if (request.method === "GET" && issueMatch !== null) {
+              const key = issueMatch[1] ?? ""
+              const summary = (options.issueSummaries ?? {})[key]
+              if (summary === undefined) {
+                return jsonResponse(request, 404, { errorMessages: ["Issue does not exist"] })
+              }
+              const assignee = (options.issueAssignees ?? {})[key]
+              const displayName = (options.issueAssigneeDisplayNames ?? {})[key]
+              return jsonResponse(request, 200, {
+                id: "10000",
                 key,
                 fields: {
-                  summary: summaries[key],
-                  ...((assignees[key] !== undefined) && {
-                    assignee: assignees[key] === null
-                      ? null
-                      : displayNames[key] === null
-                      ? { accountId: assignees[key] }
-                      : { accountId: assignees[key], displayName: displayNames[key] ?? assignees[key] }
+                  summary,
+                  ...((assignee !== undefined) && {
+                    assignee: assignee === null ? null : displayName === null
+                      ? {}
+                      : { displayName: displayName ?? assignee }
                   })
                 }
-              }))
-            })
-          }
-          return jsonResponse(request, 200, {
-            ...(options.jiraSearchClaimsMoreWithoutToken === true && { isLast: false }),
-            issues: [...requestJiraLedger.keys()]
-              .filter((key) => !world.jiraSearchHiddenIssues.has(key))
-              .map((key, index) => ({ id: String(index), key }))
+              })
+            }
+            if (request.url.includes("/myself")) {
+              if (options.jiraCurrentUserFails === true || world.jiraCurrentUserReadFailuresRemaining > 0) {
+                if (world.jiraCurrentUserReadFailuresRemaining > 0) world.jiraCurrentUserReadFailuresRemaining--
+                return jsonResponse(request, 500, { errorMessages: ["Current user unavailable"] })
+              }
+              const currentUser = jsonResponse(request, 200, {
+                accountId: world.jiraAuth.accountId,
+                displayName: "Fake User"
+              })
+              options.afterJiraCurrentUserRead?.(world)
+              return currentUser
+            }
+            if (request.url.includes("/search/jql")) {
+              if (world.jiraSearchFailuresRemaining > 0) {
+                world.jiraSearchFailuresRemaining--
+                return jsonResponse(request, 500, { errorMessages: ["Jira search is unavailable"] })
+              }
+              // A `key in (…)` search answers about exactly those keys. Any other JQL keeps the old
+              // behaviour: whatever the ledger happens to hold. The query lives in `urlParams` rather
+              // than in `url` — the client keeps them apart until the request is actually sent.
+              const jql = request.urlParams.params.find(([name]) => name === "jql")?.[1]
+              if (jql?.includes("sprint in openSprints()") === true && options.jiraSprintTickets !== undefined) {
+                return jsonResponse(request, 200, { issues: options.jiraSprintTickets.map((key) => ({ key })) })
+              }
+              const clause = jql === undefined ? null : jql.match(/key in \(([^)]*)\)/)
+              if (clause !== null) {
+                const keys = (clause[1] ?? "").split(",").map((key) => key.trim()).filter((key) => key !== "")
+                const summaries = options.issueSummaries ?? {}
+                const assignees = options.issueAssignees ?? {}
+                const displayNames = options.issueAssigneeDisplayNames ?? {}
+                return jsonResponse(request, 200, {
+                  // Only the keys this fake Jira knows about, so a test can model an issue that is gone.
+                  issues: keys.filter((key) => summaries[key] !== undefined).map((key, index) => ({
+                    id: String(index),
+                    key,
+                    fields: {
+                      summary: summaries[key],
+                      ...((assignees[key] !== undefined) && {
+                        assignee: assignees[key] === null
+                          ? null
+                          : displayNames[key] === null
+                          ? { accountId: assignees[key] }
+                          : { accountId: assignees[key], displayName: displayNames[key] ?? assignees[key] }
+                      })
+                    }
+                  }))
+                })
+              }
+              return jsonResponse(request, 200, {
+                ...(options.jiraSearchClaimsMoreWithoutToken === true && { isLast: false }),
+                issues: [...requestJiraLedger.keys()]
+                  .filter((key) => !world.jiraSearchHiddenIssues.has(key))
+                  .map((key, index) => ({ id: String(index), key }))
+              })
+            }
+            return jsonResponse(request, 404, { errorMessages: [`unrouted: ${request.method} ${request.url}`] })
           })
-        }
-        return jsonResponse(request, 404, { errorMessages: [`unrouted: ${request.method} ${request.url}`] })
-      })
+        ))
+      )
     )
   )
 
@@ -1647,7 +1744,10 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
     NodePath.layer,
     // The CLI runner writes help and error text through Stdio; the command's own output goes
     // through the captured Console instead.
-    Stdio.layerTest({}),
+    Stdio.layerTest({
+      stdinIsTerminal: Effect.succeed(options.interactive === true),
+      stdoutIsTerminal: Effect.succeed(options.stdoutIsTerminal ?? options.interactive === true)
+    }),
     httpClientLayer,
     attributorLayer,
     fakeTerminalLayer({

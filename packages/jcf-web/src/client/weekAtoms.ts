@@ -8,7 +8,7 @@ import type {
   WeekPlanResponse,
   WriteResultResponse
 } from "../shared/contracts.js"
-import { consumedFromWeekBlocks, prepareProposal } from "../shared/writePlanning.js"
+import { consumedFromWeekBlocks, prepareProposal, withCoverageElsewhere } from "../shared/writePlanning.js"
 import { type ConfirmRequest, confirmRow, confirmRows, logManual, updateSavedEntry } from "./api.js"
 
 export type WeekWrite =
@@ -86,7 +86,12 @@ export const previewWrite = (view: WeekView, write: WeekWrite): ReadonlyArray<Op
     consumed: consumedFromWeekBlocks(row.proposal.blocks)
   })
   if (prepared._tag !== "Prepared") return []
-  const sized = prepared.plan(plan.rows)
+  // Place as the server does: around minutes other entries cover, and around this row's own entries,
+  // which a write retargeted to another ticket must step around too.
+  const sized = prepared.plan(withCoverageElsewhere(plan.rows, prepared.ticketKey, prepared.day, [
+    ...row.proposal.coveredElsewhere,
+    ...row.intervals
+  ]))
   if (sized._tag !== "Write") return []
   return (["jira", "clockify"] satisfies Array<OptimisticEntry["source"]>).flatMap((source) => {
     if (sized.writeBlocked?.[source] !== undefined) return []
