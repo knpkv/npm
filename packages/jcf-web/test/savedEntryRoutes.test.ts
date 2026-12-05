@@ -25,8 +25,11 @@ interface RouteCalls {
   readonly updates: Array<SavedEntries.SavedEntryUpdate>
   readonly removes: Array<SavedEntries.SavedEntryRemove>
   failure: SavedEntries.SavedEntryError["reason"] | null
-  /** Simulate a ticket change whose replacement was created but whose original delete failed. */
-  partial: boolean
+  /**
+   * Simulate a ticket change that created a replacement and kept the original: `verified` when the
+   * replacement read back and only the original's delete failed, `unverified` when the read-back failed.
+   */
+  partial: "verified" | "unverified" | null
 }
 
 const transcript = (sessionId: string, hour: number, ticketKey = "PROJ-5662") =>
@@ -82,7 +85,7 @@ const makeApplication = async (options: {
   const calls: RouteCalls = {
     updates: new Array<SavedEntries.SavedEntryUpdate>(),
     removes: new Array<SavedEntries.SavedEntryRemove>(),
-    partial: false,
+    partial: null,
     failure: null
   }
   const updates = Layer.effect(
@@ -92,11 +95,12 @@ const makeApplication = async (options: {
       return SavedEntries.SavedEntries.of({
         update: Effect.fn("Test.savedUpdate")(function*(input) {
           calls.updates.push(input)
-          if (calls.partial && input.ticketKey !== undefined) {
+          if (calls.partial !== null && input.ticketKey !== undefined) {
             return yield* new SavedEntries.SavedEntryError({
               reason: "partial",
               message: "test partial",
-              replacement: { ...input.expected, id: `${input.expected.id}-replacement`, ticketKey: input.ticketKey }
+              replacement: { ...input.expected, id: `${input.expected.id}-replacement`, ticketKey: input.ticketKey },
+              replacementVerified: calls.partial === "verified"
             })
           }
           if (calls.failure !== null) {
@@ -438,9 +442,14 @@ it.each<SavedEntry["source"]>(["jira", "clockify"])(
   }
 )
 
-it.each<SavedEntry["source"]>(["jira", "clockify"])(
-  "names both %s entries when a ticket change created its replacement but could not delete the original",
-  async (source) => {
+it.each<[SavedEntry["source"], "verified" | "unverified", string]>([
+  ["jira", "verified", "did not complete"],
+  ["clockify", "verified", "did not complete"],
+  ["jira", "unverified", "did not read back as written"],
+  ["clockify", "unverified", "did not read back as written"]
+])(
+  "names both %s entries when a ticket change created a %s replacement and kept the original",
+  async (source, verified, reason) => {
     const app = await makeApplication({
       fake: {
         transcripts: { "repo/morning.jsonl": transcript("morning", 10) },
@@ -450,12 +459,13 @@ it.each<SavedEntry["source"]>(["jira", "clockify"])(
     try {
       const plan = await app.read()
       const entry = entryFor(plan, source)
-      app.calls.partial = true
+      app.calls.partial = verified
       const response = await app.post("/api/entries/update", { ...edit(plan, entry), ticketKey: "PROJ-9001" })
       expect(response.status).toBe(409)
       const body = await response.json()
       expect(body).toMatchObject({
         _tag: "RetargetPartialError",
+        message: expect.stringContaining(reason),
         original: { source, id: entry.id, ticketKey: entry.ticketKey },
         replacement: { source, id: `${entry.id}-replacement`, ticketKey: "PROJ-9001" }
       })

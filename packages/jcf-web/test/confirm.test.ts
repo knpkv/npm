@@ -761,6 +761,42 @@ describe("confirming a batch of approvals", () => {
       expect(written).toBe(value.blocks.reduce((sum, block) => sum + block.seconds, 0))
     }))
 
+  // Two ticket changes of one session row land in different buckets, so only the row says they
+  // share evidence: the second must re-read and write only what the first left owed.
+  it.effect("re-reads before a second ticket change of a row the batch already wrote", () =>
+    Effect.gen(function*() {
+      const jiraOnly = { clockify: false, jira: true }
+      const { value, world } = yield* run(
+        Effect.gen(function*() {
+          const plan = yield* readPlan
+          const { reads, service } = yield* counting
+          const outcomes = yield* confirmProposals({
+            plan,
+            requests: [
+              request({ ticketKey: OTHER_TICKET, seconds: 1200, targets: jiraOnly }),
+              request({ ticketKey: "PROJ-7000", targets: jiraOnly })
+            ],
+            service,
+            summaryOf: noSummary
+          })
+          return { outcomes, reads: reads.count }
+        }),
+        {}
+      )
+      expect(value.outcomes.map((outcome) => outcome._tag)).toEqual(["Written", "Written"])
+      expect(value.reads).toBe(2)
+      expect(
+        world.jiraWorklogs.map(({ issueKey, started, timeSpentSeconds }) => ({
+          issueKey,
+          startedMs: new Date(started).getTime(),
+          timeSpentSeconds
+        }))
+      ).toEqual([
+        { issueKey: OTHER_TICKET, startedMs: at(10, 0), timeSpentSeconds: 1200 },
+        { issueKey: "PROJ-7000", startedMs: at(10, 20), timeSpentSeconds: 2700 }
+      ])
+    }))
+
   it.effect("keeps a refused request's outcome and still writes the rest", () =>
     Effect.gen(function*() {
       const { value, world } = yield* run(
@@ -1995,6 +2031,77 @@ it.effect("retargets the rest of the session around its own corrected worklog", 
       { issueKey: OTHER_TICKET, startedMs: at(10, 0), timeSpentSeconds: 1800 },
       { issueKey: OTHER_TICKET, startedMs: at(10, 50), timeSpentSeconds: 900 }
     ])
+  }).pipe(Effect.provide(fake.layer))
+})
+
+// Another session's corrected worklog sits in this row at 10:15-10:50. The browser preview steps
+// around every entry in the session's own row, so a ticket change must write around it too.
+it.effect("retargets around another session's corrected worklog in the session's own row", () => {
+  const fake = makeFakeHeadless(baseOptions({
+    transcripts: {
+      "repo/session-b.jsonl": transcript({
+        branch: "feature/PROJ-7000-docs",
+        minutes: 30,
+        sessionId: "session-b",
+        startMs: at(13, 0)
+      })
+    }
+  }))
+  const jiraOnly = { clockify: false, jira: true }
+  return Effect.gen(function*() {
+    yield* TestClock.setTime(HISTORICAL_NOW)
+    expect(
+      yield* confirm(yield* readPlan, { rowId: rowId("PROJ-7000", DAY), ticketKey: TICKET, targets: jiraOnly })
+    ).toMatchObject({ _tag: "Written" })
+    const foreign = fake.world.jiraWorklogs[0]!
+    fake.world.setJiraWorklogs({
+      [TICKET]: [{
+        id: "wl-created-0",
+        started: iso(at(10, 15)),
+        timeSpentSeconds: foreign.timeSpentSeconds,
+        comment: foreign.comment
+      }]
+    })
+    expect(yield* confirm(yield* readPlan, { ticketKey: OTHER_TICKET, targets: jiraOnly }))
+      .toMatchObject({ _tag: "Written" })
+    expect(
+      fake.world.jiraWorklogs.slice(1).map(({ issueKey, started, timeSpentSeconds }) => ({
+        issueKey,
+        startedMs: new Date(started).getTime(),
+        timeSpentSeconds
+      }))
+    ).toEqual([
+      { issueKey: OTHER_TICKET, startedMs: at(10, 0), timeSpentSeconds: 900 },
+      { issueKey: OTHER_TICKET, startedMs: at(10, 50), timeSpentSeconds: 900 }
+    ])
+  }).pipe(Effect.provide(fake.layer))
+})
+
+// Known under-write. 35 of the session's 65 minutes went to another ticket, and that worklog was
+// then moved on the same ticket to 14:00, outside the block. Confirming onto that ticket again
+// counts the moved half hour twice, once in the ticket's total and once as corrected time, so
+// it offers nothing while 30 minutes are still owed. It never writes twice; the fix is sending
+// the per-block consumption split by bucket.
+it.effect("known under-write: offers nothing onto the ticket holding the session's own moved worklog", () => {
+  const fake = makeFakeHeadless(baseOptions())
+  const jiraOnly = { clockify: false, jira: true }
+  return Effect.gen(function*() {
+    yield* TestClock.setTime(HISTORICAL_NOW)
+    expect(yield* confirm(yield* readPlan, { ticketKey: OTHER_TICKET, seconds: 2100, targets: jiraOnly }))
+      .toMatchObject({ _tag: "Written" })
+    const corrected = fake.world.jiraWorklogs[0]!
+    fake.world.setJiraWorklogs({
+      [OTHER_TICKET]: [{
+        id: "wl-created-0",
+        started: iso(at(14, 0)),
+        timeSpentSeconds: corrected.timeSpentSeconds,
+        comment: corrected.comment
+      }]
+    })
+    expect(yield* confirm(yield* readPlan, { ticketKey: OTHER_TICKET, targets: jiraOnly }))
+      .toMatchObject({ _tag: "NothingOwed" })
+    expect(fake.world.jiraWorklogs.map(({ issueKey, timeSpentSeconds }) => ({ issueKey, timeSpentSeconds })))
+      .toEqual([{ issueKey: OTHER_TICKET, timeSpentSeconds: 2100 }])
   }).pipe(Effect.provide(fake.layer))
 })
 

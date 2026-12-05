@@ -3,6 +3,7 @@ import { type AgentSessions, type IssueFacts, type ReconcileService } from "@knp
 import { Schema } from "effect"
 import {
   changeSavedEntries,
+  keepPartialReplacement,
   promoteWithheld,
   promotionCollides,
   removeSavedEntry
@@ -807,7 +808,15 @@ describe("saved entry claims across a ticket change", () => {
 
   it("releases the evidence on delete and keeps both claims after a partial change", () => {
     expect(consumed(removeSavedEntry(held, { source: "clockify", id: saved.id }))).toBe(0)
-    const partial = changeSavedEntries(held, [], replacement, { source: "clockify", id: saved.id })
+    const partial = keepPartialReplacement(held, { source: "clockify", id: saved.id }, replacement, true)
     expect(partial.report.sourceEntries?.map((entry) => entry.id).sort()).toEqual(["entry-b", "entry-c"])
+  })
+
+  // A replacement that did not read back as written may not be the entry asked for: it keeps its
+  // time as ordinary time and only the original holds the evidence.
+  it("gives an unverified replacement none of the original's claims", () => {
+    const partial = keepPartialReplacement(held, { source: "clockify", id: saved.id }, replacement, false)
+    expect(partial.report.sourceEntries?.map((entry) => entry.id)).toEqual(["entry-b"])
+    expect(consumed(partial)).toBe(3600)
   })
 })

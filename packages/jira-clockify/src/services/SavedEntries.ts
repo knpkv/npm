@@ -31,7 +31,9 @@ export class SavedEntryError extends Schema.TaggedError<SavedEntryError>()("Save
   reason: Schema.Literals(["validation", "conflict", "provider", "partial"]),
   message: Schema.String,
   cause: Schema.optionalKey(Schema.Defect()),
-  replacement: Schema.optionalKey(RecordedEntry)
+  replacement: Schema.optionalKey(RecordedEntry),
+  /** True only when the ledger recorded `replacement` as read back and verified before the failure. */
+  replacementVerified: Schema.optionalKey(Schema.Boolean)
 }) {}
 
 export interface SavedEntryUpdate {
@@ -166,6 +168,9 @@ const sortedJson = (value: Schema.Json): Schema.Json =>
     )
     : value
 
+// Tag order carries no meaning; compare tag sets as sorted text.
+const sortedIds = (ids: ReadonlyArray<string> | null | undefined) => [...(ids ?? [])].sort().join("\u0000")
+
 // Key order is the only freedom JSON gives a provider; sorting it makes equal comments equal text.
 const canonicalJson = (value: Schema.Json): string => JSON.stringify(sortedJson(value))
 
@@ -189,6 +194,15 @@ const assertExpected = (actual: RecordedEntry, expected: RecordedEntry) =>
     actual.description === expected.description && actual.evidence === expected.evidence
     ? Effect.void
     : Effect.fail(failure("conflict", "Saved entry changed; refresh before editing."))
+
+/**
+ * Jira's provider-created time as a ledger checkpoint. Missing or unparsable means no checkpoint:
+ * the binding still holds, it only cannot prove a later deletion.
+ */
+export const jiraCreatedAtMs = (created: string | undefined): number | undefined => {
+  const createdAtMs = created === undefined ? NaN : new Date(created).getTime()
+  return Number.isSafeInteger(createdAtMs) && createdAtMs >= 0 ? createdAtMs : undefined
+}
 
 const instant = (value: string | null | undefined) =>
   Schema.decodeUnknownEffect(Schema.DateTimeUtcFromString)(value).pipe(
@@ -359,12 +373,13 @@ export const layer = Layer.effect(
       readonly deleteOriginal: Effect.Effect<void, SavedEntryError>
       readonly createdAtMs?: number
     }) {
-      const partial = (cause: unknown) =>
+      const partial = (replacementVerified: boolean) => (cause: unknown) =>
         new SavedEntryError({
           reason: "partial",
           message:
             "A replacement was created; the original entry may still exist. Refresh and review both entries before retrying.",
           replacement: options.replacement,
+          replacementVerified,
           cause
         })
       const identity = { provider: options.expected.source, scope: options.scope, entryId: options.expected.id }
@@ -374,9 +389,9 @@ export const layer = Layer.effect(
         startMs: options.replacement.startMs,
         endMs: options.replacement.endMs,
         ...(options.createdAtMs !== undefined && { jiraCreatedAtMs: options.createdAtMs })
-      }, entryFingerprint(options.replacement)).pipe(Effect.mapError(partial))
-      yield* options.deleteOriginal.pipe(Effect.mapError(partial))
-      yield* ledger.removeEntry(identity).pipe(Effect.mapError(partial))
+      }, entryFingerprint(options.replacement)).pipe(Effect.mapError(partial(false)))
+      yield* options.deleteOriginal.pipe(Effect.mapError(partial(true)))
+      yield* ledger.removeEntry(identity).pipe(Effect.mapError(partial(true)))
       return options.replacement
     })
 
@@ -413,6 +428,16 @@ export const layer = Layer.effect(
         }
         const text = SourceConsumption.retainMarkers(input.expected.description ?? "", input.description)
         yield* reserveReplacement(input, ticketKey, snapshot.ledgerScope, text)
+        const comment = text === (input.expected.description ?? "") && current.comment !== undefined
+          ? current.comment
+          : {
+            type: "doc",
+            version: 1,
+            content: text.split("\n").map((line) => ({
+              type: "paragraph",
+              content: line === "" ? [] : [{ type: "text", text: line }]
+            }))
+          }
         const created = yield* snapshot.client.addWorklog(ticketKey, {
           params: { adjustEstimate: "leave" },
           payload: {
@@ -420,18 +445,7 @@ export const layer = Layer.effect(
             timeSpentSeconds: Math.floor((input.endMs - input.startMs) / 1000),
             // A restricted worklog must not reappear unrestricted under the new ticket.
             ...(current.visibility !== undefined && { visibility: current.visibility }),
-            ...(text === (input.expected.description ?? "") && current.comment !== undefined
-              ? { comment: current.comment }
-              : {
-                comment: {
-                  type: "doc",
-                  version: 1,
-                  content: text.split("\n").map((line) => ({
-                    type: "paragraph",
-                    content: line === "" ? [] : [{ type: "text", text: line }]
-                  }))
-                }
-              })
+            comment
           }
         }).pipe(Effect.mapError(providerError))
         if (created.id === undefined || created.id.trim() === "") {
@@ -473,31 +487,36 @@ export const layer = Layer.effect(
             replacement: knownReplacement
           })
         }
-        const startMs = yield* instant(saved.started)
+        const unexpected = (cause?: unknown) =>
+          new SavedEntryError({
+            reason: "partial",
+            message: "Jira returned an unexpected replacement; the original was retained. Refresh before retrying.",
+            replacement: knownReplacement,
+            ...(cause !== undefined && { cause })
+          })
+        const startMs = yield* instant(saved.started).pipe(Effect.mapError(unexpected))
         const replacement: RecordedEntry = {
           id: saved.id,
           source: "jira",
           ticketKey,
           startMs,
           endMs: startMs + saved.timeSpentSeconds * 1000,
-          ...(yield* jiraWorklogText(saved.comment))
+          ...(yield* jiraWorklogText(saved.comment).pipe(Effect.mapError(unexpected)))
         }
+        // The whole comment, not its flattened text: formatting or marks lost on the way must not pass.
         if (
           replacement.startMs !== input.startMs ||
           saved.timeSpentSeconds !== Math.floor((input.endMs - input.startMs) / 1000) ||
-          replacement.description !== text
+          replacement.evidence !== canonicalJson(comment)
         ) {
-          return yield* new SavedEntryError({
-            reason: "partial",
-            message: "Jira returned an unexpected replacement; the original was retained. Refresh before retrying.",
-            replacement: knownReplacement
-          })
+          return yield* unexpected()
         }
+        const createdAtMs = jiraCreatedAtMs(saved.created)
         return yield* finishReplacement({
           expected: input.expected,
           replacement,
           scope: snapshot.ledgerScope,
-          ...(saved.created !== undefined && { createdAtMs: yield* instant(saved.created) }),
+          ...(createdAtMs !== undefined && { createdAtMs }),
           deleteOriginal: readJira({
             expected: input.expected,
             expectedScopes: input.expectedScopes ?? { jira: snapshot.heldScope, clockify: null }
@@ -551,32 +570,35 @@ export const layer = Layer.effect(
           })
         )
       )
-      if (readBack.timeInterval.end == null) {
-        return yield* new SavedEntryError({
+      const unexpected = (cause?: unknown) =>
+        new SavedEntryError({
           reason: "partial",
           message: "Clockify returned an unexpected replacement; the original was retained. Refresh before retrying.",
-          replacement: knownReplacement
+          replacement: knownReplacement,
+          ...(cause !== undefined && { cause })
         })
-      }
+      if (readBack.timeInterval.end == null) return yield* unexpected()
       const replacement: RecordedEntry = {
         id: readBack.id,
         source: "clockify",
         ticketKey: parseTicketKey(readBack.description),
-        startMs: yield* instant(readBack.timeInterval.start),
-        endMs: yield* instant(readBack.timeInterval.end),
+        startMs: yield* instant(readBack.timeInterval.start).pipe(Effect.mapError(unexpected)),
+        endMs: yield* instant(readBack.timeInterval.end).pipe(Effect.mapError(unexpected)),
         description: readBack.description
       }
+      // Everything the create copied from the original must read back, or the move changed the entry.
       if (
         readBack.id !== saved.id ||
         readBack.userId !== snapshot.auth.userId || readBack.workspaceId !== snapshot.auth.workspaceId ||
         replacement.ticketKey !== ticketKey || replacement.startMs !== input.startMs ||
-        replacement.endMs !== input.endMs || replacement.description !== description
+        replacement.endMs !== input.endMs || replacement.description !== description ||
+        readBack.billable !== current.billable ||
+        (readBack.projectId ?? null) !== (current.projectId ?? null) ||
+        (readBack.taskId ?? null) !== (current.taskId ?? null) ||
+        sortedIds(readBack.tagIds) !== sortedIds(current.tagIds) ||
+        (readBack.type ?? "REGULAR") !== (current.type === "BREAK" ? "BREAK" : "REGULAR")
       ) {
-        return yield* new SavedEntryError({
-          reason: "partial",
-          message: "Clockify returned an unexpected replacement; the original was retained. Refresh before retrying.",
-          replacement: knownReplacement
-        })
+        return yield* unexpected()
       }
       return yield* finishReplacement({
         expected: input.expected,

@@ -71,7 +71,7 @@ import {
   type JiraWriteState,
   make as makeProviderSnapshots
 } from "./ProviderSnapshots.js"
-import { jiraWorklogText, type RecordedEntry } from "./SavedEntries.js"
+import { jiraCreatedAtMs, jiraWorklogText, type RecordedEntry } from "./SavedEntries.js"
 import {
   type AttributionChoice,
   type CandidateFact,
@@ -1728,8 +1728,7 @@ export const layer = Layer.effect(
           worklog.timeSpentSeconds !== postedSeconds(params.durationSeconds) ||
           text.evidence !== (yield* jiraWorklogText(postedCommentDocument(params.comment))).evidence
         ) return yield* new ReconcileError({ message: "The Jira worklog read back differs from the one posted" })
-        const createdAtMs = value.created === undefined ? NaN : new Date(value.created).getTime()
-        return Number.isSafeInteger(createdAtMs) && createdAtMs >= 0 ? createdAtMs : undefined
+        return jiraCreatedAtMs(value.created)
       }
     )
 

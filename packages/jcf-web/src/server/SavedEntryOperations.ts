@@ -71,6 +71,18 @@ export const removeSavedEntry = (
 ) => changeSavedEntries(plan, [entry], undefined)
 
 /**
+ * Keep both entries after a ticket change that created a replacement but kept the original. The
+ * replacement takes over the original's source claims only when the ledger verified it: an
+ * unverified one may not be the entry that was asked for, so its time stays ordinary time.
+ */
+export const keepPartialReplacement = (
+  plan: HeldPlan,
+  original: { readonly source: SavedEntry["source"]; readonly id: string },
+  replacement: SavedEntry,
+  verified: boolean
+): HeldPlan => changeSavedEntries(plan, [], replacement, verified ? original : undefined)
+
+/**
  * Remove provider entries from the retained week and optionally add one, rebuilding totals and
  * proposals locally. A ticket change removes the original and adds its replacement under a new id.
  *

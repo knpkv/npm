@@ -341,13 +341,18 @@ export interface FakeHeadlessOptions {
   /** Fields an exact Jira worklog read returns in place of the stored ones, as a provider that changed them would. */
   readonly jiraExactWorklogPatch?: {
     readonly started?: string
+    readonly created?: string
     readonly timeSpentSeconds?: number
     readonly comment?: {
       readonly type: "doc"
       readonly version: 1
       readonly content: ReadonlyArray<{
         readonly type: "paragraph"
-        readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
+        readonly content: ReadonlyArray<{
+          readonly type: "text"
+          readonly text: string
+          readonly marks?: ReadonlyArray<{ readonly type: string }>
+        }>
       }>
     }
   } | undefined
@@ -355,6 +360,11 @@ export interface FakeHeadlessOptions {
   readonly clockifyExactEntryPatch?: {
     readonly description?: string
     readonly userId?: string
+    readonly billable?: boolean
+    readonly projectId?: string
+    readonly taskId?: string
+    readonly tagIds?: ReadonlyArray<string>
+    readonly type?: "REGULAR" | "BREAK"
   } | undefined
   /** Production-shaped failures at the exact Jira worklog read boundary. */
   readonly jiraExactWorklogReadFault?:

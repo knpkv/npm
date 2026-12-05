@@ -15,7 +15,7 @@ import {
   SavedEntries
 } from "../src/services/SavedEntries.js"
 import { entryFingerprint, SourceLedger, SourceLedgerError } from "../src/services/SourceLedger.js"
-import { FAKE_HOME, makeFakeHeadless } from "../src/testing/fakeHeadless.js"
+import { FAKE_HOME, type FakeHeadlessOptions, makeFakeHeadless } from "../src/testing/fakeHeadless.js"
 import { localDay } from "../src/utils/time.js"
 
 // @effect-diagnostics strictEffectProvide:off
@@ -191,6 +191,7 @@ describe("saved entries", () => {
           } else if (outcome === "delete-failure") {
             expect(Result.isFailure(result) && result.failure.reason).toBe("partial")
             expect(Result.isFailure(result) && result.failure.replacement?.ticketKey).toBe("PROJ-2")
+            expect(Result.isFailure(result) && result.failure.replacementVerified).toBe(true)
             expect(deleted).toEqual([])
             expect(bindings).toHaveLength(2)
           } else {
@@ -231,6 +232,195 @@ describe("saved entries", () => {
       expect((yield* ledger.read).bindings.map((binding) => binding.entryId)).toEqual([
         clockifyEntry.id,
         Result.isFailure(result) ? result.failure.replacement?.id : undefined
+      ])
+    }).pipe(Effect.provide(fake.layer))
+  })
+
+  // Everything the create copied from the original must read back before the original is deleted.
+  // The patch applies only to reads of the replacement; the original reads as stored.
+  it.effect.each(
+    [
+      { name: "loses billable", original: {}, patch: { billable: false }, kept: true },
+      { name: "gains a project", original: {}, patch: { projectId: "project-other" }, kept: true },
+      { name: "gains a task", original: {}, patch: { taskId: "task-other" }, kept: true },
+      { name: "gains a tag", original: {}, patch: { tagIds: ["tag-other"] }, kept: true },
+      { name: "becomes a break", original: {}, patch: { type: "BREAK" }, kept: true },
+      {
+        name: "keeps the same tags in another order",
+        original: { tagIds: ["tag-b", "tag-a"] },
+        patch: { tagIds: ["tag-a", "tag-b"] },
+        kept: false
+      },
+      {
+        name: "keeps the same project",
+        original: { projectId: "project-1" },
+        patch: { projectId: "project-1" },
+        kept: false
+      }
+    ] satisfies ReadonlyArray<{
+      readonly name: string
+      readonly original: { readonly tagIds?: ReadonlyArray<string>; readonly projectId?: string }
+      readonly patch: NonNullable<FakeHeadlessOptions["clockifyExactEntryPatch"]>
+      readonly kept: boolean
+    }>
+  )("retargets Clockify only when the replacement $name as asked", ({ kept, original, patch }) => {
+    const readsReplacement = () => fake.world.clockifyRequests.at(-1)?.url.includes("/time-entries/created-") === true
+    const fake = makeFakeHeadless({
+      clockifyEntries: [{ ...interval, ...original, description: clockifyEntry.description ?? "" }],
+      get clockifyExactEntryPatch() {
+        return readsReplacement() ? patch : undefined
+      }
+    })
+    return Effect.gen(function*() {
+      const saved = yield* SavedEntries
+      const result = yield* saved.update({
+        expected: clockifyEntry,
+        expectedScopes: yield* reviewedEntry(clockifyEntry),
+        startMs,
+        endMs,
+        description: clockifyEntry.description ?? "",
+        ticketKey: "PROJ-2"
+      }).pipe(Effect.result)
+      if (kept) {
+        expect(Result.isFailure(result) && result.failure.reason).toBe("partial")
+        expect(Result.isFailure(result) && result.failure.replacement?.ticketKey).toBe("PROJ-2")
+        expect(Result.isFailure(result) && result.failure.replacementVerified).not.toBe(true)
+        expect(fake.world.deletedClockifyEntries).toEqual([])
+      } else {
+        expect(Result.isSuccess(result) && result.success.ticketKey).toBe("PROJ-2")
+        expect(fake.world.deletedClockifyEntries).toEqual([clockifyEntry.id])
+      }
+    }).pipe(Effect.provide(fake.layer))
+  })
+
+  // The comment is compared whole: the same flattened text in another structure, or without its
+  // marks, is not the comment that was asked for. An unreadable start keeps the original too.
+  it.effect.each(
+    [
+      {
+        name: "drops a mark",
+        patch: {
+          comment: {
+            type: "doc",
+            version: 1,
+            content: [
+              { type: "paragraph", content: [{ type: "text", text: "Hello world" }] },
+              { type: "paragraph", content: [{ type: "text", text: "  Next line  " }] }
+            ]
+          }
+        },
+        kept: true
+      },
+      {
+        name: "splits a text node",
+        patch: {
+          comment: {
+            type: "doc",
+            version: 1,
+            content: [
+              {
+                type: "paragraph",
+                content: [
+                  { type: "text", text: "Hel" },
+                  { type: "text", text: "lo " },
+                  { type: "text", text: "world", marks: [{ type: "strong" }] }
+                ]
+              },
+              { type: "paragraph", content: [{ type: "text", text: "  Next line  " }] }
+            ]
+          }
+        },
+        kept: true
+      },
+      { name: "has an unreadable start", patch: { started: "not a date" }, kept: true },
+      {
+        name: "keeps the comment",
+        patch: {
+          comment: {
+            type: "doc",
+            version: 1,
+            content: [
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: "Hello " }, {
+                  type: "text",
+                  text: "world",
+                  marks: [{ type: "strong" }]
+                }]
+              },
+              { type: "paragraph", content: [{ type: "text", text: "  Next line  " }] }
+            ]
+          }
+        },
+        kept: false
+      }
+    ] satisfies ReadonlyArray<{
+      readonly name: string
+      readonly patch: NonNullable<FakeHeadlessOptions["jiraExactWorklogPatch"]>
+      readonly kept: boolean
+    }>
+  )("retargets Jira only when the replacement $name", ({ kept, patch }) => {
+    const readsReplacement = () => fake.world.jiraRequests.at(-1)?.url.includes("/issue/PROJ-2/worklog/") === true
+    const fake = makeFakeHeadless({
+      jiraWorklogs: { "PROJ-1": [{ started: interval.start, timeSpentSeconds: 3661, comment }] },
+      get jiraExactWorklogPatch() {
+        return readsReplacement() ? patch : undefined
+      }
+    })
+    return Effect.gen(function*() {
+      const saved = yield* SavedEntries
+      const result = yield* saved.update({
+        expected: jiraEntry,
+        expectedScopes: yield* reviewedEntry(jiraEntry),
+        startMs,
+        endMs,
+        description: jiraEntry.description ?? "",
+        ticketKey: "PROJ-2"
+      }).pipe(Effect.result)
+      if (kept) {
+        expect(Result.isFailure(result) && result.failure.reason).toBe("partial")
+        expect(Result.isFailure(result) && result.failure.replacement?.ticketKey).toBe("PROJ-2")
+        expect(Result.isFailure(result) && result.failure.replacementVerified).not.toBe(true)
+        expect(fake.world.deletedJiraWorklogs).toEqual([])
+      } else {
+        expect(Result.isSuccess(result) && result.success.ticketKey).toBe("PROJ-2")
+        expect(fake.world.deletedJiraWorklogs).toHaveLength(1)
+      }
+    }).pipe(Effect.provide(fake.layer))
+  })
+
+  // A replacement's Jira creation time is a checkpoint only when it reads as a real instant. An
+  // unreadable one still binds the replacement, with no checkpoint, and the move completes.
+  it.effect.each(
+    [
+      { name: "a readable", created: "2026-06-23T10:30:00.000+0000", checkpoint: Date.parse("2026-06-23T10:30:00Z") },
+      { name: "an unreadable", created: "not a date", checkpoint: undefined }
+    ] satisfies ReadonlyArray<
+      { readonly name: string; readonly created: string; readonly checkpoint: number | undefined }
+    >
+  )("binds a Jira replacement with $name creation time", ({ checkpoint, created }) => {
+    const readsReplacement = () => fake.world.jiraRequests.at(-1)?.url.includes("/issue/PROJ-2/worklog/") === true
+    const fake = makeFakeHeadless({
+      jiraWorklogs: { "PROJ-1": [{ started: interval.start, timeSpentSeconds: 3661, comment }] },
+      get jiraExactWorklogPatch() {
+        return readsReplacement() ? { created } : undefined
+      }
+    })
+    return Effect.gen(function*() {
+      const saved = yield* SavedEntries
+      const ledger = yield* SourceLedger
+      const moved = yield* saved.update({
+        expected: jiraEntry,
+        expectedScopes: yield* reviewedEntry(jiraEntry),
+        startMs,
+        endMs,
+        description: jiraEntry.description ?? "",
+        ticketKey: "PROJ-2"
+      })
+      const stored = yield* ledger.read
+      expect(stored.replacementIntents).toEqual([])
+      expect(stored.bindings.map((binding) => [binding.entryId, binding.jiraCreatedAtMs])).toEqual([
+        [moved.id, checkpoint]
       ])
     }).pipe(Effect.provide(fake.layer))
   })

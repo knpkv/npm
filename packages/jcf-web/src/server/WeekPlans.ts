@@ -22,6 +22,7 @@ import {
   changeSavedEntries,
   describeSavedEntry,
   findSavedEntry,
+  keepPartialReplacement,
   promoteWithheld,
   promotionCollides,
   removeSavedEntry,
@@ -209,10 +210,13 @@ export const layer = Layer.effect(
               }
               // Both entries exist now. Keep both in the retained week so neither is offered again,
               // and name both ids so the duplicate can be reviewed before anything is retried.
-              const both = changeSavedEntries(plan, [], { ...replacementEntry, revision: nextRevision }, {
-                source: expected.source,
-                id: expected.id
-              })
+              const verified = error.replacementVerified === true
+              const both = keepPartialReplacement(
+                plan,
+                { source: expected.source, id: expected.id },
+                { ...replacementEntry, revision: nextRevision },
+                verified
+              )
               yield* Ref.update(plans, (held) =>
                 held.map((retained) => retained.plan === plan ? { ...retained, plan: both } : retained))
               yield* Ref.update(readGeneration, (value) =>
@@ -222,9 +226,13 @@ export const layer = Layer.effect(
                   `Created the ${expected.source} entry ${replacementEntry.id} under ${
                     replacementEntry.ticketKey ?? "no ticket"
                   }, ` +
-                  `but removing the original ${expected.id} under ${
-                    expected.ticketKey ?? "no ticket"
-                  } did not complete. ` +
+                  (verified
+                    ? `but removing the original ${expected.id} under ${
+                      expected.ticketKey ?? "no ticket"
+                    } did not complete. `
+                    : `but it did not read back as written, so the original ${expected.id} under ${
+                      expected.ticketKey ?? "no ticket"
+                    } was kept. `) +
                   "The original may still exist: refresh and check both entries before retrying.",
                 original: { source: expected.source, id: expected.id, ticketKey: expected.ticketKey },
                 replacement: {
