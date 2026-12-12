@@ -1,6 +1,6 @@
 {
   "name": "@knpkv/notify-core",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Notifier core: pluggable Effect sources and sinks, each event told once, never your own",
   "license": "MIT",
   "repository": {

@@ -2,6 +2,14 @@
 
 Released as `@knpkv/herdr-approvals` up to 0.18.0; the headings below are that package's history.
 
+## 0.67.1
+
+### Patch Changes
+
+- [#1164](https://github.com/knpkv/npm/pull/1164) [`224d82b`](https://github.com/knpkv/npm/commit/224d82b604b72c008d331098eaabadc1075695e4) Thanks [@konopkov](https://github.com/konopkov)! - Patch the react-router and ws advisories: react-router 8.5.1 and ws 8.23.0. typescript-eslint 8.74 now flags a schema used only as a type, so those schemas are exported.
+- Updated dependencies [[`224d82b`](https://github.com/knpkv/npm/commit/224d82b604b72c008d331098eaabadc1075695e4), [`c3c1278`](https://github.com/knpkv/npm/commit/c3c1278aeaebc6bff7fcb44dc2863eadb7fb619e)]:
+  - @knpkv/codecommit-web@0.40.2
+
 ## 0.67.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@knpkv/notify-jira",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Jira Cloud source for @knpkv/notify-core: assigned issues, status changes, comments, mentions",
   "license": "MIT",
   "repository": {

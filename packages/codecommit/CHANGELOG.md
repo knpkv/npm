@@ -1,5 +1,16 @@
 # @knpkv/codecommit
 
+## 0.18.12
+
+### Patch Changes
+
+- [#1164](https://github.com/knpkv/npm/pull/1164) [`224d82b`](https://github.com/knpkv/npm/commit/224d82b604b72c008d331098eaabadc1075695e4) Thanks [@konopkov](https://github.com/konopkov)! - Patch the react-router and ws advisories: react-router 8.5.1 and ws 8.23.0. typescript-eslint 8.74 now flags a schema used only as a type, so those schemas are exported.
+
+- [#1151](https://github.com/knpkv/npm/pull/1151) [`c3c1278`](https://github.com/knpkv/npm/commit/c3c1278aeaebc6bff7fcb44dc2863eadb7fb619e) Thanks [@konopkov](https://github.com/konopkov)! - Build permission prompts and published review results as real Schema class instances instead of plain objects, and drop Effect suppressions the language service no longer needs.
+- Updated dependencies [[`50425b5`](https://github.com/knpkv/npm/commit/50425b54c8e16a3765b5388c6da7d1ee4747c09c), [`224d82b`](https://github.com/knpkv/npm/commit/224d82b604b72c008d331098eaabadc1075695e4), [`c3c1278`](https://github.com/knpkv/npm/commit/c3c1278aeaebc6bff7fcb44dc2863eadb7fb619e)]:
+  - @knpkv/codecommit-core@0.30.0
+  - @knpkv/codecommit-web@0.40.2
+
 ## 0.18.11
 
 ### Patch Changes
