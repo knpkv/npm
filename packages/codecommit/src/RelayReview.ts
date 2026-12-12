@@ -122,7 +122,7 @@ export const relayFindingCanonicalIdentity = (
     relayFindingCanonicalLocation(finding.location)
   ])
 
-const RelayReviewConversationTurn = Schema.Struct({
+export const RelayReviewConversationTurn = Schema.Struct({
   findingId: RelayFindingId,
   role: Schema.Literals(["user", "assistant"]),
   message: Schema.String.check(Schema.isTrimmed(), Schema.isNonEmpty(), Schema.isMaxLength(4_000))
