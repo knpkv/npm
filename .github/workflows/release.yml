@@ -106,17 +106,25 @@ jobs:
         run: git checkout HEAD -- .changeset
       # Version pending changesets here using GITHUB_TOKEN for changelog-github's read-only
       # GraphQL queries, then export the diff as a patch artifact so the App private key never
-      # enters this job.
+      # enters this job. The patch carries only changesets, manifests and changelogs: a file
+      # `changeset version` writes anywhere else (a bumped private package, say) fails the step
+      # instead of being left out of the Version Packages PR.
       - name: Version pending changesets
         id: version
         if: steps.released.outputs.pending == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          before=$(git status --porcelain --untracked-files=all | grep -v '^[MADRC] ' || true)
           pnpm changeset:version
           mkdir -p "$RUNNER_TEMP/release-pr"
           node scripts/check-version-bumps.mjs --format-release-pr-body > "$RUNNER_TEMP/release-pr/body.md"
           git add --all -- .changeset 'packages/*/package.json' 'packages/*/CHANGELOG.md'
+          left=$(git status --porcelain --untracked-files=all | grep -v '^[MADRC] ' || true)
+          if [ "$left" != "$before" ]; then
+            echo "::error title=Version change outside the release patch::changeset version wrote files the Version Packages PR would drop: ${left//$'\n'/ }"
+            exit 1
+          fi
           if git diff --cached --quiet; then
             echo "versioned=false" >> "$GITHUB_OUTPUT"
           else

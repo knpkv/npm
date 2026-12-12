@@ -65,6 +65,12 @@ test("ready versions publish before pending changesets are versioned and exporte
   assert.match(steps[version].run, /pnpm changeset:version/u)
   assert.match(steps[version].run, /node scripts\/check-version-bumps\.mjs --format-release-pr-body/u)
   assert.match(steps[version].run, /git diff --cached --binary > "\$RUNNER_TEMP\/release-pr\/release\.patch"/u)
+  // A file outside the patch's paths fails the step rather than being dropped from the PR.
+  assert.match(
+    steps[version].run,
+    /before=\$\(git status --porcelain --untracked-files=all \| grep -v '\^\[MADRC\] ' \|\| true\)/u
+  )
+  assert.match(steps[version].run, /if \[ "\$left" != "\$before" \]; then/u)
   assert.equal(steps[upload].if, "steps.version.outputs.versioned == 'true'")
   assert.equal(jobs.release.outputs.versioned, "${{ steps.version.outputs.versioned }}")
 })
