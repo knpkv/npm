@@ -4,10 +4,11 @@
  * @category Read client
  * @module
  */
-import { Context, DateTime, Effect, Layer, Option, Schema, SchemaGetter, Stream } from "effect"
+import type { Stream } from "effect"
+import { Context, DateTime, Effect, Layer, Schema, SchemaGetter, SchemaTransformation } from "effect"
 
 import { CodeCommitBlobTooLargeError, type CodeCommitReadError } from "./errors.js"
-import { decodeProvider, malformed, mapProviderError, PROVIDER_PAGE_LIMIT } from "./internal.js"
+import { decodeProvider, malformed, mapProviderError, PROVIDER_PAGE_LIMIT, streamTokenPages } from "./internal.js"
 import {
   CODECOMMIT_BLOB_MAXIMUM_BYTES,
   CodeCommitAccountIdentity,
@@ -103,7 +104,10 @@ const RawApprovalRule = Schema.Struct({
 // string (an "anyone" rule written as ["*"] read back as "*"), so both spellings are accepted.
 const ApprovalCount = Schema.Union([
   Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  Schema.FiniteFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0))
+  // Digits only: `Number("")` is 0, so a blank count would otherwise read as "no approvals needed".
+  Schema.String.check(Schema.isPattern(/^\d+$/)).pipe(
+    Schema.decodeTo(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)), SchemaTransformation.numberFromString)
+  )
 ])
 
 const PoolMembers = Schema.Union([
@@ -414,16 +418,10 @@ export class CodeCommitReadClient extends Context.Service<CodeCommitReadClient, 
       })
 
       const streamPullRequests: CodeCommitReadClientService["streamPullRequests"] = (request) =>
-        Stream.paginate<string | null, CodeCommitPullRequestRevision, CodeCommitReadError>(
-          null,
-          (nextToken) =>
-            listPullRequestsPage({ ...request, nextToken }).pipe(
-              Effect.map((page) => [
-                page.pullRequests,
-                page.nextToken === null ? Option.none<string | null>() : Option.some<string | null>(page.nextToken)
-              ])
-            )
-        )
+        streamTokenPages("list-pull-requests", (nextToken) =>
+          listPullRequestsPage({ ...request, nextToken }).pipe(
+            Effect.map((page) => ({ items: page.pullRequests, nextToken: page.nextToken }))
+          ))
 
       const getCommit = Effect.fn("CodeCommitReadClient.getCommit")(function*(request: GetCommitProviderRequest) {
         const raw = yield* provider.getCommit(request).pipe(
@@ -439,16 +437,10 @@ export class CodeCommitReadClient extends Context.Service<CodeCommitReadClient, 
       })
 
       const streamChangedFiles: CodeCommitReadClientService["streamChangedFiles"] = (request) =>
-        Stream.paginate<string | null, CodeCommitChangedFile, CodeCommitReadError>(
-          null,
-          (nextToken) =>
-            getChangedFilesPage({ ...request, nextToken }).pipe(
-              Effect.map((page) => [
-                page.files,
-                page.nextToken === null ? Option.none<string | null>() : Option.some<string | null>(page.nextToken)
-              ])
-            )
-        )
+        streamTokenPages("get-differences", (nextToken) =>
+          getChangedFilesPage({ ...request, nextToken }).pipe(
+            Effect.map((page) => ({ items: page.files, nextToken: page.nextToken }))
+          ))
 
       return {
         discoverAccount,

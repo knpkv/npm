@@ -227,6 +227,8 @@ const decodeCommentsPage = Effect.fn("CodeCommitActivityClient.decodeCommentsPag
         }
       }))
     )
+    // The request asks for at most PROVIDER_PAGE_LIMIT comments, however they are grouped by location.
+    if (comments.length > PROVIDER_PAGE_LIMIT) return yield* malformed("get-comments-for-pull-request")
     return yield* Schema.decodeUnknownEffect(CodeCommitPullRequestCommentsPage)({
       comments,
       nextToken: page.nextToken ?? null

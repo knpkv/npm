@@ -31,7 +31,8 @@ describe("isCaller", () => {
       "arn:aws:sts::12345:assumed-role/AWSReservedSSO_Developer_abc/alice@example.com",
       "arn:aws:s3::123456789012:user/alice@example.com",
       "arn:aws:sts::123456789012:assumed-role/alice@example.com",
-      "arn:aws:iam::123456789012:group/alice@example.com"
+      "arn:aws:iam::123456789012:group/alice@example.com",
+      "arn:aws:sts::123456789012:assumed-role/*/alice@example.com"
     ]
     for (const arn of malformed) {
       assert.isFalse(isCaller(caller, arn), arn)
@@ -84,6 +85,12 @@ describe("isInApprovalPool", () => {
     assert.isFalse(isInApprovalPool(sso, "CodeCommitApprovers:123456789012"))
     assert.isFalse(isInApprovalPool(sso, "Alice@Example.com"))
     assert.isFalse(isInApprovalPool("not-an-arn", "*"))
+  })
+
+  it("counts no ARN entry outside the caller's account and no wildcard that is not an ARN", () => {
+    assert.isFalse(isInApprovalPool(sso, "arn:aws:sts::*:assumed-role/AWSReservedSSO_Developer_abc/*"))
+    assert.isFalse(isInApprovalPool(sso, "*Alice@Example.com"))
+    assert.isFalse(isInApprovalPool(sso, "arn:aws:sts::123456789012:assumed-role/AWSReservedSSO_Developer_abc/*:x"))
   })
 })
 

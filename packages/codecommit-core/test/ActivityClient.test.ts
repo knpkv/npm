@@ -406,6 +406,31 @@ describe("CodeCommitActivityClient", () => {
       assert.instanceOf(failure, CodeCommitMalformedResponseError)
     }))
 
+  it.effect("rejects a comment page whose location groups add up to more than the page size", () =>
+    Effect.gen(function*() {
+      const group = (prefix: string, length: number) => ({
+        comments: Array.from({ length }, (_, index) => ({
+          commentId: `${prefix}${index}`,
+          content: "x",
+          creationDate: at(1),
+          lastModifiedDate: at(1)
+        }))
+      })
+      const pageOf = (length: number) =>
+        run(
+          {
+            getCommentsForPullRequestPage: () =>
+              Effect.succeed({ commentsForPullRequestData: [group("a", length), group("b", length)] })
+          },
+          CodeCommitActivityClient.use((client) =>
+            client.listPullRequestCommentsPage({ account, pullRequestId: "42", nextToken: null })
+          )
+        )
+      const full = yield* pageOf(50)
+      assert.strictEqual(full.comments.length, 100)
+      assert.instanceOf(yield* failureOf(pageOf(51)), CodeCommitMalformedResponseError)
+    }))
+
   it.effect("streams every repository name across pages", () =>
     Effect.gen(function*() {
       const names = yield* run(

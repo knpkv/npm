@@ -464,6 +464,58 @@ describe("CodeCommitReadClient", () => {
       assert.strictEqual(files[1]?.after?.mode, "100755")
     }))
 
+  it.effect("fails pull request and changed-file streams whose provider repeats a page token", () =>
+    Effect.gen(function*() {
+      const provider = baseProvider({
+        listPullRequestsPage: () => Effect.succeed({ pullRequestIds: ["17"], nextToken: "p2" }),
+        getDifferencesPage: () => Effect.succeed({ differences: [], NextToken: "dup" })
+      })
+      const failures = yield* runWithProvider(
+        provider,
+        Effect.gen(function*() {
+          const client = yield* CodeCommitReadClient
+          const pullRequests = yield* client
+            .streamPullRequests({ account, repositoryName: "payments-api", status: "OPEN" })
+            .pipe(Stream.runCollect, Effect.flip)
+          const files = yield* client
+            .streamChangedFiles({
+              account,
+              repositoryName: "payments-api",
+              beforeCommitSpecifier: "base-commit-17",
+              afterCommitSpecifier: "head-commit-17"
+            })
+            .pipe(Stream.runCollect, Effect.flip)
+          return [pullRequests, files]
+        })
+      )
+      for (const failure of failures) {
+        assert.strictEqual(failure._tag, "CodeCommitMalformedResponseError")
+        assert.strictEqual(
+          failure._tag === "CodeCommitMalformedResponseError" ? failure.diagnosticCode : undefined,
+          "repeated-page-token"
+        )
+      }
+    }))
+
+  it.effect("streams every open pull request across distinct page tokens", () =>
+    Effect.gen(function*() {
+      const pullRequests = yield* runWithProvider(
+        baseProvider({
+          listPullRequestsPage: ({ nextToken }) =>
+            Effect.succeed(
+              nextToken === null ? { pullRequestIds: ["17"], nextToken: "p2" } : { pullRequestIds: ["18"] }
+            )
+        }),
+        Effect.gen(function*() {
+          const client = yield* CodeCommitReadClient
+          return yield* client
+            .streamPullRequests({ account, repositoryName: "payments-api", status: "OPEN" })
+            .pipe(Stream.runCollect)
+        })
+      )
+      assert.deepStrictEqual(pullRequests.map(({ pullRequestId }) => pullRequestId), ["17", "18"])
+    }))
+
   it.effect("fails malformed provider responses in the typed error channel", () =>
     runWithProvider(
       baseProvider({
@@ -707,7 +759,9 @@ describe("CodeCommitReadClient", () => {
       ["a count that is not a whole number", "{\"Statements\":[{\"NumberOfApprovalsNeeded\":\"two\"}]}"],
       ["a statement without a count", "{\"Statements\":[{\"ApprovalPoolMembers\":[\"*\"]}]}"],
       ["no statements", "{}"],
-      ["an empty statement list", "{\"Statements\":[]}"]
+      ["an empty statement list", "{\"Statements\":[]}"],
+      ["a blank count", "{\"Statements\":[{\"NumberOfApprovalsNeeded\":\"\"}]}"],
+      ["a whitespace count", "{\"Statements\":[{\"NumberOfApprovalsNeeded\":\"   \"}]}"]
     ]
     for (const [label, content] of brokenRuleContents) {
       it.effect(`rejects a rule with ${label}`, () =>

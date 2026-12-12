@@ -34,7 +34,9 @@ const parseIdentityArn = (arn: string): ParsedIdentity | null => {
   const name = segments.at(-1) ?? ""
   const minimumSegments = type === "assumed-role" ? 3 : 2
   if (!/^\d{12}$/.test(accountId) || !isIdentityType(parts[2] ?? "", type)) return null
-  if (segments.length < minimumSegments || segments.some((segment) => segment === "") || name === "*") return null
+  if (segments.length < minimumSegments || segments.some((segment) => segment === "" || segment.includes("*"))) {
+    return null
+  }
   const resource = type === "assumed-role" ? segments.slice(1).join("/") : name
   return { accountId, resource, name }
 }
@@ -88,13 +90,22 @@ export const isCaller = (callerArn: string, arn: string): boolean => {
  *   assumed role. A bare name therefore does not count an assumed-role session; `*alice` or
  *   `Dev/alice` does.
  *
- * Matching is case-sensitive, as ARNs are. Approval rules don't count other accounts.
+ * - a bare `*` counts everyone.
+ *
+ * Any other entry counts nobody. An ARN entry must name the caller's account literally, since
+ * approval rules don't count other accounts. Matching is case-sensitive, as ARNs are.
  */
 export const isInApprovalPool = (callerArn: string, member: string): boolean => {
   const caller = parseIdentityArn(callerArn)
   if (caller === null) return false
   const entry = member.trim()
-  if (!entry.startsWith(approversPrefix)) return globMatches(entry, callerArn.trim())
+  if (entry === "*") return true
+  if (!entry.startsWith(approversPrefix)) {
+    // Only an ARN in the caller's own account: approval rules don't count other accounts.
+    const parts = entry.split(":")
+    return parts.length === 6 && parts[0] === "arn" && parts[4] === caller.accountId &&
+      globMatches(entry, callerArn.trim())
+  }
   const rest = entry.slice(approversPrefix.length)
   const separator = rest.indexOf(":")
   if (separator === -1) return false
