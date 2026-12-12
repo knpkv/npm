@@ -4,18 +4,15 @@
  * @category Read client
  * @module
  */
-import { Context, DateTime, Effect, Layer, Option, Predicate, Schema, Stream } from "effect"
+import type { Stream } from "effect"
+import { Context, DateTime, Effect, Layer, Schema, SchemaGetter, SchemaTransformation } from "effect"
 
-import type { AwsClientError } from "../Errors.js"
-import {
-  CodeCommitBlobTooLargeError,
-  CodeCommitMalformedResponseError,
-  type CodeCommitReadError,
-  CodeCommitReadNotFoundError
-} from "./errors.js"
+import { CodeCommitBlobTooLargeError, type CodeCommitReadError } from "./errors.js"
+import { decodeProvider, malformed, mapProviderError, PROVIDER_PAGE_LIMIT, streamTokenPages } from "./internal.js"
 import {
   CODECOMMIT_BLOB_MAXIMUM_BYTES,
   CodeCommitAccountIdentity,
+  CodeCommitApprovalRule,
   CodeCommitBlobContent,
   CodeCommitBlobId,
   CodeCommitBlobMetadata,
@@ -42,8 +39,6 @@ import {
   type ListPullRequestsProviderPageRequest,
   type ListRepositoriesProviderPageRequest
 } from "./ReadProvider.js"
-
-const PROVIDER_PAGE_LIMIT = 100
 
 /**
  * Concurrency for hydrating a listed page's pull requests via GetPullRequest.
@@ -94,6 +89,43 @@ const RawPullRequestTarget = Schema.Struct({
   }))
 })
 
+const RawApprovalRule = Schema.Struct({
+  approvalRuleId: Schema.String.check(Schema.isTrimmed(), Schema.isNonEmpty()),
+  approvalRuleName: Schema.String.check(Schema.isTrimmed(), Schema.isNonEmpty()),
+  approvalRuleContent: Schema.String,
+  originApprovalRuleTemplate: Schema.optional(Schema.Struct({
+    approvalRuleTemplateName: Schema.optional(Schema.String.check(Schema.isTrimmed(), Schema.isNonEmpty()))
+  }))
+})
+
+// Approval rule content is JSON that AWS stores as written:
+// {"Version":"2018-11-08","Statements":[{"Type":"Approvers","NumberOfApprovalsNeeded":2,"ApprovalPoolMembers":["arn:..."]}]}
+// The count has been read back as a number or a numeric string, and a single pool member as a bare
+// string (an "anyone" rule written as ["*"] read back as "*"), so both spellings are accepted.
+const ApprovalCount = Schema.Union([
+  Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  // Digits only: `Number("")` is 0, so a blank count would otherwise read as "no approvals needed".
+  Schema.String.check(Schema.isPattern(/^\d+$/)).pipe(
+    Schema.decodeTo(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)), SchemaTransformation.numberFromString)
+  )
+])
+
+const PoolMembers = Schema.Union([
+  Schema.Array(Schema.String),
+  Schema.String.pipe(Schema.decodeTo(Schema.Array(Schema.String), {
+    decode: SchemaGetter.transform((member) => [member]),
+    encode: SchemaGetter.transform((members) => members[0] ?? "")
+  }))
+])
+
+const RawApprovalRuleContent = Schema.fromJsonString(Schema.Struct({
+  // A rule is its statements: content without one would read as needing no approvals.
+  Statements: Schema.Array(Schema.Struct({
+    NumberOfApprovalsNeeded: ApprovalCount,
+    ApprovalPoolMembers: Schema.optional(PoolMembers)
+  })).check(Schema.isMinLength(1))
+}))
+
 const RawPullRequestResponse = Schema.Struct({
   pullRequest: Schema.Struct({
     pullRequestId: Schema.String.check(Schema.isTrimmed(), Schema.isNonEmpty()),
@@ -108,7 +140,8 @@ const RawPullRequestResponse = Schema.Struct({
     pullRequestStatus: Schema.Literals(["OPEN", "CLOSED"]),
     pullRequestTargets: Schema.Array(RawPullRequestTarget).check(Schema.isBetweenLength(1, 1)),
     creationDate: Schema.Date,
-    lastActivityDate: Schema.Date
+    lastActivityDate: Schema.Date,
+    approvalRules: Schema.optional(Schema.Array(RawApprovalRule))
   })
 })
 
@@ -146,54 +179,26 @@ const RawRepositoryPage = Schema.Struct({
   nextToken: Schema.optional(Schema.String.check(Schema.isTrimmed(), Schema.isNonEmpty()))
 })
 
-const malformed = (operation: string) =>
-  new CodeCommitMalformedResponseError({
-    operation,
-    diagnosticCode: "provider-response-schema-invalid"
-  })
-
-const isNotFoundCause = (cause: unknown): boolean =>
-  Predicate.isTagged(cause, "BlobIdDoesNotExistException") ||
-  Predicate.isTagged(cause, "PullRequestDoesNotExistException") ||
-  Predicate.isTagged(cause, "RepositoryDoesNotExistException") ||
-  Predicate.isTagged(cause, "CommitDoesNotExistException") ||
-  Predicate.isTagged(cause, "CommitIdDoesNotExistException")
-
-const mapProviderError = (operation: string) => (error: AwsClientError): CodeCommitReadError => {
-  if (error._tag !== "AwsApiError") return error
-  if (isNotFoundCause(error.cause)) return new CodeCommitReadNotFoundError({ operation })
-  return operation === "get-blob" && Predicate.isTagged(error.cause, "FileTooLargeException")
-    ? new CodeCommitBlobTooLargeError({
-      operation,
-      maximumBytes: CODECOMMIT_BLOB_MAXIMUM_BYTES,
-      actualBytes: null,
-      source: "provider"
-    })
-    : error
-}
-
-// Effect Schema error messages embed the rejected value. That is a useful
-// field-level diagnostic for metadata operations, but get-blob carries raw
-// repository file bytes and get-commit carries committer names and addresses, so
-// their messages must never reach the logs.
-const operationLogsRejectedValue = (operation: string): boolean =>
-  operation !== "get-blob" && operation !== "get-commit"
-
-const decodeProvider = <S extends Schema.Codec<unknown, unknown, never, never>, UnparsedInput>(
-  operation: string,
-  schema: S,
-  value: UnparsedInput
-): Effect.Effect<S["Type"], CodeCommitMalformedResponseError> =>
-  Schema.decodeUnknownEffect(Schema.toType(schema))(value).pipe(
-    Effect.tapError((error) =>
-      Effect.logError(
-        operationLogsRejectedValue(operation)
-          ? `CodeCommit provider response failed schema decode (${operation}): ${error.message}`
-          : `CodeCommit provider response failed schema decode (${operation})`
-      )
-    ),
-    Effect.mapError(() => malformed(operation))
-  )
+const decodeApprovalRule = Effect.fn("CodeCommitReadClient.decodeApprovalRule")(
+  function*(rule: typeof RawApprovalRule.Type) {
+    // The full codec, not `decodeProvider`'s type-side decode, so the JSON string is parsed.
+    const content = yield* Schema.decodeUnknownEffect(RawApprovalRuleContent)(rule.approvalRuleContent).pipe(
+      Effect.tapError(() =>
+        Effect.logError(`CodeCommit approval rule content failed schema decode (rule ${rule.approvalRuleId})`)
+      ),
+      Effect.mapError(() => malformed("get-pull-request"))
+    )
+    const statements = content.Statements
+    const pool = statements.flatMap(({ ApprovalPoolMembers: members }) => members ?? [])
+    return yield* Schema.decodeUnknownEffect(CodeCommitApprovalRule)({
+      approvalRuleId: rule.approvalRuleId,
+      approvalRuleName: rule.approvalRuleName,
+      requiredApprovals: statements.reduce((total, statement) => total + statement.NumberOfApprovalsNeeded, 0),
+      poolMemberArns: pool,
+      templateName: rule.originApprovalRuleTemplate?.approvalRuleTemplateName ?? null
+    }).pipe(Effect.mapError(() => malformed("get-pull-request")))
+  }
+)
 
 const decodePullRequest = Effect.fn("CodeCommitReadClient.decodePullRequest")(
   function*<UnparsedInput>(value: UnparsedInput) {
@@ -201,6 +206,7 @@ const decodePullRequest = Effect.fn("CodeCommitReadClient.decodePullRequest")(
     const pullRequest = raw.pullRequest
     const target = pullRequest.pullRequestTargets[0]
     if (target === undefined) return yield* malformed("get-pull-request")
+    const approvalRules = yield* Effect.forEach(pullRequest.approvalRules ?? [], decodeApprovalRule)
     return yield* Schema.decodeUnknownEffect(CodeCommitPullRequestRevision)({
       pullRequestId: pullRequest.pullRequestId,
       revisionId: pullRequest.revisionId,
@@ -215,7 +221,8 @@ const decodePullRequest = Effect.fn("CodeCommitReadClient.decodePullRequest")(
       destinationCommit: target.destinationCommit,
       mergeBase: target.mergeBase ?? null,
       creationDate: pullRequest.creationDate,
-      lastActivityDate: pullRequest.lastActivityDate
+      lastActivityDate: pullRequest.lastActivityDate,
+      approvalRules
     }).pipe(Effect.mapError(() => malformed("get-pull-request")))
   }
 )
@@ -411,16 +418,10 @@ export class CodeCommitReadClient extends Context.Service<CodeCommitReadClient, 
       })
 
       const streamPullRequests: CodeCommitReadClientService["streamPullRequests"] = (request) =>
-        Stream.paginate<string | null, CodeCommitPullRequestRevision, CodeCommitReadError>(
-          null,
-          (nextToken) =>
-            listPullRequestsPage({ ...request, nextToken }).pipe(
-              Effect.map((page) => [
-                page.pullRequests,
-                page.nextToken === null ? Option.none<string | null>() : Option.some<string | null>(page.nextToken)
-              ])
-            )
-        )
+        streamTokenPages("list-pull-requests", (nextToken) =>
+          listPullRequestsPage({ ...request, nextToken }).pipe(
+            Effect.map((page) => ({ items: page.pullRequests, nextToken: page.nextToken }))
+          ))
 
       const getCommit = Effect.fn("CodeCommitReadClient.getCommit")(function*(request: GetCommitProviderRequest) {
         const raw = yield* provider.getCommit(request).pipe(
@@ -436,16 +437,10 @@ export class CodeCommitReadClient extends Context.Service<CodeCommitReadClient, 
       })
 
       const streamChangedFiles: CodeCommitReadClientService["streamChangedFiles"] = (request) =>
-        Stream.paginate<string | null, CodeCommitChangedFile, CodeCommitReadError>(
-          null,
-          (nextToken) =>
-            getChangedFilesPage({ ...request, nextToken }).pipe(
-              Effect.map((page) => [
-                page.files,
-                page.nextToken === null ? Option.none<string | null>() : Option.some<string | null>(page.nextToken)
-              ])
-            )
-        )
+        streamTokenPages("get-differences", (nextToken) =>
+          getChangedFilesPage({ ...request, nextToken }).pipe(
+            Effect.map((page) => ({ items: page.files, nextToken: page.nextToken }))
+          ))
 
       return {
         discoverAccount,

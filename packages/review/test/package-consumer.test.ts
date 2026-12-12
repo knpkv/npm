@@ -11,6 +11,8 @@ const ConsumerVersions = Schema.Struct({
   dependencies: Schema.Struct({ effect: Schema.String })
 })
 
+const WorkspaceManager = Schema.Struct({ packageManager: Schema.String })
+
 interface ListedDependency {
   readonly version?: string | undefined
   readonly dependencies?: { readonly [name: string]: ListedDependency } | undefined
@@ -78,6 +80,10 @@ const consumer = Effect.fn("ReviewConsumer.install")(function*(ui: boolean) {
   const versions = yield* fs.readFileString(path.join(packageRoot, "package.json")).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(ConsumerVersions)))
   )
+  // The consumer pins the workspace's pnpm: a newer global pnpm installs an overridden optional peer.
+  const { packageManager } = yield* fs.readFileString(path.resolve(packageRoot, "..", "..", "package.json")).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(WorkspaceManager)))
+  )
   // A lockfile-free offline install resolves ranges against registry metadata, which can name a
   // release the store lacks. Pin the packed packages' production tree to the workspace lockfile.
   const locked = yield* run(path.resolve(packageRoot, "..", ".."), "pnpm", [
@@ -136,6 +142,7 @@ const consumer = Effect.fn("ReviewConsumer.install")(function*(ui: boolean) {
     JSON.stringify({
       private: true,
       type: "module",
+      packageManager,
       dependencies
     })
   )

@@ -10,15 +10,13 @@
  * @module
  */
 import * as codecommit from "@distilled.cloud/aws/codecommit"
-import type * as DistilledCredentials from "@distilled.cloud/aws/Credentials"
-import type * as DistilledRegion from "@distilled.cloud/aws/Region"
 import * as sts from "@distilled.cloud/aws/sts"
 import { Context, Effect, Layer } from "effect"
 import { HttpClient } from "effect/http"
 
-import { makeApiError, withAwsContext } from "../AwsClient/internal.js"
 import { AwsClientConfig } from "../AwsClientConfig.js"
 import type { AwsClientError } from "../Errors.js"
+import { callProvider } from "./internal.js"
 import type { CodeCommitReadAccount } from "./models.js"
 
 /** Parameters for a bounded provider pull-request listing page. */
@@ -95,24 +93,6 @@ export class CodeCommitReadProvider extends Context.Service<
   CodeCommitReadProvider,
   CodeCommitReadProviderService
 >()("@knpkv/codecommit-core/CodeCommitReadProvider") {}
-
-const callProvider = <A, E>(
-  operation: string,
-  account: CodeCommitReadAccount,
-  effect: Effect.Effect<
-    A,
-    E,
-    DistilledCredentials.Credentials | DistilledRegion.Region | HttpClient.HttpClient
-  >
-) =>
-  withAwsContext(
-    operation,
-    account,
-    effect.pipe(
-      Effect.mapError((cause) => makeApiError(operation, account.profile, account.region, cause))
-    ),
-    { retry: false }
-  )
 
 /** Live raw provider layer backed by @distilled.cloud/aws CodeCommit and STS operations. */
 export const CodeCommitReadProviderLive = Layer.effect(
