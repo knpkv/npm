@@ -13,6 +13,8 @@
  * @module
  */
 import { NodeHttpClient, NodeRuntime, NodeServices } from "@effect/platform-node"
+import * as AwsClientConfig from "@knpkv/codecommit-core/AwsClientConfig.js"
+import { CodeCommitActivityClient, CodeCommitReadClient } from "@knpkv/codecommit-core/ReadClient.js"
 import { makeFileStore, runOnce, type SinkFailed, Sinks, Sources, StateStore } from "@knpkv/notify-core"
 import { Command, Flag } from "effect/cli"
 import * as Console from "effect/Console"
@@ -104,4 +106,12 @@ const cli = Command.make("knpkv-notify").pipe(
   Command.run({ version })
 )
 
-NodeRuntime.runMain(cli.pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerUndici))))
+const platform = Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerUndici)
+
+// The CodeCommit clients are built for every run; they only reach AWS when a codecommit source polls.
+const codecommit = CodeCommitActivityClient.live.pipe(
+  Layer.provideMerge(CodeCommitReadClient.live),
+  Layer.provide(Layer.mergeAll(AwsClientConfig.Default, NodeHttpClient.layerUndici))
+)
+
+NodeRuntime.runMain(cli.pipe(Effect.provide(Layer.mergeAll(platform, codecommit))))
