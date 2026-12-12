@@ -1,6 +1,6 @@
 {
   "name": "@knpkv/notify-macos",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "macOS banner sink for @knpkv/notify-core, via terminal-notifier",
   "license": "MIT",
   "repository": {
