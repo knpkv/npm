@@ -388,6 +388,7 @@ test("formatReleasePrBody sorts releases by package name and renders their chang
   assert.doesNotMatch(formatReleasePrBody([]), /# Releases/u)
 })
 
+// A plain file in packages/ (packages/effect-explainer.md on main) is not a package directory.
 test("--format-release-pr-body summarizes working-tree version bumps against HEAD", async () => {
   const output = await runtime.runPromise(
     Effect.gen(function* () {
@@ -415,6 +416,7 @@ test("--format-release-pr-body summarizes working-tree version bumps against HEA
         "packages/private/package.json",
         JSON.stringify({ name: "@knpkv/private", private: true, version: "0.0.1" })
       )
+      yield* write("packages/notes.md", "# Notes\n")
       yield* run("git", ["add", "-A"], directory, env)
       yield* run("git", ["commit", "-q", "-m", "base"], directory, env)
       yield* write("packages/a/package.json", JSON.stringify({ name: "@knpkv/a", version: "1.0.1" }))

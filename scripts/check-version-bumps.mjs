@@ -395,12 +395,12 @@ const formatWorkingTreeReleasePrBody = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem
   const baseManifests = yield* manifestsAt("HEAD")
   const baseVersions = new Map(baseManifests.map(({ manifest }) => [manifest.name, manifest.version]))
-  const currentFiles = (yield* fileSystem.readDirectory("packages"))
-    .map((entry) => `packages/${entry}/package.json`)
+  // Manifests in the working tree, new untracked packages included. Asking git rather than reading
+  // packages/ skips plain files there and anything ignored.
+  const existingFiles = (yield* git(["ls-files", "--cached", "--others", "--exclude-standard", "--", "packages"]))
+    .split("\n")
+    .filter((file) => workspaceManifest.test(file))
     .toSorted()
-  const existingFiles = (yield* Effect.forEach(currentFiles, (file) =>
-    fileSystem.exists(file).pipe(Effect.map((exists) => (exists ? file : undefined)))
-  )).filter((file) => file !== undefined)
   const releases = (yield* Effect.forEach(existingFiles, (file) =>
     Effect.gen(function* () {
       const manifest = yield* decodeManifest(file, yield* fileSystem.readFileString(file))
