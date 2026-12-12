@@ -151,7 +151,8 @@ export const withoutSecret = (source: string, error: SecretMissing | SecretUnrea
     : new SourceFailed({
       source,
       reason: "secret",
-      detail: `Token file ${error.file} cannot be read: ${error.detail}`
+      detail: `Token file ${error.file} cannot be read: ${error.detail}`,
+      fix: `Let this user read ${error.file}`
     })
   return { name: source, poll: () => Effect.fail(failure) }
 }

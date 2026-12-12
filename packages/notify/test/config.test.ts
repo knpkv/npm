@@ -8,7 +8,7 @@ import { describe, expect, it, layer } from "@effect/vitest"
 import * as AwsClientConfig from "@knpkv/codecommit-core/AwsClientConfig.js"
 import { CodeCommitActivityClient, CodeCommitReadClient } from "@knpkv/codecommit-core/ReadClient.js"
 import { ConfigProvider, Effect, FileSystem, Layer, Redacted } from "effect"
-import { buildSources, loadConfig, readSecret } from "../src/Config.js"
+import { buildSources, loadConfig, readSecret, SecretUnreadable, withoutSecret } from "../src/Config.js"
 import { describePass } from "../src/Report.js"
 
 const writeTemp = (name: string, text: string) =>
@@ -111,6 +111,13 @@ layer(clients)("config", (it) => {
         fix: "Provide the token in env JIRA_API_TOKEN"
       })
     }).pipe(Effect.scoped, Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({}))))
+
+  it.effect("an unreadable token file is a failing source that says what to fix", () =>
+    Effect.gen(function*() {
+      const source = withoutSecret("jira", new SecretUnreadable({ file: "/run/token", detail: "permission denied" }))
+      const failure = yield* Effect.flip(source.poll({ keys: [] }))
+      expect(failure).toMatchObject({ reason: "secret", fix: "Let this user read /run/token" })
+    }))
 
   it.effect("reads a token from the named variable", () =>
     Effect.gen(function*() {
