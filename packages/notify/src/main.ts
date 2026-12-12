@@ -25,7 +25,11 @@ import { env } from "node:process"
 import { buildSinks, buildSources, loadConfig, type NotifyConfig } from "./Config.js"
 import { describePass, sampleNotice } from "./Report.js"
 
-const xdg = (name: string, fallback: string): string => env[name] ?? join(homedir(), fallback)
+// The XDG spec treats an empty variable as unset.
+const xdg = (name: string, fallback: string): string => {
+  const value = env[name]
+  return value === undefined || value === "" ? join(homedir(), fallback) : value
+}
 
 const defaultConfigFile = join(xdg("XDG_CONFIG_HOME", ".config"), "knpkv-notify", "config.json")
 const defaultStateFile = join(xdg("XDG_STATE_HOME", join(".local", "state")), "knpkv-notify", "state.json")

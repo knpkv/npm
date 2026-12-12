@@ -5,7 +5,10 @@
  * **Mental model**
  *
  * - Sources are read concurrently, and one failing never stops the others: it becomes an alert.
- * - Each notice goes to every sink; it counts as delivered only when all of them took it.
+ * - Each notice goes to every sink; it counts as delivered only when all of them took it. With no sink,
+ *   nothing counts as delivered, so nothing is lost.
+ * - Two sources, or two sinks, with one name fail the pass with {@link DuplicateName}: the state is keyed
+ *   by source name, and two writers of one key would erase each other's memory.
  * - The state is saved after delivery. A `dryRun` delivers nothing and saves nothing, so it can be run
  *   beside a live notifier to see what the next pass would tell.
  *
@@ -14,6 +17,7 @@
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 import { noticeId, plan } from "./Engine.js"
 import type { Notice, Observation, SinkFailed, SourceFailed } from "./Model.js"
 import { Sinks } from "./Sink.js"
@@ -32,6 +36,28 @@ export interface PassReport {
 export interface RunOptions {
   readonly dryRun?: boolean | undefined
 }
+
+/** Two sources, or two sinks, share a name. Name one of them differently in the config. */
+export class DuplicateName extends Schema.TaggedError<DuplicateName>()("DuplicateName", {
+  kind: Schema.Literals(["source", "sink"]),
+  duplicate: Schema.String
+}) {
+  override get message(): string {
+    return `two ${this.kind}s are named ${this.duplicate}`
+  }
+}
+
+const firstDuplicate = (names: ReadonlyArray<string>): string | undefined =>
+  names.find((name, index) => names.indexOf(name) !== index)
+
+const checkNames = Effect.gen(function*() {
+  const sources = yield* Sources
+  const sinks = yield* Sinks
+  const source = firstDuplicate(sources.map(({ name }) => name))
+  if (source !== undefined) return yield* new DuplicateName({ kind: "source", duplicate: source })
+  const sink = firstDuplicate(sinks.map(({ name }) => name))
+  if (sink !== undefined) return yield* new DuplicateName({ kind: "sink", duplicate: sink })
+})
 
 const observeAll = Effect.gen(function*() {
   const sources = yield* Sources
@@ -60,13 +86,16 @@ const deliverAll = (notices: ReadonlyArray<Notice>) =>
         })
       ))
     return {
-      delivered: new Set(outcomes.flatMap(({ failed, id }) => failed.length === 0 ? [id] : [])),
+      delivered: new Set(
+        sinks.length === 0 ? [] : outcomes.flatMap(({ failed, id }) => failed.length === 0 ? [id] : [])
+      ),
       failures: outcomes.flatMap(({ failed }) => failed)
     }
   })
 
-/** Runs one pass. Fails only when the state cannot be loaded or saved. */
+/** Runs one pass. Fails only on a duplicate name or when the state cannot be loaded or saved. */
 export const runOnce = Effect.fn("notify.runOnce")(function*(options: RunOptions = {}) {
+  yield* checkNames
   const store = yield* StateStore
   const state = yield* store.load
   const now = yield* Clock.currentTimeMillis

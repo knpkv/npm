@@ -19,16 +19,26 @@ const issue = (assigneeId: string): Issue => ({
       id: "10",
       authorId: "acc-ann",
       authorName: "Ann",
-      created: "2026-12-01T10:00:00.000+0100",
+      createdAt: Date.parse("2026-12-01T10:00:00.000+0100"),
+      updatedAt: Date.parse("2026-12-01T10:00:00.000+0100"),
       text: "Looks good",
       mentions: []
     },
-    { id: "11", authorId: ME, authorName: "Me", created: "2026-12-01T11:00:00.000+0100", text: "Thanks", mentions: [] },
+    {
+      id: "11",
+      authorId: ME,
+      authorName: "Me",
+      createdAt: Date.parse("2026-12-01T11:00:00.000+0100"),
+      updatedAt: Date.parse("2026-12-01T11:00:00.000+0100"),
+      text: "Thanks",
+      mentions: []
+    },
     {
       id: "12",
       authorId: "acc-ann",
       authorName: "Ann",
-      created: "2026-12-01T12:00:00.000+0100",
+      createdAt: Date.parse("2026-12-01T12:00:00.000+0100"),
+      updatedAt: Date.parse("2026-12-01T12:30:00.000+0100"),
       text: "@Me can you check?",
       mentions: [ME]
     }
@@ -38,7 +48,7 @@ const issue = (assigneeId: string): Issue => ({
       id: "500",
       authorId: "acc-ann",
       authorName: "Ann",
-      created: "2026-12-01T09:00:00.000+0100",
+      createdAt: Date.parse("2026-12-01T09:00:00.000+0100"),
       items: [
         { field: "status", from: "To Do", to: "In Progress", toId: "3" },
         { field: "assignee", from: "Ann", to: "Me", toId: ME },
@@ -66,6 +76,11 @@ describe("itemOf", () => {
   it("an issue the reader only reports or watches tells only mentions of them", () => {
     const item = itemOf(issue("acc-ann"), ME, "https://example.atlassian.net")
     expect(item.events.map((event) => event.id)).toEqual(["comment:12"])
+  })
+
+  it("a mention is dated by the comment's last edit, so a mention added later is new", () => {
+    const item = itemOf(issue("acc-ann"), ME, "https://example.atlassian.net")
+    expect(item.events[0]?.at).toBe(Date.parse("2026-12-01T11:30:00.000Z"))
   })
 })
 
@@ -100,10 +115,47 @@ describe("decoding", () => {
           id: "12",
           authorId: "acc-ann",
           authorName: "Ann",
-          created: "2026-12-01T12:00:00.000+0100",
+          createdAt: Date.parse("2026-12-01T11:00:00.000Z"),
+          updatedAt: Date.parse("2026-12-01T11:00:00.000Z"),
           text: "first line @Me@X@Me",
           mentions: [ME, "acc-x"]
         }])
+      })
+    ))
+
+  it("nulls and attributes of any shape decode, so one odd node never fails a poll", () =>
+    Effect.runPromise(
+      Effect.gen(function*() {
+        const decoded = yield* toIssue("ABC-8", {
+          summary: null,
+          assignee: null,
+          comment: {
+            comments: [{
+              id: "13",
+              author: null,
+              created: "2026-12-01T12:00:00.000+0100",
+              updated: null,
+              body: {
+                type: "doc",
+                attrs: null,
+                content: [{ type: "extension", attrs: { id: 123, layout: { wide: true } }, content: null }, text("ok")]
+              }
+            }]
+          }
+        }, [{ id: "501", created: "2026-12-01T12:00:00.000+0100", author: null, items: null }])
+        expect(decoded.summary).toBe("")
+        expect(decoded.comments.map(({ authorName, mentions, text: body }) => ({ authorName, body, mentions })))
+          .toEqual([{ authorName: "Someone", body: "ok", mentions: [] }])
+        expect(decoded.changes.map(({ id, items }) => ({ id, items }))).toEqual([{ id: "501", items: [] }])
+      })
+    ))
+
+  it("a timestamp that is not a date fails the decode instead of becoming NaN", () =>
+    Effect.runPromise(
+      Effect.gen(function*() {
+        const error = yield* Effect.flip(toIssue("ABC-9", {}, [{ id: "502", created: "yesterday" }]))
+        expect(error._tag).toBe("SchemaError")
+        expect(error.message).toContain("not a date: yesterday")
       })
     ))
 

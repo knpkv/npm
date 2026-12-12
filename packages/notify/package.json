@@ -1,7 +1,7 @@
 {
   "name": "@knpkv/notify",
   "version": "0.0.0",
-  "description": "knpkv-notify: tell new Jira and CodeCommit activity once, never your own, as macOS banners",
+  "description": "knpkv-notify: tell new activity once, never your own, from pluggable sources to pluggable sinks",
   "license": "MIT",
   "repository": {
     "type": "git",

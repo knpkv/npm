@@ -35,9 +35,37 @@ layer(NodeServices.layer)("config", (it) => {
 
   it.effect("an unknown plugin type is ConfigInvalid", () =>
     Effect.gen(function*() {
-      const file = yield* writeTemp("config.json", JSON.stringify({ sources: [{ type: "fax" }], sinks: [] }))
+      const file = yield* writeTemp(
+        "config.json",
+        JSON.stringify({ sources: [{ type: "fax" }], sinks: [{ type: "macos" }] })
+      )
       const error = yield* Effect.flip(loadConfig(file))
       expect(error._tag).toBe("ConfigInvalid")
+    }).pipe(Effect.scoped))
+
+  it.effect("no sink, a lookback that is not a positive whole number, or a site that is not a URL is ConfigInvalid", () =>
+    Effect.gen(function*() {
+      const invalid = [
+        { sources: [jira], sinks: [] },
+        { sources: [{ ...jira, lookbackHours: -5 }], sinks: [{ type: "macos" }] },
+        { sources: [{ ...jira, lookbackHours: 1.5 }], sinks: [{ type: "macos" }] },
+        { sources: [{ ...jira, site: "example.atlassian.net" }], sinks: [{ type: "macos" }] }
+      ]
+      for (const config of invalid) {
+        const file = yield* writeTemp("config.json", JSON.stringify(config))
+        const error = yield* Effect.flip(loadConfig(file))
+        expect(error._tag).toBe("ConfigInvalid")
+      }
+    }).pipe(Effect.scoped))
+
+  it.effect("a token file that cannot be read is SecretUnreadable, not missing", () =>
+    Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const dir = yield* fs.makeTempDirectoryScoped()
+      const error = yield* Effect.flip(readSecret({ file: dir }))
+      expect(error).toMatchObject({ _tag: "SecretUnreadable", file: dir })
+      const gone = yield* Effect.flip(readSecret({ file: `${dir}/absent` }))
+      expect(gone).toMatchObject({ _tag: "SecretMissing", where: `${dir}/absent` })
     }).pipe(Effect.scoped))
 
   it.effect("reads a token from the named variable", () =>

@@ -27,7 +27,8 @@ export interface ItemEvent {
 export interface Item {
   readonly key: string
   readonly title: string
-  readonly url: string
+  /** Where a click goes; absent when the item has no page. */
+  readonly url: string | undefined
   readonly events: ReadonlyArray<ItemEvent>
 }
 

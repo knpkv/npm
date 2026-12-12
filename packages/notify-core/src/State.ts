@@ -7,7 +7,8 @@
  *   told: the first read only learns what already exists. An item that appears later tells only events
  *   newer than the baseline, so an old pull request entering scope does not replay its history.
  * - `items[source][key].seen` holds every event id already told or deliberately skipped. It only grows,
- *   until the item has not been read for {@link FORGET_AFTER_MS}.
+ *   until the item has not been read for {@link FORGET_AFTER_MS}. `pending` holds the ids whose notice
+ *   failed, offered again next pass whatever their age; `lastObserved` is the item's last read.
  * - `alerts[source]` is the failure reason last told, so a broken source alerts once per cause.
  *
  * @module
@@ -17,6 +18,7 @@ import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
+import * as Random from "effect/Random"
 import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
 
@@ -26,14 +28,15 @@ export const FORGET_AFTER_MS = 90 * 24 * 60 * 60 * 1000
 /** One followed item's memory. */
 export const ItemState = Schema.Struct({
   seen: Schema.Array(Schema.String),
-  lastObserved: Schema.Number
+  pending: Schema.Array(Schema.String),
+  lastObserved: Schema.Finite
 })
 export type ItemState = typeof ItemState.Type
 
 /** The whole state file. */
 export const State = Schema.Struct({
   version: Schema.Literal(1),
-  baselines: Schema.Record(Schema.String, Schema.Number),
+  baselines: Schema.Record(Schema.String, Schema.Finite),
   alerts: Schema.Record(Schema.String, Schema.String),
   items: Schema.Record(Schema.String, Schema.Record(Schema.String, ItemState))
 })
@@ -82,7 +85,7 @@ export const makeFileStore = (file: string): Effect.Effect<StateStorage, never, 
   Effect.gen(function*() {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const ioFailed = (cause: unknown) => new StateIoFailed({ file, detail: String(cause) })
+    const ioFailed = (error: { readonly message: string }) => new StateIoFailed({ file, detail: error.message })
 
     const load = Effect.gen(function*() {
       const exists = yield* fs.exists(file).pipe(Effect.mapError(ioFailed))
@@ -96,7 +99,7 @@ export const makeFileStore = (file: string): Effect.Effect<StateStorage, never, 
     const save = (state: State) =>
       Effect.gen(function*() {
         const text = yield* encodeState(state).pipe(Effect.mapError(ioFailed))
-        const temp = `${file}.tmp`
+        const temp = `${file}.${yield* Random.nextIntBetween(0, 1_000_000_000)}.tmp`
         yield* fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(Effect.mapError(ioFailed))
         yield* fs.writeFileString(temp, text).pipe(Effect.mapError(ioFailed))
         yield* fs.rename(temp, file).pipe(Effect.mapError(ioFailed))

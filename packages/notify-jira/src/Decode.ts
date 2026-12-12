@@ -6,6 +6,7 @@
  */
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import * as SchemaTransformation from "effect/SchemaTransformation"
 import { AdfNode, mentionedIds, plainText } from "./Adf.js"
 import type { Change, Issue } from "./Issue.js"
 
@@ -14,64 +15,86 @@ const User = Schema.Struct({
   displayName: Schema.optionalKey(Schema.String)
 })
 
+/** A Jira timestamp, decoded to epoch milliseconds; a string that is not a date fails the decode. */
+const Millis = Schema.String.check(
+  Schema.makeFilter((text: string) => Number.isFinite(Date.parse(text)) ? undefined : `not a date: ${text}`)
+).pipe(Schema.decodeTo(
+  Schema.Finite,
+  SchemaTransformation.transform({
+    decode: (text) => Date.parse(text),
+    encode: (millis) => new Date(millis).toISOString()
+  })
+))
+
 const RawComment = Schema.Struct({
   id: Schema.String,
-  author: Schema.optionalKey(User),
-  created: Schema.String,
-  body: Schema.optionalKey(AdfNode)
+  author: Schema.optionalKey(Schema.NullOr(User)),
+  created: Millis,
+  updated: Schema.optionalKey(Schema.NullOr(Millis)),
+  body: Schema.optionalKey(Schema.NullOr(AdfNode))
 })
 
 const RawFields = Schema.Struct({
-  summary: Schema.optionalKey(Schema.String),
+  summary: Schema.optionalKey(Schema.NullOr(Schema.String)),
   assignee: Schema.optionalKey(Schema.NullOr(User)),
-  comment: Schema.optionalKey(Schema.Struct({ comments: Schema.Array(RawComment) }))
+  comment: Schema.optionalKey(Schema.NullOr(Schema.Struct({ comments: Schema.Array(RawComment) })))
+})
+
+const RawHistory = Schema.Struct({
+  id: Schema.String,
+  created: Millis,
+  author: Schema.optionalKey(Schema.NullOr(User)),
+  items: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.Struct({
+    field: Schema.String,
+    fromString: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    toString: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    to: Schema.optionalKey(Schema.NullOr(Schema.String))
+  }))))
 })
 
 /** The field names to request, matching what {@link toIssue} reads. */
 export const FIELDS: ReadonlyArray<string> = ["summary", "assignee", "comment"]
 
 const decodeFields = Schema.decodeUnknownEffect(RawFields)
+const decodeHistories = Schema.decodeUnknownEffect(Schema.Array(RawHistory))
 
-/** A changelog history as the search returns it. */
-export interface RawHistory {
-  readonly id?: string
-  readonly created?: string
-  readonly author?: { readonly accountId?: string; readonly displayName?: string }
-  readonly items?: ReadonlyArray<
-    { readonly field?: string; readonly fromString?: string; readonly toString?: string; readonly to?: string }
-  >
-}
+const orUndefined = <A>(value: A | null | undefined): A | undefined => value ?? undefined
 
-const changesOf = (histories: ReadonlyArray<RawHistory>): ReadonlyArray<Change> =>
-  histories.flatMap((history) =>
-    history.id === undefined || history.created === undefined ? [] : [{
-      id: history.id,
-      created: history.created,
-      authorId: history.author?.accountId,
-      authorName: history.author?.displayName ?? "Someone",
-      items: (history.items ?? []).flatMap((item) =>
-        item.field === undefined ? [] : [{ field: item.field, from: item.fromString, to: item.toString, toId: item.to }]
-      )
-    }]
-  )
+const changesOf = (histories: ReadonlyArray<typeof RawHistory.Type>): ReadonlyArray<Change> =>
+  histories.map((history) => ({
+    id: history.id,
+    createdAt: history.created,
+    authorId: orUndefined(history.author?.accountId),
+    authorName: history.author?.displayName ?? "Someone",
+    items: (history.items ?? []).map((item) => ({
+      field: item.field,
+      from: orUndefined(item.fromString),
+      to: orUndefined(item.toString),
+      toId: orUndefined(item.to)
+    }))
+  }))
 
-/** Decodes one searched issue's fields and changelog. */
-export const toIssue = (
+/** Decodes one searched issue's fields and changelog. A field or entry that does not decode fails it. */
+export const toIssue = Effect.fn("notify.jira.toIssue")(function*(
   key: string,
-  fields: Readonly<Record<string, typeof Schema.Json.Type>>,
-  histories: ReadonlyArray<RawHistory>
-) =>
-  Effect.map(decodeFields(fields), (raw): Issue => ({
+  fields: Readonly<Record<string, Schema.Json>>,
+  histories: ReadonlyArray<Schema.Json>
+) {
+  const raw = yield* decodeFields(fields)
+  const changes = yield* decodeHistories(histories)
+  return {
     key,
     summary: raw.summary ?? "",
-    assigneeId: raw.assignee?.accountId,
+    assigneeId: orUndefined(raw.assignee?.accountId),
     comments: (raw.comment?.comments ?? []).map((comment) => ({
       id: comment.id,
-      authorId: comment.author?.accountId,
+      authorId: orUndefined(comment.author?.accountId),
       authorName: comment.author?.displayName ?? "Someone",
-      created: comment.created,
-      text: comment.body === undefined ? "" : plainText(comment.body),
-      mentions: comment.body === undefined ? [] : mentionedIds(comment.body)
+      createdAt: comment.created,
+      updatedAt: comment.updated ?? comment.created,
+      text: comment.body === undefined || comment.body === null ? "" : plainText(comment.body),
+      mentions: comment.body === undefined || comment.body === null ? [] : mentionedIds(comment.body)
     })),
-    changes: changesOf(histories)
-  }))
+    changes: changesOf(changes)
+  } satisfies Issue
+})

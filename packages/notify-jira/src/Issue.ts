@@ -7,6 +7,8 @@
  * - On one they only report or watch, only comments that mention them are events: being in the
  *   conversation is what makes a ticket theirs to hear about.
  * - Event ids are Jira's own comment and changelog ids, so they are stable across reads.
+ * - A mention is dated by the comment's last edit, so a comment edited to mention the reader still counts
+ *   as new on an issue they only watch. A comment already told is not told again when edited.
  * - Comment bodies arrive as rich text and are flattened at decoding: a banner needs the text and the
  *   accounts it mentions, nothing else.
  *
@@ -22,7 +24,10 @@ export interface Comment {
   readonly id: string
   readonly authorId: string | undefined
   readonly authorName: string
-  readonly created: string
+  /** Epoch milliseconds. */
+  readonly createdAt: number
+  /** Epoch milliseconds of the last edit; `createdAt` when never edited. */
+  readonly updatedAt: number
   readonly text: string
   /** Account ids the comment mentions. */
   readonly mentions: ReadonlyArray<string>
@@ -33,7 +38,8 @@ export interface Change {
   readonly id: string
   readonly authorId: string | undefined
   readonly authorName: string
-  readonly created: string
+  /** Epoch milliseconds. */
+  readonly createdAt: number
   readonly items: ReadonlyArray<{
     readonly field: string
     readonly from: string | undefined
@@ -61,7 +67,7 @@ const commentEvents = (issue: Issue, me: string, assigned: boolean): ReadonlyArr
     const verb = mentioned ? " mentioned you" : ""
     return [{
       id: `comment:${comment.id}`,
-      at: Date.parse(comment.created),
+      at: mentioned ? comment.updatedAt : comment.createdAt,
       byMe: comment.authorId === me,
       text: `${comment.authorName}${verb}: ${preview(comment.text)}`
     }]
@@ -70,7 +76,7 @@ const commentEvents = (issue: Issue, me: string, assigned: boolean): ReadonlyArr
 const changeEvents = (issue: Issue, me: string): ReadonlyArray<ItemEvent> =>
   issue.changes.flatMap((change) =>
     change.items.flatMap((item): ReadonlyArray<ItemEvent> => {
-      const base = { at: Date.parse(change.created), byMe: change.authorId === me }
+      const base = { at: change.createdAt, byMe: change.authorId === me }
       if (item.field === "status") {
         return [{
           ...base,

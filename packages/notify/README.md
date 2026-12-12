@@ -24,4 +24,4 @@ Run `once` on a timer (launchd `StartInterval`, a systemd timer). It reads `$XDG
 }
 ```
 
-Secrets never go in the file: `token` names an environment variable (`{ "env": … }`) or a file holding only the token (`{ "file": … }`). State is kept in `$XDG_STATE_HOME/knpkv-notify/state.json` unless `state` names another file.
+Secrets never go in the file: `token` names an environment variable (`{ "env": … }`) or a file holding only the token (`{ "file": … }`). At least one sink is required, and names must differ within sources and within sinks. State is kept in `$XDG_STATE_HOME/knpkv-notify/state.json` unless `state` names another file.

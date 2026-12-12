@@ -40,4 +40,9 @@ describe("argsOf", () => {
   it("a message that starts with a dash stays text", () => {
     expect(argsOf({ ...notice, lines: ["- removed"] })[5]).toBe(" - removed")
   })
+
+  it("a title or source that starts with a dash or bracket stays text", () => {
+    const args = argsOf({ ...notice, title: "[WIP] Fix auth", source: "-odd" })
+    expect([args[1], args[3]]).toEqual([" [WIP] Fix auth", " -odd"])
+  })
 })

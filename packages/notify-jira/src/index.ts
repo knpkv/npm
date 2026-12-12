@@ -9,18 +9,26 @@
  *   not an event, and the engine keeps what it saw.
  * - Basic auth: an account email and an API token, which does not expire mid-run the way an OAuth access
  *   token does. The token is held `Redacted` and never logged.
- * - Who "me" is comes from `/myself` on the first poll, so the reader's own comments and transitions are
+ * - Who "me" is comes from `/myself` on every poll, so the reader's own comments and transitions are
  *   recognised by account id rather than by name.
+ * - A poll that takes longer than {@link POLL_TIMEOUT} fails as `timeout`, so a stalled connection cannot
+ *   hold the pass, and the next one, hostage.
+ * - At most {@link MAX_PAGES} pages of {@link PAGE_SIZE} issues are read; an issue past that is read on a
+ *   later pass, once the window has moved.
  *
  * @module
  */
 import { make } from "@knpkv/jira-api-client"
 import type { Item, Source } from "@knpkv/notify-core"
 import { SourceFailed } from "@knpkv/notify-core"
+import * as Cause from "effect/Cause"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientError from "effect/http/HttpClientError"
 import * as Predicate from "effect/Predicate"
 import type * as Redacted from "effect/Redacted"
+import * as Schema from "effect/Schema"
 import { FIELDS, toIssue } from "./Decode.js"
 import { type Issue, itemOf } from "./Issue.js"
 
@@ -43,17 +51,32 @@ export const jqlFor = (lookbackHours: number): string =>
   `(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) ` +
   `AND updated >= -${lookbackHours}h ORDER BY updated DESC`
 
-const PAGE_SIZE = 50
-const MAX_PAGES = 10
+/** Issues per search page. */
+export const PAGE_SIZE = 50
+/** Search pages per poll. */
+export const MAX_PAGES = 10
+/** Longest a whole poll may take. */
+export const POLL_TIMEOUT = Duration.seconds(30)
 
-/** What a failed Jira call carries that matters here: its tag, and the HTTP status when there was one. */
-interface JiraCallFailure {
+/** A Jira error response the client decoded: its operation-tagged name and the HTTP response. */
+interface JiraApiFailure {
   readonly _tag: string
-  readonly response?: { readonly status: number } | undefined
+  readonly response: { readonly status: number }
 }
 
-const failure = (source: string, site: string) => (error: JiraCallFailure): SourceFailed => {
-  const status = error.response?.status
+/** Every way a Jira call fails. */
+type JiraFailure = HttpClientError.HttpClientError | Schema.SchemaError | Cause.TimeoutError | JiraApiFailure
+
+const statusOf = (error: JiraFailure): number | undefined => {
+  if (HttpClientError.isHttpClientError(error)) {
+    return error.reason._tag === "StatusCodeError" ? error.reason.response.status : undefined
+  }
+  if (Schema.isSchemaError(error) || Cause.isTimeoutError(error)) return undefined
+  return error.response.status
+}
+
+const failure = (source: string, site: string) => (error: JiraFailure): SourceFailed => {
+  const status = statusOf(error)
   if (status === 401 || status === 403) {
     return new SourceFailed({
       source,
@@ -65,7 +88,17 @@ const failure = (source: string, site: string) => (error: JiraCallFailure): Sour
   if (status !== undefined) {
     return new SourceFailed({ source, reason: `http-${status}`, detail: `Jira answered ${status}` })
   }
-  return new SourceFailed({ source, reason: error._tag, detail: `Jira could not be read (${error._tag})` })
+  if (HttpClientError.isHttpClientError(error)) {
+    return new SourceFailed({ source, reason: error.reason._tag, detail: `Jira could not be read: ${error.message}` })
+  }
+  if (Schema.isSchemaError(error)) {
+    return new SourceFailed({ source, reason: "decode", detail: `Jira's answer did not decode: ${error.message}` })
+  }
+  return new SourceFailed({
+    source,
+    reason: "timeout",
+    detail: `Jira did not answer within ${Duration.format(POLL_TIMEOUT)}`
+  })
 }
 
 /** Builds the source. Needs an `HttpClient` (from `@effect/platform-node`'s `NodeHttpClient`). */
@@ -112,7 +145,10 @@ export const makeJiraSource = Effect.fn("notify.makeJiraSource")(function*(optio
     }
     const issues = yield* searchAll
     return issues.map((issue): Item => itemOf(issue, me, options.site))
-  }).pipe(Effect.mapError((error) => Predicate.isTagged(error, "SourceFailed") ? error : failed(error)))
+  }).pipe(
+    Effect.timeout(POLL_TIMEOUT),
+    Effect.mapError((error) => Predicate.isTagged(error, "SourceFailed") ? error : failed(error))
+  )
 
   return { name, poll } satisfies Source
 })

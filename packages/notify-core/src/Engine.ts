@@ -7,8 +7,12 @@
  * - {@link plan} returns the notices and a `commit` that takes the ids of the notices actually shown. The
  *   commit is where "told once" is decided: an event is remembered as seen unless its notice failed, in
  *   which case it is offered again next pass.
- * - An event is told when it is unseen, not `byMe`, and either its item is already known or the event is
- *   newer than the source's baseline (see {@link State}).
+ * - An event is told when it is unseen, not `byMe`, and either it was withheld last pass or it is not older
+ *   than its cutoff less {@link SKEW_MS}. The cutoff is the item's last read, or the source's baseline for an
+ *   item read for the first time (see {@link State}). Events older than that are history the item brought
+ *   along, such as a ticket newly assigned, and are remembered without being told. The skew window covers
+ *   clock skew and late-indexed events; `seen` keeps it from telling anything twice.
+ * - A source that returns the same item twice, or an item with the same event twice, is merged first.
  * - A source that fails tells an alert once per reason and keeps its baseline, so the items that turn up
  *   when it reads again are measured from its last good read.
  *
@@ -25,6 +29,9 @@ export const noticeId = (notice: Pick<Notice, "source" | "key">): string => `${n
 
 const ALERT_KEY = "!alert"
 
+/** How far before its cutoff an event may be dated and still count as new. */
+export const SKEW_MS = 5 * 60 * 1000
+
 /** The result of {@link plan}. */
 export interface Plan {
   readonly notices: ReadonlyArray<Notice>
@@ -40,8 +47,10 @@ const linesOf = (events: ReadonlyArray<ItemEvent>): ReadonlyArray<string> => {
 
 const toTell = (item: Item, known: ItemState | undefined, baseline: number): ReadonlyArray<ItemEvent> => {
   const seen = new Set(known?.seen ?? [])
+  const pending = new Set(known?.pending ?? [])
+  const cutoff = (known?.lastObserved ?? baseline) - SKEW_MS
   return item.events.filter((event) =>
-    !seen.has(event.id) && !event.byMe && (known !== undefined || event.at > baseline)
+    !seen.has(event.id) && !event.byMe && (pending.has(event.id) || event.at >= cutoff)
   )
 }
 
@@ -54,8 +63,23 @@ const remember = (
   const held = new Set(withheld.map((event) => event.id))
   const seen = new Set(known?.seen ?? [])
   for (const event of item.events) if (!held.has(event.id)) seen.add(event.id)
-  return { seen: [...seen], lastObserved: now }
+  return { seen: [...seen], pending: [...held], lastObserved: now }
 }
+
+const uniqueEvents = (
+  events: ReadonlyArray<ItemEvent>
+): ReadonlyArray<ItemEvent> => [...new Map(events.map((event) => [event.id, event])).values()]
+
+/** One item per key, events merged and one per id; the last read of a key keeps its title and url. */
+const merged = (items: ReadonlyArray<Item>): ReadonlyArray<Item> => [
+  ...items.reduce((byKey, item) => {
+    const earlier = byKey.get(item.key)
+    return byKey.set(item.key, {
+      ...item,
+      events: uniqueEvents(earlier === undefined ? item.events : [...earlier.events, ...item.events])
+    })
+  }, new Map<string, Item>()).values()
+]
 
 const forgetStale = (items: Readonly<Record<string, ItemState>>, now: number): Record<string, ItemState> =>
   Object.fromEntries(Object.entries(items).filter(([, item]) => now - item.lastObserved < FORGET_AFTER_MS))
@@ -68,7 +92,7 @@ interface SourcePlan {
 const planRead = (state: State, source: string, items: ReadonlyArray<Item>, now: number): SourcePlan => {
   const baseline = state.baselines[source]
   const memory = state.items[source] ?? {}
-  const told = items.map((item) => {
+  const told = merged(items).map((item) => {
     const known = memory[item.key]
     const events = baseline === undefined ? [] : toTell(item, known, baseline)
     const notice: Notice | undefined = events.length === 0 ? undefined : {
@@ -92,7 +116,7 @@ const planRead = (state: State, source: string, items: ReadonlyArray<Item>, now:
         ...current,
         baselines: { ...current.baselines, [source]: now },
         alerts,
-        items: { ...current.items, [source]: forgetStale({ ...memory, ...updated }, now) }
+        items: { ...current.items, [source]: forgetStale({ ...current.items[source], ...updated }, now) }
       }
     }
   }

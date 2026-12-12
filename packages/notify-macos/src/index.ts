@@ -19,7 +19,7 @@
  *
  * @module
  */
-import type { Notice } from "@knpkv/notify-core"
+import type { Notice, Sink } from "@knpkv/notify-core"
 import { SinkFailed } from "@knpkv/notify-core"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -45,14 +45,16 @@ export const argsOf = (notice: Notice, options: Pick<MacosSinkOptions, "sound"> 
 // A NUL byte cannot cross exec(2), and Node throws rather than truncate; text from a source may carry one.
 const withoutNul = (arg: string): string => arg.replaceAll("\u0000", "")
 
+// terminal-notifier reads a leading "-" or "[" as an option or a placeholder; a space keeps it text.
+const asText = (text: string): string => text.replace(/^[-[]/u, " $&")
+
 const rawArgs = (notice: Notice, options: Pick<MacosSinkOptions, "sound">): ReadonlyArray<string> => [
   "-title",
-  notice.title,
+  asText(notice.title),
   "-subtitle",
-  notice.source,
+  asText(notice.source),
   "-message",
-  // terminal-notifier reads a leading "-" or "[" as an option or a placeholder; a space keeps it text.
-  notice.lines.join("\n").replace(/^[-[]/u, " $&"),
+  asText(notice.lines.join("\n")),
   "-group",
   `${notice.source}:${notice.key}`,
   ...(notice.url === undefined ? [] : ["-open", notice.url]),
@@ -80,5 +82,5 @@ export const makeMacosSink = Effect.fn("notify.makeMacosSink")(function*(options
           ),
           Effect.flatMap((code) => code === 0 ? Effect.void : Effect.fail(failed(`${command} exited ${code}`)))
         )
-  }
+  } satisfies Sink
 })
