@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 
-const LiveAwsProbeDiagnosticCode = Schema.Literals([
+export const LiveAwsProbeDiagnosticCode = Schema.Literals([
   "configuration-role-arn-invalid",
   "codecommit-account-mismatch",
   "codecommit-repository-missing",
