@@ -5,19 +5,21 @@
  * **Mental model**
  *
  * - Each poll asks STS who the caller is per account, lists every repository, reads its open pull
- *   requests, and keeps those the caller wrote or sits in an approval pool of. For each it reads the
- *   activity and comments.
+ *   requests, and keeps those the caller wrote or sits in an approval pool of. Only those have their
+ *   activity and comments read, so the cost follows the pull requests you follow, not the account.
  * - A merged or closed pull request leaves the open list at once, so the keys in the poll's `Recall` that
  *   are no longer open are read again by id. A closed one is returned until {@link CLOSED_FOR_MS} after
  *   its last activity, long enough for the close itself to be told even after a missed pass.
  * - Credentials come from the AWS profile (SSO included) through `@knpkv/codecommit-core`. An expired
  *   session fails the poll as `auth:<profile>` with the login command to run.
- * - A poll longer than {@link POLL_TIMEOUT} fails as `timeout`.
+ * - Accounts are read at once. A poll longer than {@link POLL_TIMEOUT} fails as `timeout`.
+ * - One source fails as a whole, so one expired profile would hold back every account's activity.
+ *   {@link makeCodeCommitSources} builds one source per account, each failing and recovering alone.
  *
  * @module
  */
 import type { CodeCommitReadAccount, CodeCommitReadError } from "@knpkv/codecommit-core/ReadClient.js"
-import { CodeCommitActivityClient, CodeCommitReadClient } from "@knpkv/codecommit-core/ReadClient.js"
+import { CodeCommitActivityClient, CodeCommitReadClient, relationOf } from "@knpkv/codecommit-core/ReadClient.js"
 import type { Item, Recall, Source } from "@knpkv/notify-core"
 import { SourceFailed } from "@knpkv/notify-core"
 import type * as Cause from "effect/Cause"
@@ -150,7 +152,8 @@ export const makeCodeCommitSource = Effect.fn("notify.makeCodeCommitSource")(fun
       const open = yield* openIn(account)
       const openKeys = new Set(open.map((revision) => keyOf(account, revision.pullRequestId)))
       const recalled = yield* recalledIn(account, recall, openKeys, now)
-      const reads = yield* Effect.forEach([...open, ...recalled], (revision) => hydrate(account, revision), parallel)
+      const followed = [...open, ...recalled].filter((revision) => relationOf(caller, revision) !== "none")
+      const reads = yield* Effect.forEach(followed, (revision) => hydrate(account, revision), parallel)
       return reads.flatMap((pullRequest) => {
         const item = itemOf(caller, pullRequest)
         return item === undefined ? [] : [item]
@@ -161,7 +164,9 @@ export const makeCodeCommitSource = Effect.fn("notify.makeCodeCommitSource")(fun
   const poll = (recall: Recall) =>
     Effect.gen(function*() {
       const now = yield* Clock.currentTimeMillis
-      const perAccount = yield* Effect.forEach(options.accounts, (account) => pollAccount(account, recall, now))
+      const perAccount = yield* Effect.forEach(options.accounts, (account) => pollAccount(account, recall, now), {
+        concurrency: "unbounded"
+      })
       return perAccount.flat()
     }).pipe(
       Effect.timeout(POLL_TIMEOUT),
@@ -171,3 +176,21 @@ export const makeCodeCommitSource = Effect.fn("notify.makeCodeCommitSource")(fun
 
   return { name, poll } satisfies Source
 })
+
+/**
+ * One source per account, so an expired profile is told alone while the other accounts keep telling.
+ * With one account the source keeps `name`; with more, each is `<name>:<profile>`, or
+ * `<name>:<profile>/<region>` when a profile is listed for several regions.
+ */
+export const makeCodeCommitSources = (options: CodeCommitSourceOptions) => {
+  const base = options.name ?? "codecommit"
+  const nameOf = (account: CodeCommitReadAccount): string => {
+    if (options.accounts.length === 1) return base
+    const sameProfile = options.accounts.filter((other) => other.profile === account.profile).length
+    return sameProfile > 1 ? `${base}:${account.profile}/${account.region}` : `${base}:${account.profile}`
+  }
+  return Effect.forEach(
+    options.accounts,
+    (account) => makeCodeCommitSource({ name: nameOf(account), accounts: [account] })
+  )
+}

@@ -23,7 +23,7 @@ import {
   CodeCommitReadAccount,
   type CodeCommitReadClient
 } from "@knpkv/codecommit-core/ReadClient.js"
-import { makeCodeCommitSource } from "@knpkv/notify-codecommit"
+import { makeCodeCommitSources } from "@knpkv/notify-codecommit"
 import type { Sink, Source } from "@knpkv/notify-core"
 import { makeJiraSource } from "@knpkv/notify-jira"
 import { makeMacosSink } from "@knpkv/notify-macos"
@@ -136,7 +136,7 @@ export const readSecret = Effect.fn("notify.readSecret")(function*(ref: SecretRe
 
 /** What building a source can fail with and needs: secrets read from disk, HTTP, the CodeCommit clients. */
 type SourceBuild = Effect.Effect<
-  Source,
+  ReadonlyArray<Source>,
   SecretMissing | SecretUnreadable,
   FileSystem.FileSystem | HttpClient.HttpClient | CodeCommitReadClient | CodeCommitActivityClient
 >
@@ -151,14 +151,15 @@ const buildSource = (entry: NotifyConfig["sources"][number]): SourceBuild => {
           email: entry.email,
           apiToken,
           lookbackHours: entry.lookbackHours
-        }))
+        }).pipe(Effect.map((source) => [source])))
     case "codecommit":
-      return makeCodeCommitSource({ name: entry.name, accounts: entry.accounts })
+      return makeCodeCommitSources({ name: entry.name, accounts: entry.accounts })
   }
 }
 
-/** Builds every configured source. */
-export const buildSources = (config: NotifyConfig) => Effect.forEach(config.sources, buildSource)
+/** Builds every configured source; a codecommit entry is one source per account. */
+export const buildSources = (config: NotifyConfig) =>
+  Effect.forEach(config.sources, buildSource).pipe(Effect.map((built) => built.flat()))
 
 /** Builds every configured sink. */
 export const buildSinks = (config: NotifyConfig) =>

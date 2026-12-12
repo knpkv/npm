@@ -56,9 +56,17 @@ export const parseKey = (
     : { profile, region, pullRequestId }
 }
 
-/** The pull request's page in the AWS console. */
+/** The console's domain in the region's partition: China and GovCloud have their own. */
+const consoleDomain = (region: string): string =>
+  region.startsWith("cn-")
+    ? "console.amazonaws.cn"
+    : region.startsWith("us-gov-")
+    ? "console.amazonaws-us-gov.com"
+    : "console.aws.amazon.com"
+
+/** The pull request's page in the AWS console of the account's partition. */
 export const consoleUrl = (account: Account, repositoryName: string, pullRequestId: string): string =>
-  `https://${account.region}.console.aws.amazon.com/codesuite/codecommit/repositories/` +
+  `https://${account.region}.${consoleDomain(account.region)}/codesuite/codecommit/repositories/` +
   `${encodeURIComponent(repositoryName)}/pull-requests/${pullRequestId}/details?region=${account.region}`
 
 /**

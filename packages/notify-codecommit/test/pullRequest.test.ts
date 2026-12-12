@@ -3,6 +3,8 @@
  * live comment, the activity a person cares about (not rule bookkeeping), and the caller's own marked.
  */
 import { describe, expect, it } from "@effect/vitest"
+import { CodeCommitReadAccount } from "@knpkv/codecommit-core/ReadClient.js"
+import { Schema } from "effect"
 import { consoleUrl, itemOf, keyOf, parseKey, preview, whoOf } from "../src/index.js"
 import { account, ANN, base, comment, DEVELOPERS, event, ME, ME_ADMIN, revision } from "./fixtures.js"
 
@@ -91,6 +93,15 @@ describe("keys and names", () => {
   it("a name is the ARN's last path segment, and an unknown actor is Someone", () => {
     expect(whoOf(ANN)).toBe("ann@example.test")
     expect(whoOf(null)).toBe("Someone")
+  })
+
+  it("China and GovCloud regions link to their own console domain", () => {
+    const inRegion = (region: string) => Schema.decodeSync(CodeCommitReadAccount)({ profile: "work", region })
+    expect(consoleUrl(inRegion("cn-north-1"), "r", "7")).toMatch(/^https:\/\/cn-north-1\.console\.amazonaws\.cn\//)
+    expect(consoleUrl(inRegion("us-gov-west-1"), "r", "7")).toMatch(
+      /^https:\/\/us-gov-west-1\.console\.amazonaws-us-gov\.com\//
+    )
+    expect(consoleUrl(account, "r", "7")).toMatch(/^https:\/\/eu-west-1\.console\.aws\.amazon\.com\//)
   })
 
   it("a repository name is escaped in the console URL", () => {
