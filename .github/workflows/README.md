@@ -266,23 +266,32 @@ regeneration and patch-review instructions.
 
 **Jobs**:
 
-#### Release
+#### Verify release App (`verify-release-app`)
 
-- Creates release pull requests when changesets are ready
-- Publishes packages to npm when release PRs are merged
-- Generates GitHub releases with changelog
-- **Steps**:
-  1. Checkout repository
-  2. Install dependencies using existing setup action
-  3. Run changesets action for version management and publishing
-  4. Label the Version Packages pull request `release` (creating the label if missing), so review bots skip it
+- Preflight job with empty `GITHUB_TOKEN` permissions and no workspace code
+- Mints a scoped `knpkv-release` GitHub App installation token (`contents: write`, `pull-requests: write`) before building, publishing, or versioning so a missing installation or invalid key fails immediately
+- **Timeout**: 5 minutes
+
+#### Release (`release`)
+
+- Publishes ready packages to npm with OIDC provenance (`id-token: write`) and creates GitHub releases and tags using `GITHUB_TOKEN`
+- Runs the npx smoke gate before publishing
+- Versions pending changesets using `GITHUB_TOKEN` for read-only `changelog-github` GraphQL queries, formats the PR body, and uploads the version diff as a `release-pr` artifact
+- Holds no GitHub App private key
 - **Commands**:
   - `pnpm changeset:version` - Version packages based on changesets
   - `pnpm changeset:publish` - Build and publish packages to npm
-- **Timeout**: 30 minutes
-- **Required Secrets**:
-  - `TOKEN_NPM` - npm authentication token passed to the configured npm registry
-  - `TOKEN_GITHUB` - GitHub token passed to Changesets for releases and PRs, and used to label the release PR
+- **Timeout**: 45 minutes
+
+#### Open Release Pull Request (`open-release-pr`)
+
+- Runs only when `release` produced a version diff
+- Applies `release.patch` with plain `git apply`, mints a `knpkv-release` GitHub App installation token, and opens or updates the `changeset-release/main` Version Packages PR with the `release` label so CI runs on it and review bots skip it
+- **Timeout**: 10 minutes
+- **Required Variables and Secrets**:
+  - `RELEASE_APP_ID` (repository variable) - GitHub App ID for `knpkv-release`
+  - `RELEASE_APP_PRIVATE_KEY` (secret) - Private key for `knpkv-release` (used only in `verify-release-app` and `open-release-pr`, never alongside workspace code)
+  - `TOKEN_NPM` (secret) - npm authentication token passed to the configured npm registry
 
 **Release Process**:
 
