@@ -1,0 +1,141 @@
+/**
+ * The promises a notifier makes, driven through one real pass with a scripted source and a recording
+ * sink: each event once, never the reader's own, nothing on the first read, nothing lost when a sink
+ * fails, and one alert per cause when a source breaks.
+ */
+import { describe, expect, it } from "@effect/vitest"
+import { Effect, Predicate, Ref } from "effect"
+import { TestClock } from "effect/testing"
+import type { Item, ItemEvent, Notice, Sink, Source } from "../src/index.js"
+import { makeMemoryStore, runOnce, SinkFailed, Sinks, SourceFailed, Sources, StateStore } from "../src/index.js"
+
+const event = (id: string, at: number, text: string, byMe = false): ItemEvent => ({ id, at, byMe, text })
+const pr = (events: ReadonlyArray<ItemEvent>): Item => ({
+  key: "repo#1",
+  title: "Fix login",
+  url: "https://example.test/pr/1",
+  events
+})
+
+type Reply = ReadonlyArray<Item> | SourceFailed
+
+/** A source that answers each pass with the next scripted reply, and a sink that records or fails. */
+const harness = Effect.gen(function*() {
+  const replies = yield* Ref.make<ReadonlyArray<Reply>>([])
+  const shown = yield* Ref.make<ReadonlyArray<Notice>>([])
+  const sinkDown = yield* Ref.make(false)
+  const store = yield* makeMemoryStore()
+  const source: Source = {
+    name: "fake",
+    poll: Ref.modify(replies, ([next, ...rest]) => [next ?? [], rest]).pipe(
+      Effect.flatMap((reply) => Predicate.isTagged(reply, "SourceFailed") ? Effect.fail(reply) : Effect.succeed(reply))
+    )
+  }
+  const sink: Sink = {
+    name: "recorder",
+    deliver: (notice) =>
+      Effect.flatMap(Ref.get(sinkDown), (down) =>
+        down
+          ? Effect.fail(new SinkFailed({ sink: "recorder", detail: "down" }))
+          : Ref.update(shown, (all) => [...all, notice]))
+  }
+  const plug = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provideService(StateStore, store),
+      Effect.provideService(Sources, [source]),
+      Effect.provideService(Sinks, [sink])
+    )
+  /** Runs one pass at `now` answering `reply`, and returns the lines shown in that pass. */
+  const pass = (now: number, reply: Reply) =>
+    Effect.gen(function*() {
+      yield* TestClock.setTime(now)
+      yield* Ref.set(replies, [reply])
+      const before = (yield* Ref.get(shown)).length
+      yield* runOnce()
+      return (yield* Ref.get(shown)).slice(before).flatMap((notice) => notice.lines)
+    })
+  return { pass, plug, sinkDown }
+})
+
+const scenario = <A, E>(
+  body: (h: Effect.Success<typeof harness>) => Effect.Effect<A, E, Sources | Sinks | StateStore>
+) =>
+  Effect.gen(function*() {
+    const h = yield* harness
+    return yield* h.plug(body(h))
+  })
+
+describe("runOnce", () => {
+  it.effect("the first read learns what exists and tells nothing", () =>
+    scenario(({ pass }) =>
+      Effect.gen(function*() {
+        expect(yield* pass(1000, [pr([event("c1", 500, "old comment")])])).toEqual([])
+      })
+    ))
+
+  it.effect("a new event is told once, and a repeat poll is silent", () =>
+    scenario(({ pass }) =>
+      Effect.gen(function*() {
+        yield* pass(1000, [pr([])])
+        const items = [pr([event("c1", 1500, "Ann: looks good")])]
+        expect(yield* pass(2000, items)).toEqual(["Ann: looks good"])
+        expect(yield* pass(3000, items)).toEqual([])
+      })
+    ))
+
+  it.effect("the reader's own comment is never told", () =>
+    scenario(({ pass }) =>
+      Effect.gen(function*() {
+        yield* pass(1000, [pr([])])
+        expect(yield* pass(2000, [pr([event("c1", 1500, "me: done", true)])])).toEqual([])
+      })
+    ))
+
+  it.effect("an item entering scope tells only what happened after the last good read", () =>
+    scenario(({ pass }) =>
+      Effect.gen(function*() {
+        yield* pass(1000, [])
+        const lines = yield* pass(2000, [pr([event("c0", 400, "ancient"), event("c1", 1500, "Bob: review?")])])
+        expect(lines).toEqual(["Bob: review?"])
+      })
+    ))
+
+  it.effect("a notice no sink took is offered again next pass", () =>
+    scenario(({ pass, sinkDown }) =>
+      Effect.gen(function*() {
+        yield* pass(1000, [pr([])])
+        const items = [pr([event("c1", 1500, "Ann: approved")])]
+        yield* Ref.set(sinkDown, true)
+        expect(yield* pass(2000, items)).toEqual([])
+        yield* Ref.set(sinkDown, false)
+        expect(yield* pass(3000, items)).toEqual(["Ann: approved"])
+        expect(yield* pass(4000, items)).toEqual([])
+      })
+    ))
+
+  it.effect("a broken source alerts once per cause and keeps its baseline", () =>
+    scenario(({ pass }) =>
+      Effect.gen(function*() {
+        yield* pass(1000, [])
+        const expired = new SourceFailed({
+          source: "fake",
+          reason: "auth",
+          detail: "session expired",
+          fix: "log in again"
+        })
+        expect(yield* pass(2000, expired)).toEqual(["session expired", "log in again"])
+        expect(yield* pass(3000, expired)).toEqual([])
+        const lines = yield* pass(4000, [pr([event("c1", 2500, "Ann: during the outage")])])
+        expect(lines).toEqual(["Ann: during the outage"])
+      })
+    ))
+
+  it.effect("many new events fold into five lines, oldest counted", () =>
+    scenario(({ pass }) =>
+      Effect.gen(function*() {
+        yield* pass(1000, [pr([])])
+        const events = Array.from({ length: 7 }, (_, i) => event(`c${i}`, 1100 + i, `line ${i}`))
+        expect(yield* pass(2000, [pr(events)])).toEqual(["…and 3 earlier", "line 3", "line 4", "line 5", "line 6"])
+      })
+    ))
+})

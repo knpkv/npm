@@ -1,0 +1,97 @@
+/**
+ * A Jira issue as the notifier sees it, and the events it tells.
+ *
+ * **Mental model**
+ *
+ * - On an issue assigned to the reader every comment, status change and reassignment is an event.
+ * - On one they only report or watch, only comments that mention them are events: being in the
+ *   conversation is what makes a ticket theirs to hear about.
+ * - Event ids are Jira's own comment and changelog ids, so they are stable across reads.
+ * - Comment bodies arrive as rich text and are flattened at decoding: a banner needs the text and the
+ *   accounts it mentions, nothing else.
+ *
+ * @module
+ */
+import type { Item, ItemEvent } from "@knpkv/notify-core"
+
+/** Characters of a comment shown in a banner line. */
+export const COMMENT_PREVIEW = 140
+
+/** One comment, flattened. */
+export interface Comment {
+  readonly id: string
+  readonly authorId: string | undefined
+  readonly authorName: string
+  readonly created: string
+  readonly text: string
+  /** Account ids the comment mentions. */
+  readonly mentions: ReadonlyArray<string>
+}
+
+/** One changelog entry, reduced to what is told. */
+export interface Change {
+  readonly id: string
+  readonly authorId: string | undefined
+  readonly authorName: string
+  readonly created: string
+  readonly items: ReadonlyArray<{
+    readonly field: string
+    readonly from: string | undefined
+    readonly to: string | undefined
+    readonly toId: string | undefined
+  }>
+}
+
+/** An issue as read: who it is assigned to, its comments and its recent changelog. */
+export interface Issue {
+  readonly key: string
+  readonly summary: string
+  readonly assigneeId: string | undefined
+  readonly comments: ReadonlyArray<Comment>
+  readonly changes: ReadonlyArray<Change>
+}
+
+const preview = (text: string): string =>
+  text.length <= COMMENT_PREVIEW ? text : `${text.slice(0, COMMENT_PREVIEW - 1)}…`
+
+const commentEvents = (issue: Issue, me: string, assigned: boolean): ReadonlyArray<ItemEvent> =>
+  issue.comments.flatMap((comment) => {
+    const mentioned = comment.mentions.includes(me)
+    if (!assigned && !mentioned) return []
+    const verb = mentioned ? " mentioned you" : ""
+    return [{
+      id: `comment:${comment.id}`,
+      at: Date.parse(comment.created),
+      byMe: comment.authorId === me,
+      text: `${comment.authorName}${verb}: ${preview(comment.text)}`
+    }]
+  })
+
+const changeEvents = (issue: Issue, me: string): ReadonlyArray<ItemEvent> =>
+  issue.changes.flatMap((change) =>
+    change.items.flatMap((item): ReadonlyArray<ItemEvent> => {
+      const base = { at: Date.parse(change.created), byMe: change.authorId === me }
+      if (item.field === "status") {
+        return [{
+          ...base,
+          id: `change:${change.id}:status`,
+          text: `${change.authorName}: ${item.from ?? "?"} → ${item.to ?? "?"}`
+        }]
+      }
+      if (item.field === "assignee" && item.toId === me) {
+        return [{ ...base, id: `change:${change.id}:assignee`, text: `${change.authorName} assigned it to you` }]
+      }
+      return []
+    })
+  )
+
+/** The issue as an item for the account `me`, linked under `site` (such as `https://x.atlassian.net`). */
+export const itemOf = (issue: Issue, me: string, site: string): Item => {
+  const assigned = issue.assigneeId === me
+  return {
+    key: issue.key,
+    title: `${issue.key} ${issue.summary}`.trim(),
+    url: `${site.replace(/\/+$/u, "")}/browse/${issue.key}`,
+    events: [...commentEvents(issue, me, assigned), ...(assigned ? changeEvents(issue, me) : [])]
+  }
+}

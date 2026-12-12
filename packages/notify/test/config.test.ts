@@ -1,0 +1,70 @@
+/**
+ * The config file is the plug board: it must reject what no plugin understands, and a secret must come
+ * only from the place the file names, never from the file itself.
+ */
+import { NodeServices } from "@effect/platform-node"
+import { describe, expect, it, layer } from "@effect/vitest"
+import { ConfigProvider, Effect, FileSystem, Redacted } from "effect"
+import { loadConfig, readSecret } from "../src/Config.js"
+import { describePass } from "../src/Report.js"
+
+const writeTemp = (name: string, text: string) =>
+  Effect.gen(function*() {
+    const fs = yield* FileSystem.FileSystem
+    const dir = yield* fs.makeTempDirectoryScoped()
+    const file = `${dir}/${name}`
+    yield* fs.writeFileString(file, text)
+    return file
+  })
+
+const jira = {
+  type: "jira",
+  site: "https://example.atlassian.net",
+  email: "someone@example.com",
+  token: { env: "JIRA_API_TOKEN" }
+}
+
+layer(NodeServices.layer)("config", (it) => {
+  it.effect("reads sources and sinks by type", () =>
+    Effect.gen(function*() {
+      const file = yield* writeTemp("config.json", JSON.stringify({ sources: [jira], sinks: [{ type: "macos" }] }))
+      const config = yield* loadConfig(file)
+      expect(config.sources.map((source) => source.type)).toEqual(["jira"])
+      expect(config.sinks.map((sink) => sink.type)).toEqual(["macos"])
+    }).pipe(Effect.scoped))
+
+  it.effect("an unknown plugin type is ConfigInvalid", () =>
+    Effect.gen(function*() {
+      const file = yield* writeTemp("config.json", JSON.stringify({ sources: [{ type: "fax" }], sinks: [] }))
+      const error = yield* Effect.flip(loadConfig(file))
+      expect(error._tag).toBe("ConfigInvalid")
+    }).pipe(Effect.scoped))
+
+  it.effect("reads a token from the named variable", () =>
+    Effect.gen(function*() {
+      const token = yield* readSecret({ env: "JIRA_API_TOKEN" })
+      expect(Redacted.value(token)).toBe("t0ken")
+    }).pipe(
+      Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({ JIRA_API_TOKEN: "t0ken" }))
+    ))
+
+  it.effect("reads a token file without its newline, and an empty one is missing", () =>
+    Effect.gen(function*() {
+      const file = yield* writeTemp("token", "t0ken\n")
+      expect(Redacted.value(yield* readSecret({ file }))).toBe("t0ken")
+      const empty = yield* writeTemp("empty", "\n")
+      const error = yield* Effect.flip(readSecret({ file: empty }))
+      expect(error).toMatchObject({ _tag: "SecretMissing", where: empty })
+    }).pipe(Effect.scoped))
+})
+
+describe("describePass", () => {
+  it("logs what was told, what failed and the delivery count", () => {
+    expect(describePass({
+      notices: [{ source: "jira", key: "ABC-1", title: "ABC-1 Fix", lines: ["Ann: hi", "Bob: ok"], url: "u" }],
+      delivered: 1,
+      sinkFailures: [],
+      sourceFailures: []
+    }, false)).toEqual(["told jira ABC-1 Fix: Ann: hi | Bob: ok", "1/1 delivered"])
+  })
+})

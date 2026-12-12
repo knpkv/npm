@@ -1,0 +1,89 @@
+/**
+ * One pass: read every source, decide, deliver, remember. Meant to be started on a timer (launchd
+ * `StartInterval`, a systemd timer) and exit, so a crash costs one pass and no loop needs supervising.
+ *
+ * **Mental model**
+ *
+ * - Sources are read concurrently, and one failing never stops the others: it becomes an alert.
+ * - Each notice goes to every sink; it counts as delivered only when all of them took it.
+ * - The state is saved after delivery. A `dryRun` delivers nothing and saves nothing, so it can be run
+ *   beside a live notifier to see what the next pass would tell.
+ *
+ * @module
+ */
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import * as Result from "effect/Result"
+import { noticeId, plan } from "./Engine.js"
+import type { Notice, Observation, SinkFailed, SourceFailed } from "./Model.js"
+import { Sinks } from "./Sink.js"
+import { Sources } from "./Source.js"
+import { StateStore } from "./State.js"
+
+/** What a pass did. */
+export interface PassReport {
+  readonly notices: ReadonlyArray<Notice>
+  readonly delivered: number
+  readonly sinkFailures: ReadonlyArray<SinkFailed>
+  readonly sourceFailures: ReadonlyArray<SourceFailed>
+}
+
+/** Options for {@link runOnce}. */
+export interface RunOptions {
+  readonly dryRun?: boolean | undefined
+}
+
+const observeAll = Effect.gen(function*() {
+  const sources = yield* Sources
+  return yield* Effect.forEach(
+    sources,
+    (source) =>
+      source.poll.pipe(
+        Effect.match({
+          onSuccess: (items): Observation => ({ _tag: "Read", source: source.name, items }),
+          onFailure: (failure): Observation => ({ _tag: "Unread", source: source.name, failure })
+        })
+      ),
+    { concurrency: "unbounded" }
+  )
+})
+
+const deliverAll = (notices: ReadonlyArray<Notice>) =>
+  Effect.gen(function*() {
+    const sinks = yield* Sinks
+    const outcomes = yield* Effect.forEach(notices, (notice) =>
+      Effect.map(
+        Effect.forEach(sinks, (sink) => Effect.result(sink.deliver(notice))),
+        (results) => ({
+          id: noticeId(notice),
+          failed: results.flatMap((result) => Result.isFailure(result) ? [result.failure] : [])
+        })
+      ))
+    return {
+      delivered: new Set(outcomes.flatMap(({ failed, id }) => failed.length === 0 ? [id] : [])),
+      failures: outcomes.flatMap(({ failed }) => failed)
+    }
+  })
+
+/** Runs one pass. Fails only when the state cannot be loaded or saved. */
+export const runOnce = Effect.fn("notify.runOnce")(function*(options: RunOptions = {}) {
+  const store = yield* StateStore
+  const state = yield* store.load
+  const now = yield* Clock.currentTimeMillis
+  const observations = yield* observeAll
+  const decided = plan(state, observations, now)
+  const sourceFailures = observations.flatMap((observation) =>
+    observation._tag === "Unread" ? [observation.failure] : []
+  )
+  if (options.dryRun === true) {
+    return { notices: decided.notices, delivered: 0, sinkFailures: [], sourceFailures } satisfies PassReport
+  }
+  const { delivered, failures } = yield* deliverAll(decided.notices)
+  yield* store.save(decided.commit(delivered))
+  return {
+    notices: decided.notices,
+    delivered: delivered.size,
+    sinkFailures: failures,
+    sourceFailures
+  } satisfies PassReport
+})
