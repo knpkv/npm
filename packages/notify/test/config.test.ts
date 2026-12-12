@@ -1,11 +1,14 @@
 /**
  * The config file is the plug board: it must reject what no plugin understands, and a secret must come
- * only from the place the file names, never from the file itself.
+ * only from the place the file names, never from the file itself. A secret that is missing breaks only
+ * its own source, which is told once like any other broken source.
  */
-import { NodeServices } from "@effect/platform-node"
+import { NodeHttpClient, NodeServices } from "@effect/platform-node"
 import { describe, expect, it, layer } from "@effect/vitest"
-import { ConfigProvider, Effect, FileSystem, Redacted } from "effect"
-import { loadConfig, readSecret } from "../src/Config.js"
+import * as AwsClientConfig from "@knpkv/codecommit-core/AwsClientConfig.js"
+import { CodeCommitActivityClient, CodeCommitReadClient } from "@knpkv/codecommit-core/ReadClient.js"
+import { ConfigProvider, Effect, FileSystem, Layer, Redacted } from "effect"
+import { buildSources, loadConfig, readSecret, SecretUnreadable, withoutSecret } from "../src/Config.js"
 import { describePass } from "../src/Report.js"
 
 const writeTemp = (name: string, text: string) =>
@@ -24,7 +27,17 @@ const jira = {
   token: { env: "JIRA_API_TOKEN" }
 }
 
-layer(NodeServices.layer)("config", (it) => {
+// The clients buildSources needs; a codecommit source only reaches AWS when it polls.
+const clients = Layer.mergeAll(
+  NodeServices.layer,
+  NodeHttpClient.layerUndici,
+  CodeCommitActivityClient.live.pipe(
+    Layer.provideMerge(CodeCommitReadClient.live),
+    Layer.provide(Layer.mergeAll(AwsClientConfig.Default, NodeHttpClient.layerUndici))
+  )
+)
+
+layer(clients)("config", (it) => {
   it.effect("reads sources and sinks by type", () =>
     Effect.gen(function*() {
       const file = yield* writeTemp("config.json", JSON.stringify({ sources: [jira], sinks: [{ type: "macos" }] }))
@@ -82,6 +95,29 @@ layer(NodeServices.layer)("config", (it) => {
       const gone = yield* Effect.flip(readSecret({ file: `${dir}/absent` }))
       expect(gone).toMatchObject({ _tag: "SecretMissing", where: `${dir}/absent` })
     }).pipe(Effect.scoped))
+
+  it.effect("a missing token is one failing source named for it, not a failed run", () =>
+    Effect.gen(function*() {
+      const file = yield* writeTemp("config.json", JSON.stringify({ sources: [jira], sinks: [{ type: "macos" }] }))
+      const [source, ...rest] = yield* buildSources(yield* loadConfig(file))
+      expect(rest).toEqual([])
+      expect(source?.name).toBe("jira")
+      if (source === undefined) return
+      const failure = yield* Effect.flip(source.poll({ keys: [] }))
+      expect(failure).toMatchObject({
+        _tag: "SourceFailed",
+        source: "jira",
+        reason: "secret",
+        fix: "Provide the token in env JIRA_API_TOKEN"
+      })
+    }).pipe(Effect.scoped, Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({}))))
+
+  it.effect("an unreadable token file is a failing source that says what to fix", () =>
+    Effect.gen(function*() {
+      const source = withoutSecret("jira", new SecretUnreadable({ file: "/run/token", detail: "permission denied" }))
+      const failure = yield* Effect.flip(source.poll({ keys: [] }))
+      expect(failure).toMatchObject({ reason: "secret", fix: "Let this user read /run/token" })
+    }))
 
   it.effect("reads a token from the named variable", () =>
     Effect.gen(function*() {

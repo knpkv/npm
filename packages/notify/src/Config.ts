@@ -24,6 +24,7 @@ import {
   type CodeCommitReadClient
 } from "@knpkv/codecommit-core/ReadClient.js"
 import { makeCodeCommitSources } from "@knpkv/notify-codecommit"
+import { SourceFailed } from "@knpkv/notify-core"
 import type { Sink, Source } from "@knpkv/notify-core"
 import { makeJiraSource } from "@knpkv/notify-jira"
 import { makeMacosSink } from "@knpkv/notify-macos"
@@ -134,10 +135,32 @@ export const readSecret = Effect.fn("notify.readSecret")(function*(ref: SecretRe
   return Redacted.make(value)
 })
 
-/** What building a source can fail with and needs: secrets read from disk, HTTP, the CodeCommit clients. */
+/**
+ * A source whose secret could not be read: every poll fails with reason `secret`, so it is told once
+ * like any other broken source while the other sources keep working, and it recovers on the first run
+ * that finds the secret.
+ */
+export const withoutSecret = (source: string, error: SecretMissing | SecretUnreadable): Source => {
+  const failure = error._tag === "SecretMissing"
+    ? new SourceFailed({
+      source,
+      reason: "secret",
+      detail: `No token: ${error.where} is empty or missing`,
+      fix: `Provide the token in ${error.where}`
+    })
+    : new SourceFailed({
+      source,
+      reason: "secret",
+      detail: `Token file ${error.file} cannot be read: ${error.detail}`,
+      fix: `Let this user read ${error.file}`
+    })
+  return { name: source, poll: () => Effect.fail(failure) }
+}
+
+/** What building a source needs: secrets read from disk, HTTP, the CodeCommit clients. It cannot fail. */
 type SourceBuild = Effect.Effect<
   ReadonlyArray<Source>,
-  SecretMissing | SecretUnreadable,
+  never,
   FileSystem.FileSystem | HttpClient.HttpClient | CodeCommitReadClient | CodeCommitActivityClient
 >
 
@@ -151,7 +174,13 @@ const buildSource = (entry: NotifyConfig["sources"][number]): SourceBuild => {
           email: entry.email,
           apiToken,
           lookbackHours: entry.lookbackHours
-        }).pipe(Effect.map((source) => [source])))
+        })).pipe(
+          Effect.catchTags({
+            SecretMissing: (error) => Effect.succeed(withoutSecret(entry.name ?? "jira", error)),
+            SecretUnreadable: (error) => Effect.succeed(withoutSecret(entry.name ?? "jira", error))
+          }),
+          Effect.map((source) => [source])
+        )
     case "codecommit":
       return makeCodeCommitSources({ name: entry.name, accounts: entry.accounts })
   }
