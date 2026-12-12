@@ -227,14 +227,31 @@ describe("CodeCommitActivityClient", () => {
       assert.strictEqual(failure?.operation, "describe-pull-request-events")
     }))
 
-  it.effect("rejects an event type CodeCommit has not documented instead of dropping it", () =>
+  it.effect("keeps an event type CodeCommit adds later as Unknown instead of failing or dropping it", () =>
     Effect.gen(function*() {
-      const failure = yield* failureOf(run(
+      const page = yield* run(
         {
           describePullRequestEventsPage: () =>
             Effect.succeed({
               pullRequestEvents: [{ eventDate: at(1), pullRequestEventType: "PULL_REQUEST_LABELLED", actorArn: alice }]
             })
+        },
+        CodeCommitActivityClient.use((client) =>
+          client.listPullRequestEventsPage({ account, pullRequestId: "42", nextToken: null })
+        )
+      )
+      const event = page.events[0]
+      assert.strictEqual(event?._tag, "Unknown")
+      assert.strictEqual(event?._tag === "Unknown" ? event.eventType : undefined, "PULL_REQUEST_LABELLED")
+      assert.strictEqual(event?.actorArn, alice)
+    }))
+
+  it.effect("rejects an event without a type", () =>
+    Effect.gen(function*() {
+      const failure = yield* failureOf(run(
+        {
+          describePullRequestEventsPage: () =>
+            Effect.succeed({ pullRequestEvents: [{ eventDate: at(1), pullRequestEventType: " ", actorArn: alice }] })
         },
         CodeCommitActivityClient.use((client) =>
           client.listPullRequestEventsPage({ account, pullRequestId: "42", nextToken: null })
@@ -370,6 +387,23 @@ describe("CodeCommitActivityClient", () => {
       ))
       assert.instanceOf(failure, CodeCommitMalformedResponseError)
       assert.strictEqual(failure?.operation, "get-comments-for-pull-request")
+    }))
+
+  it.effect("rejects a comment page longer than the requested page size", () =>
+    Effect.gen(function*() {
+      const comments = Array.from({ length: 101 }, (_, index) => ({
+        commentId: `c${index}`,
+        content: "x",
+        creationDate: at(1),
+        lastModifiedDate: at(1)
+      }))
+      const failure = yield* failureOf(run(
+        { getCommentsForPullRequestPage: () => Effect.succeed({ commentsForPullRequestData: [{ comments }] }) },
+        CodeCommitActivityClient.use((client) =>
+          client.listPullRequestCommentsPage({ account, pullRequestId: "42", nextToken: null })
+        )
+      ))
+      assert.instanceOf(failure, CodeCommitMalformedResponseError)
     }))
 
   it.effect("streams every repository name across pages", () =>

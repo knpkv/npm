@@ -46,17 +46,9 @@ const OptionalNonEmpty = Schema.optional(Schema.String.check(Schema.isTrimmed(),
 
 const RawPullRequestEvent = Schema.Struct({
   eventDate: Schema.Date,
-  pullRequestEventType: Schema.Literals([
-    "PULL_REQUEST_CREATED",
-    "PULL_REQUEST_STATUS_CHANGED",
-    "PULL_REQUEST_SOURCE_REFERENCE_UPDATED",
-    "PULL_REQUEST_MERGE_STATE_CHANGED",
-    "PULL_REQUEST_APPROVAL_RULE_CREATED",
-    "PULL_REQUEST_APPROVAL_RULE_UPDATED",
-    "PULL_REQUEST_APPROVAL_RULE_DELETED",
-    "PULL_REQUEST_APPROVAL_RULE_OVERRIDDEN",
-    "PULL_REQUEST_APPROVAL_STATE_CHANGED"
-  ]),
+  // Any type is accepted here: one CodeCommit adds later decodes as `Unknown` instead of
+  // failing the whole stream; the known types below still require their metadata.
+  pullRequestEventType: Schema.String.check(Schema.isTrimmed(), Schema.isNonEmpty()),
   actorArn: OptionalNonEmpty,
   pullRequestCreatedEventMetadata: Schema.optional(Schema.Struct({
     repositoryName: OptionalNonEmpty,
@@ -109,14 +101,17 @@ const RawComment = Schema.Struct({
 })
 
 const RawCommentsPage = Schema.Struct({
-  commentsForPullRequestData: Schema.optional(Schema.Array(Schema.Struct({
-    location: Schema.optional(Schema.Struct({
-      filePath: Schema.String.check(Schema.isNonEmpty()),
-      filePosition: Schema.optional(Schema.Int),
-      relativeFileVersion: Schema.optional(Schema.Literals(["BEFORE", "AFTER"]))
-    })),
-    comments: Schema.optional(Schema.Array(RawComment))
-  }))),
+  // A page holds at most the requested number of comments, so neither list can be longer.
+  commentsForPullRequestData: Schema.optional(
+    Schema.Array(Schema.Struct({
+      location: Schema.optional(Schema.Struct({
+        filePath: Schema.String.check(Schema.isNonEmpty()),
+        filePosition: Schema.optional(Schema.Int),
+        relativeFileVersion: Schema.optional(Schema.Literals(["BEFORE", "AFTER"]))
+      })),
+      comments: Schema.optional(Schema.Array(RawComment).check(Schema.isMaxLength(PROVIDER_PAGE_LIMIT)))
+    })).check(Schema.isMaxLength(PROVIDER_PAGE_LIMIT))
+  ),
   nextToken: OptionalNonEmpty
 })
 
@@ -192,6 +187,8 @@ const eventCaseInput = (pullRequestId: string, raw: RawPullRequestEvent) => {
         revisionId: raw.approvalStateChangedEventMetadata?.revisionId,
         approvalStatus: raw.approvalStateChangedEventMetadata?.approvalStatus
       }
+    default:
+      return { _tag: "Unknown", ...common, eventType: raw.pullRequestEventType }
   }
 }
 

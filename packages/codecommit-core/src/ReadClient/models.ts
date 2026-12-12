@@ -190,8 +190,9 @@ const PullRequestEventFields = {
 
 /**
  * One pull-request event from DescribePullRequestEvents, tagged by what happened.
- * Every CodeCommit event type has its own case; a type CodeCommit adds later fails decoding
- * as `CodeCommitMalformedResponseError` rather than being dropped.
+ * Every CodeCommit event type has its own case. A type CodeCommit adds later decodes as
+ * `Unknown`, carrying the provider's `eventType`, so a new type neither breaks the stream nor
+ * disappears; a known type missing its metadata still fails as `CodeCommitMalformedResponseError`.
  */
 export const CodeCommitPullRequestEvent = Schema.TaggedUnion({
   Created: {
@@ -227,7 +228,8 @@ export const CodeCommitPullRequestEvent = Schema.TaggedUnion({
     ...PullRequestEventFields,
     revisionId: NonEmptyString,
     approvalStatus: Schema.Literals(["APPROVE", "REVOKE"])
-  }
+  },
+  Unknown: { ...PullRequestEventFields, eventType: NonEmptyString }
 }).annotate({ identifier: "CodeCommitPullRequestEvent" })
 
 /** Decoded pull-request event. */

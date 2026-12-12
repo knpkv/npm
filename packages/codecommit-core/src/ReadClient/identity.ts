@@ -1,10 +1,11 @@
 /**
- * Exact caller matching for CodeCommit identities given as ARNs.
+ * Caller matching for CodeCommit identities: who authored a pull request, and whose approval an
+ * approval rule's pool counts.
  *
- * Stricter than `Domain.identityMatches`, which compares username tails only: here both the
- * account and the session (or user) name must match, so the same SSO user in another account is
- * not the caller. Role-wide pool entries (`arn:aws:sts::123:assumed-role/Role/*`) and a bare `*`
- * name nobody in particular, so they never match.
+ * The two questions follow different rules. Authorship compares account and session (or user)
+ * name, so a session under another role is still the same person. Pool membership follows
+ * CodeCommit's approval pool syntax, where a fully qualified entry pins the role and a wildcard
+ * widens it.
  *
  * @category Read client
  * @module
@@ -12,25 +13,47 @@
 
 interface ParsedIdentity {
   readonly accountId: string
+  /** The resource after the principal type: `<user>`, `<federated-user>` or `<role>/<session>`. */
+  readonly resource: string
   readonly name: string
 }
 
-// arn:<partition>:<service>:<region>:<account>:<resource>, where the resource is
-// `assumed-role/<role>/<session>`, `user/<path>/<name>` or `role/<name>`; the last segment names
-// who it is.
+// arn:<partition>:<service>:<region>:<account>:<type>/<path...>/<name>. An IAM user's path
+// segments are dropped; an assumed role keeps `<role>/<session>`, as CodeCommit names it.
 const parseIdentityArn = (arn: string): ParsedIdentity | null => {
   const parts = arn.trim().split(":")
   if (parts.length < 6 || parts[0] !== "arn") return null
   const accountId = parts[4] ?? ""
-  const resource = parts.slice(5).join(":")
-  const name = resource.split("/").at(-1) ?? ""
-  if (accountId === "" || name === "" || name === "*") return null
-  return { accountId, name: name.toLowerCase() }
+  const segments = parts.slice(5).join(":").split("/")
+  const type = segments[0] ?? ""
+  const name = segments.at(-1) ?? ""
+  if (accountId === "" || name === "" || name === "*" || segments.length < 2) return null
+  const resource = type === "assumed-role" ? segments.slice(1).join("/") : name
+  return { accountId, resource, name }
 }
+
+// `*` matches any run of characters, including `/` and none; everything else is literal.
+const globMatches = (pattern: string, value: string): boolean => {
+  const pieces = pattern.split("*")
+  const first = pieces[0] ?? ""
+  const last = pieces.at(-1) ?? ""
+  if (pieces.length === 1) return pattern === value
+  if (!value.startsWith(first) || value.length < first.length + last.length) return false
+  let cursor = first.length
+  for (const piece of pieces.slice(1, -1)) {
+    const found = value.indexOf(piece, cursor)
+    if (found === -1) return false
+    cursor = found + piece.length
+  }
+  return value.endsWith(last) && value.length - last.length >= cursor
+}
+
+const approversPrefix = "CodeCommitApprovers:"
 
 /**
  * Whether `arn` is the caller: same account and same session or user name (case-insensitive,
- * as IAM names are). Non-ARN values, wildcards and malformed ARNs are never the caller.
+ * as IAM names are). Non-ARN values, wildcards and malformed ARNs are never the caller. Use it
+ * for authorship; pool membership is {@link isInApprovalPool}.
  *
  * @example
  * ```typescript
@@ -43,7 +66,32 @@ const parseIdentityArn = (arn: string): ParsedIdentity | null => {
 export const isCaller = (callerArn: string, arn: string): boolean => {
   const caller = parseIdentityArn(callerArn)
   const other = parseIdentityArn(arn)
-  return caller !== null && other !== null && caller.accountId === other.accountId && caller.name === other.name
+  return caller !== null && other !== null && caller.accountId === other.accountId &&
+    caller.name.toLowerCase() === other.name.toLowerCase()
+}
+
+/**
+ * Whether an approval pool entry counts the caller's approval, following CodeCommit's pool syntax:
+ *
+ * - a fully qualified ARN, with `*` wildcards, is matched against the whole caller ARN, so
+ *   `arn:aws:sts::<acct>:assumed-role/Dev/*` counts every session of `Dev` and
+ *   `assumed-role/Dev/alice` does not count `assumed-role/Admin/alice`;
+ * - `CodeCommitApprovers:<acct>:<resource>` needs the caller's account and matches `<resource>`,
+ *   with `*` wildcards, against the IAM or federated user name, or `<role>/<session>` for an
+ *   assumed role. A bare name therefore does not count an assumed-role session; `*alice` or
+ *   `Dev/alice` does.
+ *
+ * Matching is case-sensitive, as ARNs are. Approval rules don't count other accounts.
+ */
+export const isInApprovalPool = (callerArn: string, member: string): boolean => {
+  const caller = parseIdentityArn(callerArn)
+  if (caller === null) return false
+  const entry = member.trim()
+  if (!entry.startsWith(approversPrefix)) return globMatches(entry, callerArn.trim())
+  const rest = entry.slice(approversPrefix.length)
+  const separator = rest.indexOf(":")
+  if (separator === -1) return false
+  return rest.slice(0, separator) === caller.accountId && globMatches(rest.slice(separator + 1), caller.resource)
 }
 
 /** How the caller relates to a pull request. */
@@ -51,7 +99,8 @@ export type PullRequestRelation = "author" | "reviewer" | "none"
 
 /**
  * The caller's relation to a pull request: `author` when they opened it, `reviewer` when an
- * approval rule names them in its pool, otherwise `none`. Author wins over reviewer.
+ * approval rule's pool counts their approval (wildcard pools included), otherwise `none`. Author
+ * wins over reviewer.
  */
 export const relationOf = (
   callerArn: string,
@@ -61,7 +110,9 @@ export const relationOf = (
   }
 ): PullRequestRelation => {
   if (pullRequest.authorArn !== null && isCaller(callerArn, pullRequest.authorArn)) return "author"
-  return pullRequest.approvalRules.some((rule) => rule.poolMemberArns.some((member) => isCaller(callerArn, member)))
+  return pullRequest.approvalRules.some((rule) =>
+      rule.poolMemberArns.some((member) => isInApprovalPool(callerArn, member))
+    )
     ? "reviewer"
     : "none"
 }

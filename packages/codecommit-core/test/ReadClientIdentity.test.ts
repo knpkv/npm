@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 
-import { isCaller, relationOf } from "../src/ReadClient/identity.js"
+import { isCaller, isInApprovalPool, relationOf } from "../src/ReadClient/identity.js"
 
 const caller = "arn:aws:sts::123456789012:assumed-role/AWSReservedSSO_Developer_abc/Alice@Example.com"
 
@@ -25,6 +25,53 @@ describe("isCaller", () => {
   })
 })
 
+describe("isInApprovalPool", () => {
+  const sso = "arn:aws:sts::123456789012:assumed-role/AWSReservedSSO_Developer_abc/Alice@Example.com"
+  const user = "arn:aws:iam::123456789012:user/engineering/Mary_Major"
+  const federated = "arn:aws:sts::123456789012:federated-user/Mary_Major"
+
+  it("counts an exact fully qualified ARN, and nothing under another role or principal type", () => {
+    assert.isTrue(isInApprovalPool(sso, sso))
+    assert.isFalse(
+      isInApprovalPool("arn:aws:sts::123456789012:assumed-role/AWSReservedSSO_Admin_def/Alice@Example.com", sso)
+    )
+    assert.isFalse(isInApprovalPool("arn:aws:iam::123456789012:user/Alice@Example.com", sso))
+  })
+
+  it("counts every session of a role-wide wildcard ARN, in that account only", () => {
+    const team = "arn:aws:sts::123456789012:assumed-role/AWSReservedSSO_Developer_abc/*"
+    assert.isTrue(isInApprovalPool(sso, team))
+    assert.isFalse(isInApprovalPool(sso, "arn:aws:sts::123456789012:assumed-role/AWSReservedSSO_Admin_def/*"))
+    assert.isFalse(
+      isInApprovalPool("arn:aws:sts::999999999999:assumed-role/AWSReservedSSO_Developer_abc/Alice@Example.com", team)
+    )
+  })
+
+  it("matches CodeCommitApprovers names against IAM and federated users, not assumed-role sessions", () => {
+    assert.isTrue(isInApprovalPool(user, "CodeCommitApprovers:123456789012:Mary_Major"))
+    assert.isTrue(isInApprovalPool(federated, "CodeCommitApprovers:123456789012:Mary_Major"))
+    assert.isFalse(isInApprovalPool(user, "CodeCommitApprovers:999999999999:Mary_Major"))
+    assert.isFalse(isInApprovalPool(sso, "CodeCommitApprovers:123456789012:Alice@Example.com"))
+  })
+
+  it("matches CodeCommitApprovers role/session names and wildcards against assumed-role sessions", () => {
+    assert.isTrue(isInApprovalPool(sso, "CodeCommitApprovers:123456789012:*Alice@Example.com"))
+    assert.isTrue(isInApprovalPool(sso, "CodeCommitApprovers:123456789012:AWSReservedSSO_Developer_abc/*"))
+    assert.isTrue(
+      isInApprovalPool(sso, "CodeCommitApprovers:123456789012:AWSReservedSSO_Developer_abc/Alice@Example.com")
+    )
+    assert.isFalse(isInApprovalPool(sso, "CodeCommitApprovers:123456789012:AWSReservedSSO_Admin_def/*"))
+    assert.isFalse(isInApprovalPool(sso, "CodeCommitApprovers:123456789012:*Bob@Example.com"))
+  })
+
+  it("counts a bare wildcard, and never a malformed entry or a non-ARN caller", () => {
+    assert.isTrue(isInApprovalPool(sso, "*"))
+    assert.isFalse(isInApprovalPool(sso, "CodeCommitApprovers:123456789012"))
+    assert.isFalse(isInApprovalPool(sso, "Alice@Example.com"))
+    assert.isFalse(isInApprovalPool("not-an-arn", "*"))
+  })
+})
+
 describe("relationOf", () => {
   const rule = (...poolMemberArns: ReadonlyArray<string>) => ({ poolMemberArns })
 
@@ -42,11 +89,21 @@ describe("relationOf", () => {
     )
   })
 
-  it("is none for role-wide pools, unknown authors and no rules", () => {
+  it("is reviewer when the caller's role is in a role-wide pool", () => {
     assert.strictEqual(
       relationOf(caller, {
         authorArn: null,
-        approvalRules: [rule("arn:aws:sts::123456789012:assumed-role/AWSReservedSSO_Developer_abc/*", "*")]
+        approvalRules: [rule("arn:aws:sts::123456789012:assumed-role/AWSReservedSSO_Developer_abc/*")]
+      }),
+      "reviewer"
+    )
+  })
+
+  it("is none when the pool names the same session under another role, or there are no rules", () => {
+    assert.strictEqual(
+      relationOf(caller, {
+        authorArn: null,
+        approvalRules: [rule("arn:aws:sts::123456789012:assumed-role/AWSReservedSSO_Admin_def/Alice@Example.com")]
       }),
       "none"
     )
