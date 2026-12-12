@@ -4,22 +4,33 @@
  *
  * ```json
  * {
- *   "sources": [{ "type": "jira", "site": "https://your-team.atlassian.net", "email": "you@example.com",
- *                 "token": { "env": "JIRA_API_TOKEN" } }],
+ *   "sources": [
+ *     { "type": "jira", "site": "https://your-team.atlassian.net", "email": "you@example.com",
+ *       "token": { "env": "JIRA_API_TOKEN" } },
+ *     { "type": "codecommit", "accounts": [{ "profile": "work", "region": "eu-west-1" }] }
+ *   ],
  *   "sinks": [{ "type": "macos", "sound": "default" }]
  * }
  * ```
  *
  * Secrets are never in the file: a token is named by an environment variable or a file that holds it.
+ * CodeCommit reads its credentials from the named AWS profiles.
  *
  * @module
  */
+import {
+  type CodeCommitActivityClient,
+  CodeCommitReadAccount,
+  type CodeCommitReadClient
+} from "@knpkv/codecommit-core/ReadClient.js"
+import { makeCodeCommitSources } from "@knpkv/notify-codecommit"
 import type { Sink, Source } from "@knpkv/notify-core"
 import { makeJiraSource } from "@knpkv/notify-jira"
 import { makeMacosSink } from "@knpkv/notify-macos"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import type * as HttpClient from "effect/http/HttpClient"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 
@@ -40,6 +51,13 @@ export const JiraEntry = Schema.Struct({
   lookbackHours: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0)))
 })
 
+/** An AWS CodeCommit source: every repository of each profile and region listed. */
+export const CodeCommitEntry = Schema.Struct({
+  type: Schema.Literal("codecommit"),
+  name: Schema.optionalKey(Schema.String),
+  accounts: Schema.Array(CodeCommitReadAccount).check(Schema.isMinLength(1))
+})
+
 /** A macOS banner sink. */
 export const MacosEntry = Schema.Struct({
   type: Schema.Literal("macos"),
@@ -54,7 +72,7 @@ export const MacosEntry = Schema.Struct({
  */
 export const NotifyConfig = Schema.Struct({
   state: Schema.optionalKey(Schema.String),
-  sources: Schema.Array(Schema.Union([JiraEntry])),
+  sources: Schema.Array(Schema.Union([JiraEntry, CodeCommitEntry])),
   sinks: Schema.Array(Schema.Union([MacosEntry])).check(Schema.isMinLength(1))
 })
 export type NotifyConfig = typeof NotifyConfig.Type
@@ -116,21 +134,32 @@ export const readSecret = Effect.fn("notify.readSecret")(function*(ref: SecretRe
   return Redacted.make(value)
 })
 
-/** Builds every configured source. */
+/** What building a source can fail with and needs: secrets read from disk, HTTP, the CodeCommit clients. */
+type SourceBuild = Effect.Effect<
+  ReadonlyArray<Source>,
+  SecretMissing | SecretUnreadable,
+  FileSystem.FileSystem | HttpClient.HttpClient | CodeCommitReadClient | CodeCommitActivityClient
+>
+
+const buildSource = (entry: NotifyConfig["sources"][number]): SourceBuild => {
+  switch (entry.type) {
+    case "jira":
+      return Effect.flatMap(readSecret(entry.token), (apiToken) =>
+        makeJiraSource({
+          name: entry.name,
+          site: entry.site,
+          email: entry.email,
+          apiToken,
+          lookbackHours: entry.lookbackHours
+        }).pipe(Effect.map((source) => [source])))
+    case "codecommit":
+      return makeCodeCommitSources({ name: entry.name, accounts: entry.accounts })
+  }
+}
+
+/** Builds every configured source; a codecommit entry is one source per account. */
 export const buildSources = (config: NotifyConfig) =>
-  Effect.forEach(config.sources, (entry) => {
-    switch (entry.type) {
-      case "jira":
-        return Effect.flatMap(readSecret(entry.token), (apiToken) =>
-          makeJiraSource({
-            name: entry.name,
-            site: entry.site,
-            email: entry.email,
-            apiToken,
-            lookbackHours: entry.lookbackHours
-          }))
-    }
-  }).pipe(Effect.map((sources): ReadonlyArray<Source> => sources))
+  Effect.forEach(config.sources, buildSource).pipe(Effect.map((built) => built.flat()))
 
 /** Builds every configured sink. */
 export const buildSinks = (config: NotifyConfig) =>

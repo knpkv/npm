@@ -33,6 +33,21 @@ layer(NodeServices.layer)("config", (it) => {
       expect(config.sinks.map((sink) => sink.type)).toEqual(["macos"])
     }).pipe(Effect.scoped))
 
+  it.effect("a codecommit source names its accounts, and needs at least one", () =>
+    Effect.gen(function*() {
+      const codecommit = { type: "codecommit", accounts: [{ profile: "work", region: "eu-west-1" }] }
+      const file = yield* writeTemp(
+        "config.json",
+        JSON.stringify({ sources: [codecommit], sinks: [{ type: "macos" }] })
+      )
+      expect((yield* loadConfig(file)).sources).toEqual([codecommit])
+      const none = yield* writeTemp(
+        "none.json",
+        JSON.stringify({ sources: [{ ...codecommit, accounts: [] }], sinks: [{ type: "macos" }] })
+      )
+      expect((yield* Effect.flip(loadConfig(none)))._tag).toBe("ConfigInvalid")
+    }).pipe(Effect.scoped))
+
   it.effect("an unknown plugin type is ConfigInvalid", () =>
     Effect.gen(function*() {
       const file = yield* writeTemp(
