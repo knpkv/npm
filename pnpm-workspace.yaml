@@ -42,7 +42,8 @@ overrides:
   # GHSA-pm4m-ph32-ghv5 and GHSA-r3ph-w7gj-g6xm: js-yaml 5.0.0–5.4.0; keep direct consumers on 5.x
   js-yaml@>=5.0.0 <5.4.1: 5.4.2
   # GHSA-ghv9-86vm-4v8m and GHSA-m6qr-m48x-3xhh: cross-spawn 7.0.0-7.0.x (via eslint)
-  cross-spawn@>=7.0.0 <7.1.0: 7.1.0
+  # GHSA-w3gc-668g-rf8f: cross-spawn <7.1.1 (via eslint); keep 7.x
+  cross-spawn@>=7.0.0 <7.1.1: 7.1.1
   # GHSA-qwww-vcr4-c8h2: react-router 8.0.0–8.2.x RSC action CSRF
   # GHSA-2rq8-3rm6-2w8f and GHSA-qhgm-jj2j-75wj: react-router <8.5.1 SSR manifest DoS and turbo-stream prototype pollution; keep 8.x
   react-router@>=8.0.0 <8.5.1: 8.5.1
@@ -58,6 +59,9 @@ overrides:
   yaml: 2.9.1
   linkify-it@<=5.0.1: 5.0.2
   diff@>=6.0.0 <8.0.3: 8.0.3
+  # GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff: css-what <8.1.0 selector re-emission and nesting DoS.
+  # Docs-only path (svgo 4.1.0 and css-select 6 still ask for ^7); 8.x keeps the same exports and only drops the CJS build.
+  css-what@<8.1.0: 8.1.0
   # GHSA-j22f-vq7h-c4qm, GHSA-mcm9-63f2-9j32, GHSA-x5rw-q4pp-hg5g, GHSA-hx4r-w6wj-j8fg, GHSA-4q55-j62x-fr9h, GHSA-wf3x-273g-mvxv: devalue <=5.9.2 via astro; keep 5.x
   devalue@>=5.0.0 <5.9.3: 5.9.4
   # GHSA-p98j-92pf-mc4p, GHSA-cg2g-xh64-v4q7, GHSA-mrv2-3pqr-j5jr, GHSA-c6gr-qvv4-5v3f: dompurify <=3.4.16 via
@@ -80,7 +84,8 @@ overrides:
   # GHSA-qxr8-q827-836c: glob 13.0.5-14.0.5
   glob@>=9.0.0 <14.0.6: 14.0.6
   # GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75 and GHSA-cf2h-pxjq-68xw: minimatch 11.0.0-11.0.7 (via glob and eslint)
-  minimatch@>=11.0.0 <11.0.8: 11.0.8
+  # GHSA-3924-r96c-gp9w: minimatch 11.0.6-11.0.9 (via eslint); keep 11.x
+  minimatch@>=11.0.0 <11.0.10: 11.0.10
   # GHSA-6jpm-p5cq-9q44: terser <5.51.3 copies input source-map sourcesContent into output maps (via astro > vite)
   terser@>=5.0.0 <5.51.3: 5.51.3
   # GHSA-37g9-w4hg-h9qr: ws unbounded automatic pong responses exhaust memory; patched 7.5.14 (react-devtools-core) and 8.23.0
