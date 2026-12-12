@@ -28,4 +28,4 @@ Run `once` on a timer (launchd `StartInterval`, a systemd timer). It reads `$XDG
 }
 ```
 
-Secrets never go in the file: `token` names an environment variable (`{ "env": … }`) or a file holding only the token (`{ "file": … }`). At least one sink is required, and names must differ within sources and within sinks. CodeCommit uses the named AWS profiles (SSO included); an expired session is told once with the `aws sso login` command that fixes it. State is kept in `$XDG_STATE_HOME/knpkv-notify/state.json` unless `state` names another file.
+Secrets never go in the file: `token` names an environment variable (`{ "env": … }`) or a file holding only the token (`{ "file": … }`). A token that is missing or unreadable fails only its source: it is told once, the other sources keep working, and it clears on the first run that finds it. At least one sink is required, and names must differ within sources and within sinks. CodeCommit uses the named AWS profiles (SSO included); an expired session is told once with the `aws sso login` command that fixes it. State is kept in `$XDG_STATE_HOME/knpkv-notify/state.json` unless `state` names another file.
