@@ -30,9 +30,12 @@ const harness = Effect.gen(function*() {
   const store = yield* makeMemoryStore()
   const source: Source = {
     name: "fake",
-    poll: Ref.modify(replies, ([next, ...rest]) => [next ?? [], rest]).pipe(
-      Effect.flatMap((reply) => Predicate.isTagged(reply, "SourceFailed") ? Effect.fail(reply) : Effect.succeed(reply))
-    )
+    poll: () =>
+      Ref.modify(replies, ([next, ...rest]) => [next ?? [], rest]).pipe(
+        Effect.flatMap((reply) =>
+          Predicate.isTagged(reply, "SourceFailed") ? Effect.fail(reply) : Effect.succeed(reply)
+        )
+      )
   }
   const sink: Sink = {
     name: "recorder",
@@ -187,9 +190,54 @@ describe("runOnce", () => {
   it.effect("two sources with one name fail the pass before anything is read", () =>
     scenario(() =>
       Effect.gen(function*() {
-        const twin: Source = { name: "jira", poll: Effect.succeed([]) }
+        const twin: Source = { name: "jira", poll: () => Effect.succeed([]) }
         const error = yield* runOnce().pipe(Effect.provideService(Sources, [twin, twin]), Effect.flip)
         expect(error).toMatchObject({ _tag: "DuplicateName", kind: "source", duplicate: "jira" })
+      })
+    ))
+
+  it.effect("each poll is reminded of the keys it returned within a day", () =>
+    scenario(({ pass }) =>
+      Effect.gen(function*() {
+        const asked = yield* Ref.make<ReadonlyArray<ReadonlyArray<string>>>([])
+        const recorder: Source = {
+          name: "fake",
+          poll: (recall) => Effect.as(Ref.update(asked, (all) => [...all, recall.keys]), [])
+        }
+        yield* pass(hour(1), [pr([])])
+        const recalled = (now: number) => pass(now, []).pipe(Effect.provideService(Sources, [recorder]))
+        yield* recalled(hour(2))
+        yield* recalled(hour(30))
+        expect(yield* Ref.get(asked)).toEqual([["repo#1"], []])
+      })
+    ))
+
+  it.effect("a withheld event missing from the next read is still told when it comes back", () =>
+    scenario(({ pass, sinkDown }) =>
+      Effect.gen(function*() {
+        yield* pass(hour(1), [pr([])])
+        const items = [pr([event("c1", hour(1.5), "Ann: approved")])]
+        yield* Ref.set(sinkDown, true)
+        expect(yield* pass(hour(2), items)).toEqual([])
+        yield* Ref.set(sinkDown, false)
+        expect(yield* pass(hour(3), [pr([])])).toEqual([])
+        expect(yield* pass(hour(4), items)).toEqual(["Ann: approved"])
+      })
+    ))
+
+  it.effect("a source that dies is an alert, and the other sources' pass is kept", () =>
+    scenario(({ pass }) =>
+      Effect.gen(function*() {
+        const broken: Source = { name: "broken", poll: () => Effect.die("parser blew up") }
+        const both = (now: number, reply: Reply) =>
+          Effect.gen(function*() {
+            const sources = yield* Sources
+            return yield* pass(now, reply).pipe(Effect.provideService(Sources, [...sources, broken]))
+          })
+        yield* both(hour(1), [pr([])])
+        const lines = yield* both(hour(2), [pr([event("c1", hour(1.5), "Ann: approved")])])
+        expect(lines).toEqual(["Ann: approved"])
+        expect(yield* both(hour(3), [pr([])])).toEqual([])
       })
     ))
 })

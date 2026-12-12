@@ -8,7 +8,8 @@
  *   conversation is what makes a ticket theirs to hear about.
  * - Event ids are Jira's own comment and changelog ids, so they are stable across reads.
  * - A mention is dated by the comment's last edit, so a comment edited to mention the reader still counts
- *   as new on an issue they only watch. A comment already told is not told again when edited.
+ *   as new on an issue they only watch, and is the reader's own when they made that edit. A comment already
+ *   told is not told again when edited.
  * - Comment bodies arrive as rich text and are flattened at decoding: a banner needs the text and the
  *   accounts it mentions, nothing else.
  *
@@ -28,6 +29,8 @@ export interface Comment {
   readonly createdAt: number
   /** Epoch milliseconds of the last edit; `createdAt` when never edited. */
   readonly updatedAt: number
+  /** Who made the last edit; the author when never edited. */
+  readonly updatedById: string | undefined
   readonly text: string
   /** Account ids the comment mentions. */
   readonly mentions: ReadonlyArray<string>
@@ -57,8 +60,11 @@ export interface Issue {
   readonly changes: ReadonlyArray<Change>
 }
 
-const preview = (text: string): string =>
-  text.length <= COMMENT_PREVIEW ? text : `${text.slice(0, COMMENT_PREVIEW - 1)}…`
+/** At most {@link COMMENT_PREVIEW} characters, cut between code points so an emoji is never split. */
+export const preview = (text: string): string => {
+  const points = Array.from(text)
+  return points.length <= COMMENT_PREVIEW ? text : `${points.slice(0, COMMENT_PREVIEW - 1).join("")}…`
+}
 
 const commentEvents = (issue: Issue, me: string, assigned: boolean): ReadonlyArray<ItemEvent> =>
   issue.comments.flatMap((comment) => {
@@ -68,7 +74,7 @@ const commentEvents = (issue: Issue, me: string, assigned: boolean): ReadonlyArr
     return [{
       id: `comment:${comment.id}`,
       at: mentioned ? comment.updatedAt : comment.createdAt,
-      byMe: comment.authorId === me,
+      byMe: (mentioned ? comment.updatedById : comment.authorId) === me,
       text: `${comment.authorName}${verb}: ${preview(comment.text)}`
     }]
   })

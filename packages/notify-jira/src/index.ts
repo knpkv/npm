@@ -13,8 +13,11 @@
  *   recognised by account id rather than by name.
  * - A poll that takes longer than {@link POLL_TIMEOUT} fails as `timeout`, so a stalled connection cannot
  *   hold the pass, and the next one, hostage.
- * - At most {@link MAX_PAGES} pages of {@link PAGE_SIZE} issues are read; an issue past that is read on a
- *   later pass, once the window has moved.
+ * - At most {@link MAX_PAGES} pages of {@link PAGE_SIZE} issues are read. More than that fails the poll as
+ *   `too-many-issues` rather than report a partial read, which would move the cutoff past events never seen.
+ * - The search embeds at most 20 comments and 20 changelog entries per issue. A busy issue has its whole
+ *   comment list and changelog read separately, up to {@link MAX_ACTIVITY_PAGES} pages each.
+ * - A 401 or 403 is `auth` whatever its body, so a login page in place of JSON is still told as auth.
  *
  * @module
  */
@@ -29,7 +32,7 @@ import * as HttpClientError from "effect/http/HttpClientError"
 import * as Predicate from "effect/Predicate"
 import type * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
-import { FIELDS, toIssue } from "./Decode.js"
+import { commentsCut, FIELDS, toIssue } from "./Decode.js"
 import { type Issue, itemOf } from "./Issue.js"
 
 export * from "./Issue.js"
@@ -55,8 +58,12 @@ export const jqlFor = (lookbackHours: number): string =>
 export const PAGE_SIZE = 50
 /** Search pages per poll. */
 export const MAX_PAGES = 10
+/** Comments or changelog entries per page when a busy issue is read in full. */
+export const ACTIVITY_PAGE_SIZE = 100
+/** Pages of comments, or of changelog, read for one busy issue. */
+export const MAX_ACTIVITY_PAGES = 20
 /** Longest a whole poll may take. */
-export const POLL_TIMEOUT = Duration.seconds(30)
+export const POLL_TIMEOUT = Duration.seconds(60)
 
 /** A Jira error response the client decoded: its operation-tagged name and the HTTP response. */
 interface JiraApiFailure {
@@ -103,7 +110,10 @@ const failure = (source: string, site: string) => (error: JiraFailure): SourceFa
 
 /** Builds the source. Needs an `HttpClient` (from `@effect/platform-node`'s `NodeHttpClient`). */
 export const makeJiraSource = Effect.fn("notify.makeJiraSource")(function*(options: JiraSourceOptions) {
-  const http = yield* HttpClient.HttpClient
+  const http = HttpClient.filterStatus(
+    yield* HttpClient.HttpClient,
+    (status) => status !== 401 && status !== 403
+  )
   const name = options.name ?? "jira"
   const api = make(http, {
     baseUrl: options.site,
@@ -118,6 +128,40 @@ export const makeJiraSource = Effect.fn("notify.makeJiraSource")(function*(optio
       payload: nextPageToken === undefined ? firstPage : { ...firstPage, nextPageToken }
     })
 
+  /** Every entry of a paged list, or `too-much-activity` past {@link MAX_ACTIVITY_PAGES}. */
+  const allPages = <A, E>(
+    key: string,
+    what: string,
+    read: (startAt: number) => Effect.Effect<{ readonly values: ReadonlyArray<A>; readonly total: number }, E>
+  ) =>
+    Effect.gen(function*() {
+      const values: Array<A> = []
+      for (let n = 0; n < MAX_ACTIVITY_PAGES; n++) {
+        const next = yield* read(values.length)
+        for (const value of next.values) values.push(value)
+        if (next.values.length === 0 || values.length >= next.total) return values
+      }
+      return yield* new SourceFailed({
+        source: name,
+        reason: "too-much-activity",
+        detail: `${key} has more ${what} than ${MAX_ACTIVITY_PAGES * ACTIVITY_PAGE_SIZE} to read`
+      })
+    })
+
+  const allComments = (key: string) =>
+    allPages(key, "comments", (startAt) =>
+      Effect.map(
+        api.getComments(key, { params: { startAt, maxResults: ACTIVITY_PAGE_SIZE, orderBy: "created" } }),
+        (result) => ({ values: result.comments ?? [], total: result.total ?? 0 })
+      ))
+
+  const allHistories = (key: string) =>
+    allPages(key, "changelog entries", (startAt) =>
+      Effect.map(
+        api.getChangeLogs(key, { params: { startAt, maxResults: ACTIVITY_PAGE_SIZE } }),
+        (result) => ({ values: result.values ?? [], total: result.total ?? 0 })
+      ))
+
   const searchAll = Effect.gen(function*() {
     const issues: Array<Issue> = []
     let token: string | undefined
@@ -125,12 +169,23 @@ export const makeJiraSource = Effect.fn("notify.makeJiraSource")(function*(optio
       const result = yield* page(token)
       for (const bean of result.issues ?? []) {
         if (bean.key === undefined) continue
-        issues.push(yield* toIssue(bean.key, bean.fields ?? {}, bean.changelog?.histories ?? []))
+        const fields = bean.fields ?? {}
+        const histories = bean.changelog?.histories ?? []
+        const comments = (yield* commentsCut(fields)) ? yield* allComments(bean.key) : undefined
+        const fullHistories = (bean.changelog?.total ?? 0) > histories.length
+          ? yield* allHistories(bean.key)
+          : undefined
+        issues.push(yield* toIssue(bean.key, fields, histories, { comments, histories: fullHistories }))
       }
       token = result.nextPageToken ?? undefined
-      if (token === undefined || result.isLast === true) break
+      if (token === undefined || result.isLast === true) return issues
     }
-    return issues
+    return yield* new SourceFailed({
+      source: name,
+      reason: "too-many-issues",
+      detail: `more than ${MAX_PAGES * PAGE_SIZE} issues were updated within the window`,
+      fix: "lower lookbackHours in the config"
+    })
   })
 
   const poll = Effect.gen(function*() {
@@ -150,5 +205,6 @@ export const makeJiraSource = Effect.fn("notify.makeJiraSource")(function*(optio
     Effect.mapError((error) => Predicate.isTagged(error, "SourceFailed") ? error : failed(error))
   )
 
-  return { name, poll } satisfies Source
+  const source: Source = { name, poll: () => poll }
+  return source
 })

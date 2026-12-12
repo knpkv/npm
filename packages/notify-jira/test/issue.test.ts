@@ -6,7 +6,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { mentionedIds, plainText } from "../src/Adf.js"
 import { toIssue } from "../src/Decode.js"
-import { type Issue, itemOf } from "../src/index.js"
+import { type Issue, itemOf, preview } from "../src/index.js"
 
 const ME = "acc-me"
 
@@ -21,6 +21,7 @@ const issue = (assigneeId: string): Issue => ({
       authorName: "Ann",
       createdAt: Date.parse("2026-12-01T10:00:00.000+0100"),
       updatedAt: Date.parse("2026-12-01T10:00:00.000+0100"),
+      updatedById: "acc-ann",
       text: "Looks good",
       mentions: []
     },
@@ -30,6 +31,7 @@ const issue = (assigneeId: string): Issue => ({
       authorName: "Me",
       createdAt: Date.parse("2026-12-01T11:00:00.000+0100"),
       updatedAt: Date.parse("2026-12-01T11:00:00.000+0100"),
+      updatedById: ME,
       text: "Thanks",
       mentions: []
     },
@@ -39,6 +41,7 @@ const issue = (assigneeId: string): Issue => ({
       authorName: "Ann",
       createdAt: Date.parse("2026-12-01T12:00:00.000+0100"),
       updatedAt: Date.parse("2026-12-01T12:30:00.000+0100"),
+      updatedById: "acc-ann",
       text: "@Me can you check?",
       mentions: [ME]
     }
@@ -76,6 +79,21 @@ describe("itemOf", () => {
   it("an issue the reader only reports or watches tells only mentions of them", () => {
     const item = itemOf(issue("acc-ann"), ME, "https://example.atlassian.net")
     expect(item.events.map((event) => event.id)).toEqual(["comment:12"])
+  })
+
+  it("a mention the reader added by editing someone's comment is their own", () => {
+    const base = issue("acc-ann")
+    const edited: Issue = {
+      ...base,
+      comments: base.comments.map((comment) => comment.id === "12" ? { ...comment, updatedById: ME } : comment)
+    }
+    expect(itemOf(edited, ME, "https://example.atlassian.net").events.map(({ byMe, id }) => ({ id, byMe })))
+      .toEqual([{ id: "comment:12", byMe: true }])
+  })
+
+  it("a long preview is cut between code points, never through an emoji", () => {
+    expect(preview(`${"a".repeat(138)}😀😀x`)).toBe(`${"a".repeat(138)}😀…`)
+    expect(preview(`${"a".repeat(138)}😀x`)).toBe(`${"a".repeat(138)}😀x`)
   })
 
   it("a mention is dated by the comment's last edit, so a mention added later is new", () => {
@@ -117,6 +135,7 @@ describe("decoding", () => {
           authorName: "Ann",
           createdAt: Date.parse("2026-12-01T11:00:00.000Z"),
           updatedAt: Date.parse("2026-12-01T11:00:00.000Z"),
+          updatedById: "acc-ann",
           text: "first line @Me@X@Me",
           mentions: [ME, "acc-x"]
         }])

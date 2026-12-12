@@ -13,17 +13,24 @@
  * @module
  */
 import { NodeHttpClient, NodeRuntime, NodeServices } from "@effect/platform-node"
-import { makeFileStore, runOnce, Sinks, Sources, StateStore } from "@knpkv/notify-core"
+import { makeFileStore, runOnce, type SinkFailed, Sinks, Sources, StateStore } from "@knpkv/notify-core"
 import { Command, Flag } from "effect/cli"
 import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
+import { createRequire } from "node:module"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { env } from "node:process"
 import { buildSinks, buildSources, loadConfig, type NotifyConfig } from "./Config.js"
 import { describePass, sampleNotice } from "./Report.js"
+
+const { version } = Schema.decodeUnknownSync(Schema.Struct({ version: Schema.String }))(
+  createRequire(import.meta.url)("../package.json")
+)
 
 // The XDG spec treats an empty variable as unset.
 const xdg = (name: string, fallback: string): string => {
@@ -76,17 +83,25 @@ const test = Command.make(
   Effect.fn(function*({ config: flag }) {
     const config = yield* configured(flag)
     const sinks = yield* buildSinks(config)
+    const failures: Array<SinkFailed> = []
     for (const sink of sinks) {
-      yield* sink.deliver(sampleNotice)
-      yield* Console.log(`sent a sample notice through ${sink.name}`)
+      const result = yield* Effect.result(sink.deliver(sampleNotice))
+      if (Result.isFailure(result)) {
+        failures.push(result.failure)
+        yield* Console.error(`sink ${sink.name} failed: ${result.failure.detail}`)
+      } else {
+        yield* Console.log(`sent a sample notice through ${sink.name}`)
+      }
     }
+    const [first] = failures
+    if (first !== undefined) return yield* first
   })
 ).pipe(Command.withDescription("Send one sample notice through every configured sink"))
 
 const cli = Command.make("knpkv-notify").pipe(
   Command.withDescription("Tell new activity from your sources once, never your own"),
   Command.withSubcommands([once, test]),
-  Command.run({ version: "0.0.0" })
+  Command.run({ version })
 )
 
 NodeRuntime.runMain(cli.pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerUndici))))

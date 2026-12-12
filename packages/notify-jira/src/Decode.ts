@@ -29,6 +29,7 @@ const Millis = Schema.String.check(
 const RawComment = Schema.Struct({
   id: Schema.String,
   author: Schema.optionalKey(Schema.NullOr(User)),
+  updateAuthor: Schema.optionalKey(Schema.NullOr(User)),
   created: Millis,
   updated: Schema.optionalKey(Schema.NullOr(Millis)),
   body: Schema.optionalKey(Schema.NullOr(AdfNode))
@@ -37,7 +38,10 @@ const RawComment = Schema.Struct({
 const RawFields = Schema.Struct({
   summary: Schema.optionalKey(Schema.NullOr(Schema.String)),
   assignee: Schema.optionalKey(Schema.NullOr(User)),
-  comment: Schema.optionalKey(Schema.NullOr(Schema.Struct({ comments: Schema.Array(RawComment) })))
+  comment: Schema.optionalKey(Schema.NullOr(Schema.Struct({
+    comments: Schema.Array(RawComment),
+    total: Schema.optionalKey(Schema.NullOr(Schema.Finite))
+  })))
 })
 
 const RawHistory = Schema.Struct({
@@ -57,6 +61,7 @@ export const FIELDS: ReadonlyArray<string> = ["summary", "assignee", "comment"]
 
 const decodeFields = Schema.decodeUnknownEffect(RawFields)
 const decodeHistories = Schema.decodeUnknownEffect(Schema.Array(RawHistory))
+const decodeComments = Schema.decodeUnknownEffect(Schema.Array(RawComment))
 
 const orUndefined = <A>(value: A | null | undefined): A | undefined => value ?? undefined
 
@@ -74,24 +79,45 @@ const changesOf = (histories: ReadonlyArray<typeof RawHistory.Type>): ReadonlyAr
     }))
   }))
 
-/** Decodes one searched issue's fields and changelog. A field or entry that does not decode fails it. */
+/** Whether the search left comments out of `fields`: it embeds at most 20 per issue. */
+export const commentsCut = Effect.fn("notify.jira.commentsCut")(function*(
+  fields: Readonly<Record<string, Schema.Json>>
+) {
+  const raw = yield* decodeFields(fields)
+  const total = raw.comment?.total ?? 0
+  return total > (raw.comment?.comments.length ?? 0)
+})
+
+/** The complete activity of an issue, when the search's embedded copy was cut. */
+export interface FullActivity {
+  readonly comments?: ReadonlyArray<Schema.Json> | undefined
+  readonly histories?: ReadonlyArray<Schema.Json> | undefined
+}
+
+/**
+ * Decodes one searched issue's fields and changelog, with `full` in place of the embedded comments or
+ * changelog where the search cut them. A field or entry that does not decode fails it.
+ */
 export const toIssue = Effect.fn("notify.jira.toIssue")(function*(
   key: string,
   fields: Readonly<Record<string, Schema.Json>>,
-  histories: ReadonlyArray<Schema.Json>
+  histories: ReadonlyArray<Schema.Json>,
+  full: FullActivity = {}
 ) {
   const raw = yield* decodeFields(fields)
-  const changes = yield* decodeHistories(histories)
+  const changes = yield* decodeHistories(full.histories ?? histories)
+  const comments = full.comments === undefined ? (raw.comment?.comments ?? []) : yield* decodeComments(full.comments)
   return {
     key,
     summary: raw.summary ?? "",
     assigneeId: orUndefined(raw.assignee?.accountId),
-    comments: (raw.comment?.comments ?? []).map((comment) => ({
+    comments: comments.map((comment) => ({
       id: comment.id,
       authorId: orUndefined(comment.author?.accountId),
       authorName: comment.author?.displayName ?? "Someone",
       createdAt: comment.created,
       updatedAt: comment.updated ?? comment.created,
+      updatedById: orUndefined(comment.updateAuthor?.accountId ?? comment.author?.accountId),
       text: comment.body === undefined || comment.body === null ? "" : plainText(comment.body),
       mentions: comment.body === undefined || comment.body === null ? [] : mentionedIds(comment.body)
     })),

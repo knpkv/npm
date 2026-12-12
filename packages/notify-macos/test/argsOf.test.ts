@@ -38,11 +38,25 @@ describe("argsOf", () => {
   })
 
   it("a message that starts with a dash stays text", () => {
-    expect(argsOf({ ...notice, lines: ["- removed"] })[5]).toBe(" - removed")
+    expect(argsOf({ ...notice, lines: ["- removed"] })[5]).toBe("\u200B- removed")
   })
 
-  it("a title or source that starts with a dash or bracket stays text", () => {
+  it("a title, source or group that starts with a dash or bracket stays text", () => {
     const args = argsOf({ ...notice, title: "[WIP] Fix auth", source: "-odd" })
-    expect([args[1], args[3]]).toEqual([" [WIP] Fix auth", " -odd"])
+    expect([args[1], args[3], args[7]]).toEqual(["\u200B[WIP] Fix auth", "\u200B-odd", `\u200B-odd:${notice.key}`])
+  })
+
+  it("a lead the property-list parser would read is kept as text", () => {
+    for (const lead of ["(Ann)", "{x}", "\"q\"", "<p>"]) {
+      expect(argsOf({ ...notice, lines: [lead] })[5]).toBe(`\u200B${lead}`)
+    }
+  })
+
+  it("a NUL in front cannot expose a dash once removed", () => {
+    expect(argsOf({ ...notice, lines: ["\u0000-help"] })[5]).toBe("\u200B-help")
+  })
+
+  it("an ordinary group is unchanged", () => {
+    expect(argsOf(notice)[7]).toBe(`${notice.source}:${notice.key}`)
   })
 })

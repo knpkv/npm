@@ -11,7 +11,8 @@
  *   than its cutoff less {@link SKEW_MS}. The cutoff is the item's last read, or the source's baseline for an
  *   item read for the first time (see {@link State}). Events older than that are history the item brought
  *   along, such as a ticket newly assigned, and are remembered without being told. The skew window covers
- *   clock skew and late-indexed events; `seen` keeps it from telling anything twice.
+ *   clock skew and late-indexed events; `seen` keeps it from telling anything twice. A withheld event that
+ *   is missing from the next read stays withheld until it comes back and is shown.
  * - A source that returns the same item twice, or an item with the same event twice, is merged first.
  * - A source that fails tells an alert once per reason and keeps its baseline, so the items that turn up
  *   when it reads again are measured from its last good read.
@@ -61,6 +62,8 @@ const remember = (
   now: number
 ): ItemState => {
   const held = new Set(withheld.map((event) => event.id))
+  const present = new Set(item.events.map((event) => event.id))
+  for (const id of known?.pending ?? []) if (!present.has(id)) held.add(id)
   const seen = new Set(known?.seen ?? [])
   for (const event of item.events) if (!held.has(event.id)) seen.add(event.id)
   return { seen: [...seen], pending: [...held], lastObserved: now }

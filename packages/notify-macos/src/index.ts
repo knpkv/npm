@@ -39,16 +39,7 @@ export interface MacosSinkOptions {
 }
 
 /** The `terminal-notifier` arguments for a notice. Pure, so the banner's shape is testable anywhere. */
-export const argsOf = (notice: Notice, options: Pick<MacosSinkOptions, "sound"> = {}): ReadonlyArray<string> =>
-  rawArgs(notice, options).map(withoutNul)
-
-// A NUL byte cannot cross exec(2), and Node throws rather than truncate; text from a source may carry one.
-const withoutNul = (arg: string): string => arg.replaceAll("\u0000", "")
-
-// terminal-notifier reads a leading "-" or "[" as an option or a placeholder; a space keeps it text.
-const asText = (text: string): string => text.replace(/^[-[]/u, " $&")
-
-const rawArgs = (notice: Notice, options: Pick<MacosSinkOptions, "sound">): ReadonlyArray<string> => [
+export const argsOf = (notice: Notice, options: Pick<MacosSinkOptions, "sound"> = {}): ReadonlyArray<string> => [
   "-title",
   asText(notice.title),
   "-subtitle",
@@ -56,10 +47,18 @@ const rawArgs = (notice: Notice, options: Pick<MacosSinkOptions, "sound">): Read
   "-message",
   asText(notice.lines.join("\n")),
   "-group",
-  `${notice.source}:${notice.key}`,
-  ...(notice.url === undefined ? [] : ["-open", notice.url]),
-  ...(options.sound === undefined ? [] : ["-sound", options.sound])
+  asText(`${notice.source}:${notice.key}`),
+  ...(notice.url === undefined ? [] : ["-open", withoutNul(notice.url)]),
+  ...(options.sound === undefined ? [] : ["-sound", withoutNul(options.sound)])
 ]
+
+// A NUL byte cannot cross exec(2), and Node throws rather than truncate; text from a source may carry one.
+const withoutNul = (arg: string): string => arg.replaceAll("\u0000", "")
+
+// terminal-notifier reads a leading "-" as an option and "[" as a placeholder, and parses a value through
+// NSUserDefaults, which reads a leading "(", "{", "\"" or "<" as a property list. A zero-width space in
+// front is none of those and does not show. NULs go first, so removing one cannot expose such a lead.
+const asText = (text: string): string => withoutNul(text).replace(/^[-[({"<]/u, "\u200B$&")
 
 /** Builds the sink. Needs a `ChildProcessSpawner` (from `@effect/platform-node`'s `NodeServices`). */
 export const makeMacosSink = Effect.fn("notify.makeMacosSink")(function*(options: MacosSinkOptions = {}) {

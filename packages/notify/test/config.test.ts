@@ -93,6 +93,6 @@ describe("describePass", () => {
       delivered: 1,
       sinkFailures: [],
       sourceFailures: []
-    }, false)).toEqual(["told jira ABC-1 Fix: Ann: hi | Bob: ok", "1/1 delivered"])
+    }, false)).toEqual(["to tell jira ABC-1 Fix: Ann: hi | Bob: ok", "1/1 delivered"])
   })
 })

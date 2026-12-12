@@ -13,10 +13,12 @@
  *
  * @module
  */
+import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Random from "effect/Random"
 import * as Ref from "effect/Ref"
@@ -65,10 +67,24 @@ export class StateIoFailed extends Schema.TaggedError<StateIoFailed>()("StateIoF
   }
 }
 
+/** Another live pass holds the state's lock. It is released when that pass ends. */
+export class StateBusy extends Schema.TaggedError<StateBusy>()("StateBusy", {
+  file: Schema.String
+}) {
+  override get message(): string {
+    return `another pass holds ${this.file}.lock; it is taken over once older than ${STALE_LOCK_MS / 60_000} minutes`
+  }
+}
+
+/** A lock older than this is left by a pass that died, and is taken over. */
+export const STALE_LOCK_MS = 10 * 60 * 1000
+
 /** Loads and saves the state. */
 export interface StateStorage {
   readonly load: Effect.Effect<State, StateCorrupt | StateIoFailed>
   readonly save: (state: State) => Effect.Effect<void, StateIoFailed>
+  /** Runs `effect` holding the state's lock, released however it ends. */
+  readonly exclusive: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E | StateBusy | StateIoFailed, R>
 }
 
 /** Where the state lives. */
@@ -105,7 +121,36 @@ export const makeFileStore = (file: string): Effect.Effect<StateStorage, never, 
         yield* fs.rename(temp, file).pipe(Effect.mapError(ioFailed))
       })
 
-    return StateStore.of({ load, save })
+    const lockDir = `${file}.lock`
+    const takeLock = fs.makeDirectory(lockDir).pipe(
+      Effect.as(true),
+      Effect.catchIf(
+        (error) => error.reason._tag === "AlreadyExists",
+        () => Effect.succeed(false)
+      ),
+      Effect.mapError(ioFailed)
+    )
+    const isStale = Effect.gen(function*() {
+      const info = yield* fs.stat(lockDir).pipe(Effect.mapError(ioFailed))
+      const now = yield* Clock.currentTimeMillis
+      return Option.match(info.mtime, {
+        onNone: () => false,
+        onSome: (mtime) => now - mtime.getTime() > STALE_LOCK_MS
+      })
+    })
+    const acquire = Effect.gen(function*() {
+      yield* fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(Effect.mapError(ioFailed))
+      if (yield* takeLock) return
+      if (!(yield* isStale)) return yield* new StateBusy({ file })
+      yield* fs.remove(lockDir, { recursive: true }).pipe(Effect.mapError(ioFailed))
+      if (!(yield* takeLock)) return yield* new StateBusy({ file })
+    })
+    // A release that fails leaves a stale lock, taken over after STALE_LOCK_MS.
+    const release = fs.remove(lockDir, { recursive: true }).pipe(Effect.ignore({ log: true }))
+    const exclusive = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      Effect.acquireUseRelease(acquire, () => effect, () => release)
+
+    return StateStore.of({ load, save, exclusive })
   })
 
 /** {@link makeFileStore} as a layer. */
@@ -117,7 +162,8 @@ export const makeMemoryStore = (initial: State = emptyState): Effect.Effect<Stat
   Effect.map(Ref.make(initial), (ref) =>
     StateStore.of({
       load: Ref.get(ref),
-      save: (state) => Ref.set(ref, state)
+      save: (state) => Ref.set(ref, state),
+      exclusive: (effect) => effect
     }))
 
 /** In memory, for tests. Starts from `initial`. */
