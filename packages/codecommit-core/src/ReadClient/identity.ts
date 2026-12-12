@@ -18,16 +18,23 @@ interface ParsedIdentity {
   readonly name: string
 }
 
-// arn:<partition>:<service>:<region>:<account>:<type>/<path...>/<name>. An IAM user's path
-// segments are dropped; an assumed role keeps `<role>/<session>`, as CodeCommit names it.
+// arn:<partition>:<iam|sts>::<12-digit account>:<type>/<path...>/<name>. Anything else, such as
+// `arn::::123456789012:alice`, is not an identity. An IAM user's path segments are dropped; an
+// assumed role keeps `<role>/<session>`, as CodeCommit names it.
+const isIdentityType = (service: string, type: string): boolean =>
+  (service === "iam" && (type === "user" || type === "role")) ||
+  (service === "sts" && (type === "assumed-role" || type === "federated-user"))
+
 const parseIdentityArn = (arn: string): ParsedIdentity | null => {
   const parts = arn.trim().split(":")
-  if (parts.length < 6 || parts[0] !== "arn") return null
+  if (parts.length !== 6 || parts[0] !== "arn" || parts[1] === "" || parts[3] !== "") return null
   const accountId = parts[4] ?? ""
-  const segments = parts.slice(5).join(":").split("/")
+  const segments = (parts[5] ?? "").split("/")
   const type = segments[0] ?? ""
   const name = segments.at(-1) ?? ""
-  if (accountId === "" || name === "" || name === "*" || segments.length < 2) return null
+  const minimumSegments = type === "assumed-role" ? 3 : 2
+  if (!/^\d{12}$/.test(accountId) || !isIdentityType(parts[2] ?? "", type)) return null
+  if (segments.length < minimumSegments || segments.some((segment) => segment === "") || name === "*") return null
   const resource = type === "assumed-role" ? segments.slice(1).join("/") : name
   return { accountId, resource, name }
 }

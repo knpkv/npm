@@ -705,7 +705,9 @@ describe("CodeCommitReadClient", () => {
     const brokenRuleContents: ReadonlyArray<readonly [label: string, content: string]> = [
       ["content that is not JSON", "{not json"],
       ["a count that is not a whole number", "{\"Statements\":[{\"NumberOfApprovalsNeeded\":\"two\"}]}"],
-      ["a statement without a count", "{\"Statements\":[{\"ApprovalPoolMembers\":[\"*\"]}]}"]
+      ["a statement without a count", "{\"Statements\":[{\"ApprovalPoolMembers\":[\"*\"]}]}"],
+      ["no statements", "{}"],
+      ["an empty statement list", "{\"Statements\":[]}"]
     ]
     for (const [label, content] of brokenRuleContents) {
       it.effect(`rejects a rule with ${label}`, () =>

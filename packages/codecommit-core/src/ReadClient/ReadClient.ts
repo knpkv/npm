@@ -115,10 +115,11 @@ const PoolMembers = Schema.Union([
 ])
 
 const RawApprovalRuleContent = Schema.fromJsonString(Schema.Struct({
-  Statements: Schema.optional(Schema.Array(Schema.Struct({
+  // A rule is its statements: content without one would read as needing no approvals.
+  Statements: Schema.Array(Schema.Struct({
     NumberOfApprovalsNeeded: ApprovalCount,
     ApprovalPoolMembers: Schema.optional(PoolMembers)
-  })))
+  })).check(Schema.isMinLength(1))
 }))
 
 const RawPullRequestResponse = Schema.Struct({
@@ -183,7 +184,7 @@ const decodeApprovalRule = Effect.fn("CodeCommitReadClient.decodeApprovalRule")(
       ),
       Effect.mapError(() => malformed("get-pull-request"))
     )
-    const statements = content.Statements ?? []
+    const statements = content.Statements
     const pool = statements.flatMap(({ ApprovalPoolMembers: members }) => members ?? [])
     return yield* Schema.decodeUnknownEffect(CodeCommitApprovalRule)({
       approvalRuleId: rule.approvalRuleId,

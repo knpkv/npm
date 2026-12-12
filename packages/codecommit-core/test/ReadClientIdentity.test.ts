@@ -23,6 +23,21 @@ describe("isCaller", () => {
     assert.isFalse(isCaller(caller, "alice@example.com"))
     assert.isFalse(isCaller("not-an-arn", caller))
   })
+
+  it("rejects ARNs that are not IAM or STS identities", () => {
+    const malformed = [
+      "arn::::123456789012:alice@example.com",
+      "arn:aws:sts:eu-west-1:123456789012:assumed-role/AWSReservedSSO_Developer_abc/alice@example.com",
+      "arn:aws:sts::12345:assumed-role/AWSReservedSSO_Developer_abc/alice@example.com",
+      "arn:aws:s3::123456789012:user/alice@example.com",
+      "arn:aws:sts::123456789012:assumed-role/alice@example.com",
+      "arn:aws:iam::123456789012:group/alice@example.com"
+    ]
+    for (const arn of malformed) {
+      assert.isFalse(isCaller(caller, arn), arn)
+      assert.isFalse(isInApprovalPool(arn, "*"), arn)
+    }
+  })
 })
 
 describe("isInApprovalPool", () => {
