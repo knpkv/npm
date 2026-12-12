@@ -1,6 +1,6 @@
 {
   "name": "@knpkv/notify",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "knpkv-notify: tell new activity once, never your own, from pluggable sources to pluggable sinks",
   "license": "MIT",
   "repository": {

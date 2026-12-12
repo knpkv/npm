@@ -1,5 +1,11 @@
 # @knpkv/notify
 
+## 0.2.1
+
+### Patch Changes
+
+- [#1175](https://github.com/knpkv/npm/pull/1175) [`7f579ad`](https://github.com/knpkv/npm/commit/7f579ad7898b48603865bd348382c60115e5ba50) Thanks [@konopkov](https://github.com/konopkov)! - A missing or unreadable token no longer stops the run: its source fails with reason `secret`, told once like any broken source, while the other sources keep telling.
+
 ## 0.2.0
 
 ### Minor Changes
