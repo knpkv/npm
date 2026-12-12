@@ -5,7 +5,7 @@
  * @category Read client
  * @module
  */
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 
 import { AwsProfileName, AwsRegion, PullRequestId, RepositoryName } from "../Domain.js"
 
@@ -95,6 +95,19 @@ export class CodeCommitRepositoryIdentity extends Schema.Class<CodeCommitReposit
   repositoryName: RepositoryName
 }) {}
 
+/**
+ * One approval rule on a pull request, with its pool decoded from the rule content.
+ * `poolMemberArns` are kept as written: an entry may be an exact identity, a role-wide
+ * `.../*` wildcard or a bare `*`.
+ */
+export class CodeCommitApprovalRule extends Schema.Class<CodeCommitApprovalRule>("CodeCommitApprovalRule")({
+  approvalRuleId: NonEmptyString,
+  approvalRuleName: NonEmptyString,
+  requiredApprovals: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  poolMemberArns: Schema.Array(NonEmptyString),
+  templateName: Schema.NullOr(NonEmptyString)
+}) {}
+
 /** Immutable CodeCommit pull request revision and its exact base/head commits. */
 export class CodeCommitPullRequestRevision extends Schema.Class<CodeCommitPullRequestRevision>(
   "CodeCommitPullRequestRevision"
@@ -112,7 +125,15 @@ export class CodeCommitPullRequestRevision extends Schema.Class<CodeCommitPullRe
   destinationCommit: CodeCommitCommitId,
   mergeBase: Schema.NullOr(CodeCommitCommitId),
   creationDate: Schema.Date,
-  lastActivityDate: Schema.Date
+  lastActivityDate: Schema.Date,
+  /**
+   * Approval rules on the revision; empty when the pull request has none. Defaults to empty when
+   * constructed or decoded without it, so revisions encoded before the field existed still decode.
+   */
+  approvalRules: Schema.Array(CodeCommitApprovalRule).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+    Schema.withConstructorDefault(Effect.succeed([]))
+  )
 }) {}
 
 /** One decoded page of pull requests from a repository. */
@@ -156,4 +177,99 @@ export class CodeCommitChangedFilesPage extends Schema.Class<CodeCommitChangedFi
   files: Schema.Array(CodeCommitChangedFile),
   nextToken: Schema.NullOr(CodeCommitPageToken),
   providerPageLimit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))
+}) {}
+
+const ActorArn = Schema.NullOr(NonEmptyString)
+
+const PullRequestEventFields = {
+  pullRequestId: PullRequestId,
+  eventDate: Schema.Date,
+  /** Who caused the event; null when CodeCommit omits it (deleted or system identities). */
+  actorArn: ActorArn
+}
+
+/**
+ * One pull-request event from DescribePullRequestEvents, tagged by what happened.
+ * Every CodeCommit event type has its own case; a type CodeCommit adds later fails decoding
+ * as `CodeCommitMalformedResponseError` rather than being dropped.
+ */
+export const CodeCommitPullRequestEvent = Schema.TaggedUnion({
+  Created: {
+    ...PullRequestEventFields,
+    repositoryName: RepositoryName,
+    sourceCommitId: CodeCommitCommitId,
+    destinationCommitId: CodeCommitCommitId
+  },
+  StatusChanged: { ...PullRequestEventFields, status: Schema.Literals(["OPEN", "CLOSED"]) },
+  SourceReferenceUpdated: {
+    ...PullRequestEventFields,
+    repositoryName: RepositoryName,
+    beforeCommitId: CodeCommitCommitId,
+    afterCommitId: CodeCommitCommitId
+  },
+  MergeStateChanged: {
+    ...PullRequestEventFields,
+    repositoryName: RepositoryName,
+    destinationReference: NonEmptyString,
+    isMerged: Schema.Boolean,
+    mergedByArn: Schema.NullOr(NonEmptyString),
+    mergeCommitId: Schema.NullOr(CodeCommitCommitId)
+  },
+  ApprovalRuleCreated: { ...PullRequestEventFields, approvalRuleName: NonEmptyString },
+  ApprovalRuleUpdated: { ...PullRequestEventFields, approvalRuleName: NonEmptyString },
+  ApprovalRuleDeleted: { ...PullRequestEventFields, approvalRuleName: NonEmptyString },
+  ApprovalRuleOverridden: {
+    ...PullRequestEventFields,
+    revisionId: NonEmptyString,
+    overrideStatus: Schema.Literals(["OVERRIDE", "REVOKE"])
+  },
+  ApprovalStateChanged: {
+    ...PullRequestEventFields,
+    revisionId: NonEmptyString,
+    approvalStatus: Schema.Literals(["APPROVE", "REVOKE"])
+  }
+}).annotate({ identifier: "CodeCommitPullRequestEvent" })
+
+/** Decoded pull-request event. */
+export type CodeCommitPullRequestEvent = typeof CodeCommitPullRequestEvent.Type
+
+/** One decoded page of pull-request events, oldest provider order preserved. */
+export class CodeCommitPullRequestEventsPage extends Schema.Class<CodeCommitPullRequestEventsPage>(
+  "CodeCommitPullRequestEventsPage"
+)({
+  events: Schema.Array(CodeCommitPullRequestEvent),
+  nextToken: Schema.NullOr(CodeCommitPageToken)
+}) {}
+
+/** Where a file-anchored comment sits; absent for comments on the pull request as a whole. */
+export class CodeCommitCommentLocation extends Schema.Class<CodeCommitCommentLocation>("CodeCommitCommentLocation")({
+  filePath: NonEmptyPath,
+  filePosition: Schema.NullOr(Schema.Int),
+  relativeFileVersion: Schema.NullOr(Schema.Literals(["BEFORE", "AFTER"]))
+}) {}
+
+/**
+ * One pull-request comment. A deleted comment keeps its id and dates; CodeCommit
+ * clears its content, so `content` is then the empty string.
+ */
+export class CodeCommitPullRequestComment extends Schema.Class<CodeCommitPullRequestComment>(
+  "CodeCommitPullRequestComment"
+)({
+  commentId: NonEmptyString,
+  pullRequestId: PullRequestId,
+  inReplyTo: Schema.NullOr(NonEmptyString),
+  authorArn: Schema.NullOr(NonEmptyString),
+  content: Schema.String,
+  deleted: Schema.Boolean,
+  creationDate: Schema.Date,
+  lastModifiedDate: Schema.Date,
+  location: Schema.NullOr(CodeCommitCommentLocation)
+}) {}
+
+/** One decoded page of pull-request comments, flattened across comment locations. */
+export class CodeCommitPullRequestCommentsPage extends Schema.Class<CodeCommitPullRequestCommentsPage>(
+  "CodeCommitPullRequestCommentsPage"
+)({
+  comments: Schema.Array(CodeCommitPullRequestComment),
+  nextToken: Schema.NullOr(CodeCommitPageToken)
 }) {}

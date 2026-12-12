@@ -11,14 +11,18 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 
-import { AwsProfileName, AwsRegion, RepositoryName } from "../src/Domain.js"
+import { AwsProfileName, AwsRegion, PullRequestId, RepositoryName } from "../src/Domain.js"
 import { AwsApiError } from "../src/Errors.js"
 import {
   CodeCommitBlobTooLargeError,
   CodeCommitMalformedResponseError,
   CodeCommitReadNotFoundError
 } from "../src/ReadClient/errors.js"
-import { CODECOMMIT_BLOB_MAXIMUM_BYTES } from "../src/ReadClient/models.js"
+import {
+  CODECOMMIT_BLOB_MAXIMUM_BYTES,
+  CodeCommitCommitId,
+  CodeCommitPullRequestRevision
+} from "../src/ReadClient/models.js"
 import { CodeCommitReadClient } from "../src/ReadClient/ReadClient.js"
 import { CodeCommitReadProvider, type CodeCommitReadProviderService } from "../src/ReadClient/ReadProvider.js"
 
@@ -602,4 +606,118 @@ describe("CodeCommitReadClient", () => {
 
       assert.isTrue(yield* Ref.get(interrupted))
     }))
+
+  describe("approval rules", () => {
+    const withRules = (approvalRules: ReadonlyArray<unknown>) =>
+      baseProvider({
+        getPullRequest: ({ pullRequestId }) => {
+          const response = pullRequestResponse(pullRequestId)
+          return Effect.succeed({ pullRequest: { ...response.pullRequest, approvalRules } })
+        }
+      })
+
+    it.effect("decodes pool members, counts and template names as CodeCommit stores them", () =>
+      runWithProvider(
+        withRules([
+          {
+            approvalRuleId: "rule-1",
+            approvalRuleName: "two-reviewers",
+            approvalRuleContent: JSON.stringify({
+              Version: "2018-11-08",
+              Statements: [{
+                Type: "Approvers",
+                NumberOfApprovalsNeeded: 2,
+                ApprovalPoolMembers: [
+                  "arn:aws:sts::123456789012:assumed-role/Developer/bob",
+                  "arn:aws:sts::123456789012:assumed-role/Lead/*"
+                ]
+              }]
+            }),
+            originApprovalRuleTemplate: { approvalRuleTemplateId: "t-1", approvalRuleTemplateName: "team-default" }
+          },
+          {
+            approvalRuleId: "rule-2",
+            approvalRuleName: "anyone",
+            // Read back from AWS: a single member as a bare string and the count as a numeric string.
+            approvalRuleContent: "{\"Statements\":[{\"NumberOfApprovalsNeeded\":\"1\",\"ApprovalPoolMembers\":\"*\"}]}"
+          }
+        ]),
+        Effect.gen(function*() {
+          const client = yield* CodeCommitReadClient
+          const pullRequest = yield* client.getPullRequest({ account, pullRequestId: "17" })
+          assert.deepStrictEqual(
+            pullRequest.approvalRules.map((rule) => ({
+              id: rule.approvalRuleId,
+              name: rule.approvalRuleName,
+              required: rule.requiredApprovals,
+              pool: rule.poolMemberArns,
+              template: rule.templateName
+            })),
+            [
+              {
+                id: "rule-1",
+                name: "two-reviewers",
+                required: 2,
+                pool: [
+                  "arn:aws:sts::123456789012:assumed-role/Developer/bob",
+                  "arn:aws:sts::123456789012:assumed-role/Lead/*"
+                ],
+                template: "team-default"
+              },
+              { id: "rule-2", name: "anyone", required: 1, pool: ["*"], template: null }
+            ]
+          )
+        })
+      ))
+
+    it("decodes a revision encoded before approval rules existed", () => {
+      const encoded = Schema.encodeSync(CodeCommitPullRequestRevision)(
+        new CodeCommitPullRequestRevision({
+          pullRequestId: PullRequestId.make("17"),
+          revisionId: "revision-17",
+          repositoryName: RepositoryName.make("payments-api"),
+          title: "Preserve exact revisions",
+          authorArn: null,
+          status: "OPEN",
+          sourceReference: "refs/heads/feature",
+          destinationReference: "refs/heads/main",
+          sourceCommit: CodeCommitCommitId.make("head"),
+          destinationCommit: CodeCommitCommitId.make("base"),
+          mergeBase: null,
+          creationDate: new Date("2026-07-16T08:00:00.000Z"),
+          lastActivityDate: new Date("2026-07-16T09:00:00.000Z")
+        })
+      )
+      const { approvalRules: _dropped, ...beforeTheField } = encoded
+      assert.deepStrictEqual(Schema.decodeUnknownSync(CodeCommitPullRequestRevision)(beforeTheField).approvalRules, [])
+    })
+
+    it.effect("reads a pull request without approval rules as an empty list", () =>
+      runWithProvider(
+        baseProvider(),
+        Effect.gen(function*() {
+          const client = yield* CodeCommitReadClient
+          const pullRequest = yield* client.getPullRequest({ account, pullRequestId: "17" })
+          assert.deepStrictEqual(pullRequest.approvalRules, [])
+        })
+      ))
+
+    const brokenRuleContents: ReadonlyArray<readonly [label: string, content: string]> = [
+      ["content that is not JSON", "{not json"],
+      ["a count that is not a whole number", "{\"Statements\":[{\"NumberOfApprovalsNeeded\":\"two\"}]}"],
+      ["a statement without a count", "{\"Statements\":[{\"ApprovalPoolMembers\":[\"*\"]}]}"]
+    ]
+    for (const [label, content] of brokenRuleContents) {
+      it.effect(`rejects a rule with ${label}`, () =>
+        runWithProvider(
+          withRules([{ approvalRuleId: "rule-1", approvalRuleName: "broken", approvalRuleContent: content }]),
+          Effect.gen(function*() {
+            const client = yield* CodeCommitReadClient
+            const result = yield* client.getPullRequest({ account, pullRequestId: "17" }).pipe(Effect.result)
+            assert.isTrue(Result.isFailure(result))
+            if (Result.isFailure(result)) assert.instanceOf(result.failure, CodeCommitMalformedResponseError)
+          })
+        ))
+    }
+  })
 })
