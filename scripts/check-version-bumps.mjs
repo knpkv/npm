@@ -214,9 +214,45 @@ export const planRelease = (manifests, published, versioned) => {
   return { ready, unversioned }
 }
 
-// Whether a changelog records a release of `version`, as `changeset version` writes it.
+// Whether a changelog records a version only as its own heading, as `changeset version` writes it.
 export const changelogHasVersion = (changelog, version) =>
   changelog.split("\n").some((line) => line.trim() === `## ${version}`)
+
+/**
+ * Extracts the markdown body under `## <version>` in a package's CHANGELOG.md, up to the next
+ * `## ` heading or end of file. Returns "" when the heading is absent.
+ */
+export const extractChangelogSection = (changelog, version) => {
+  const lines = changelog.replace(/\r\n/gu, "\n").split("\n")
+  const start = lines.findIndex((line) => line.trim() === `## ${version}`)
+  if (start === -1) return ""
+  let end = lines.length
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (lines[index].startsWith("## ")) {
+      end = index
+      break
+    }
+  }
+  return lines
+    .slice(start + 1, end)
+    .join("\n")
+    .trim()
+}
+
+const releasePrPreamble =
+  "This PR was opened by the Release workflow. When you're ready to do a release, you can merge this and the packages will be published to npm automatically. If you're not ready to do a release yet, that's fine, whenever you add more changesets to main, this PR will be updated."
+
+/** Formats the Version Packages pull request body from versioned packages and their changelog sections. */
+export const formatReleasePrBody = (releases) => {
+  const sections = releases
+    .toSorted((left, right) => left.name.localeCompare(right.name))
+    .map(({ changelog, name, version }) =>
+      changelog === "" ? `## ${name}@${version}` : `## ${name}@${version}\n\n${changelog}`
+    )
+  return sections.length === 0
+    ? `${releasePrPreamble}\n`
+    : `${releasePrPreamble}\n\n# Releases\n\n${sections.join("\n\n")}\n`
+}
 
 // The versions npm has for a package, or undefined when npm has no such package. Any other answer fails.
 const publishedVersions = Effect.fn("VersionBumps.publishedVersions")(function* (registry, name) {
@@ -355,9 +391,45 @@ const prepareRelease = Effect.gen(function* () {
   )
 }).pipe(Effect.provide(FetchHttpClient.layer))
 
+const formatWorkingTreeReleasePrBody = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem
+  const baseManifests = yield* manifestsAt("HEAD")
+  const baseVersions = new Map(baseManifests.map(({ manifest }) => [manifest.name, manifest.version]))
+  const currentFiles = (yield* fileSystem.readDirectory("packages"))
+    .map((entry) => `packages/${entry}/package.json`)
+    .toSorted()
+  const existingFiles = (yield* Effect.forEach(currentFiles, (file) =>
+    fileSystem.exists(file).pipe(Effect.map((exists) => (exists ? file : undefined)))
+  )).filter((file) => file !== undefined)
+  const releases = (yield* Effect.forEach(existingFiles, (file) =>
+    Effect.gen(function* () {
+      const manifest = yield* decodeManifest(file, yield* fileSystem.readFileString(file))
+      if (!publishable(manifest) || manifest.version === undefined) return undefined
+      const previous = baseVersions.get(manifest.name)
+      const changelogFile = file.replace(/package\.json$/u, "CHANGELOG.md")
+      const changelogText = (yield* fileSystem.exists(changelogFile))
+        ? yield* fileSystem.readFileString(changelogFile)
+        : ""
+      const baseChangelogText = previous === undefined ? "" : yield* changelogAt("HEAD", file)
+      const versionChanged = previous !== manifest.version
+      const headingAdded =
+        changelogHasVersion(changelogText, manifest.version) &&
+        !changelogHasVersion(baseChangelogText, manifest.version)
+      if (!versionChanged && !headingAdded) return undefined
+      return {
+        changelog: extractChangelogSection(changelogText, manifest.version),
+        name: manifest.name,
+        version: manifest.version
+      }
+    })
+  )).filter((entry) => entry !== undefined)
+  yield* Console.log(formatReleasePrBody(releases).trimEnd())
+})
+
 const program = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
   if (args.includes("--prepare-release")) return yield* prepareRelease
+  if (args.includes("--format-release-pr-body")) return yield* formatWorkingTreeReleasePrBody
   const event = yield* Config.String("GITHUB_EVENT_NAME")
   if (event !== "pull_request") {
     // Pushes to main include Version Packages merges, which are the one place versions move.

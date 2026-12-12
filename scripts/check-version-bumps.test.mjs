@@ -16,6 +16,8 @@ import {
   changelogHasVersion,
   changesetPackages,
   compareVersions,
+  extractChangelogSection,
+  formatReleasePrBody,
   isReleasePullRequest,
   planRelease,
   introducedHeadings,
@@ -353,4 +355,82 @@ test("preparing a release sets changesets aside only when every unpublished vers
   assert.match(outcome.waiting.log, /::warning title=Release waits::@knpkv\/released@1\.1\.0 stay unpublished/u)
   assert.notEqual(outcome.orphaned.exitCode, ChildProcessSpawner.ExitCode(0), outcome.orphaned.output)
   assert.match(outcome.orphaned.output, /no pending changeset will version it:\n- @knpkv\/fresh@0\.0\.0/u)
+})
+
+test("extractChangelogSection returns only the matching version section", () => {
+  const changelog = [
+    "# @knpkv/demo",
+    "",
+    "## 1.2.0",
+    "",
+    "### Minor Changes",
+    "",
+    "- Add thing",
+    "",
+    "## 1.1.0",
+    "",
+    "### Patch Changes",
+    "",
+    "- Older fix",
+    ""
+  ].join("\n")
+  assert.equal(extractChangelogSection(changelog, "1.2.0"), "### Minor Changes\n\n- Add thing")
+  assert.equal(extractChangelogSection(changelog, "1.1.0"), "### Patch Changes\n\n- Older fix")
+  assert.equal(extractChangelogSection(changelog, "2.0.0"), "")
+})
+
+test("formatReleasePrBody sorts releases by package name and renders their changelog sections", () => {
+  const body = formatReleasePrBody([
+    { changelog: "### Patch Changes\n\n- Fix b", name: "@knpkv/b", version: "0.2.1" },
+    { changelog: "### Minor Changes\n\n- Add a", name: "@knpkv/a", version: "1.1.0" }
+  ])
+  assert.match(body, /# Releases\n\n## @knpkv\/a@1\.1\.0\n\n### Minor Changes\n\n- Add a\n\n## @knpkv\/b@0\.2\.1/u)
+  assert.doesNotMatch(formatReleasePrBody([]), /# Releases/u)
+})
+
+test("--format-release-pr-body summarizes working-tree version bumps against HEAD", async () => {
+  const output = await runtime.runPromise(
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "release-pr-body-" })
+      const env = {
+        GIT_AUTHOR_NAME: "test",
+        GIT_AUTHOR_EMAIL: "test@example.test",
+        GIT_COMMITTER_NAME: "test",
+        GIT_COMMITTER_EMAIL: "test@example.test",
+        GIT_CONFIG_NOSYSTEM: "1",
+        HOME: directory,
+        PATH: yield* Config.String("PATH")
+      }
+      const write = (file, text) =>
+        fileSystem
+          .makeDirectory(path.dirname(path.join(directory, file)), { recursive: true })
+          .pipe(Effect.andThen(fileSystem.writeFileString(path.join(directory, file), text)))
+      yield* run("git", ["init", "-q", "-b", "main"], directory, env)
+      yield* write("packages/a/package.json", JSON.stringify({ name: "@knpkv/a", version: "1.0.0" }))
+      yield* write("packages/a/CHANGELOG.md", "# @knpkv/a\n\n## 1.0.0\n\n- Initial\n")
+      yield* write("packages/b/package.json", JSON.stringify({ name: "@knpkv/b", version: "2.0.0" }))
+      yield* write(
+        "packages/private/package.json",
+        JSON.stringify({ name: "@knpkv/private", private: true, version: "0.0.1" })
+      )
+      yield* run("git", ["add", "-A"], directory, env)
+      yield* run("git", ["commit", "-q", "-m", "base"], directory, env)
+      yield* write("packages/a/package.json", JSON.stringify({ name: "@knpkv/a", version: "1.0.1" }))
+      yield* write(
+        "packages/a/CHANGELOG.md",
+        "# @knpkv/a\n\n## 1.0.1\n\n### Patch Changes\n\n- Fix a\n\n## 1.0.0\n\n- Initial\n"
+      )
+      yield* write(
+        "packages/private/package.json",
+        JSON.stringify({ name: "@knpkv/private", private: true, version: "0.0.2" })
+      )
+      const result = yield* run("node", [script, "--format-release-pr-body"], directory, env)
+      assert.equal(result.exitCode, ChildProcessSpawner.ExitCode(0), result.output)
+      return result.output
+    }).pipe(Effect.scoped)
+  )
+  assert.match(output, /## @knpkv\/a@1\.0\.1\n\n### Patch Changes\n\n- Fix a/u)
+  assert.doesNotMatch(output, /@knpkv\/b|@knpkv\/private|Initial/u)
 })

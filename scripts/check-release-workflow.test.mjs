@@ -16,63 +16,99 @@ const workflowText = await runtime.runPromise(
     return yield* fileSystem.readFileString(fileURLToPath(new URL("../.github/workflows/release.yml", import.meta.url)))
   })
 )
-const steps = parseDocument(workflowText).toJS().jobs.release.steps
-const stepIndex = (name) => steps.findIndex((step) => step.name === name)
+const workflow = parseDocument(workflowText).toJS()
+const { jobs } = workflow
+const steps = jobs.release.steps
+const stepIndex = (name, jobSteps = steps) => jobSteps.findIndex((step) => step.name === name)
 const changesetsAction = (step) => String(step.uses).startsWith("changesets/action@")
 
 const released = "steps.released.outputs.outstanding == 'true'"
+const willPublish =
+  "steps.released.outputs.outstanding == 'true' || (steps.released.outputs.pending != 'true' && steps.released.outputs.propagating != 'true')"
+const expectedAppTokenInputs = {
+  "app-id": "${{ vars.RELEASE_APP_ID }}",
+  "private-key": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}",
+  owner: "knpkv",
+  repositories: "npm",
+  "permission-contents": "write",
+  "permission-pull-requests": "write"
+}
 
-test("ready versions publish before pending changesets are versioned", () => {
+test("ready versions publish before pending changesets are versioned and exported", () => {
   const prepare = stepIndex("Prepare versions ready to publish")
   const publish = stepIndex("Publish the released versions")
   const restore = stepIndex("Restore pending changesets")
-  const usual = stepIndex("Create Release Pull Request or Publish")
-  assert.ok(prepare >= 0 && prepare < publish && publish < restore && restore < usual)
+  const version = stepIndex("Version pending changesets")
+  const upload = stepIndex("Upload release patch")
+  assert.ok(prepare >= 0 && prepare < publish && publish < restore && restore < version && version < upload)
   assert.deepEqual(
     steps.filter(changesetsAction).map((step) => step.name),
-    [steps[publish].name, steps[usual].name]
+    [steps[publish].name]
   )
   assert.equal(steps[prepare].if, undefined)
   assert.equal(steps[prepare].id, "released")
   assert.equal(steps[prepare].run, "node scripts/check-version-bumps.mjs --prepare-release")
 
-  // Only ready versions take the publish-first path. With no changeset in view the action can only publish,
-  // and it fails the step when publishing fails. Restore brings back the changesets.
-  assert.equal(steps[publish].if, released)
+  // Publishing runs with GITHUB_TOKEN (contents: write + id-token: write), never the App key.
+  assert.equal(steps[publish].if, willPublish)
+  assert.equal(steps[publish].with["github-token"], "${{ github.token }}")
   assert.equal(steps[publish].with["version-script"], undefined)
   assert.equal(steps[publish].with["publish-script"], "pnpm changeset:publish")
   assert.equal(steps[publish]["continue-on-error"], undefined)
   assert.equal(steps[restore].if, released)
   assert.equal(steps[restore].run, "git checkout HEAD -- .changeset")
 
-  // Otherwise the action makes its usual choice; after a release it runs only to version what is pending.
-  assert.equal(
-    steps[usual].if,
-    "steps.released.outputs.pending == 'true' || (steps.released.outputs.outstanding != 'true' && steps.released.outputs.propagating != 'true')"
-  )
-  assert.equal(steps[usual].with["version-script"], "pnpm changeset:version")
-  assert.equal(steps[usual].with["publish-script"], "pnpm changeset:publish")
+  // Pending changesets are versioned with GITHUB_TOKEN for changelog-github GraphQL reads and exported as a patch.
+  assert.equal(steps[version].id, "version")
+  assert.equal(steps[version].if, "steps.released.outputs.pending == 'true'")
+  assert.equal(steps[version].env.GITHUB_TOKEN, "${{ github.token }}")
+  assert.match(steps[version].run, /pnpm changeset:version/u)
+  assert.match(steps[version].run, /node scripts\/check-version-bumps\.mjs --format-release-pr-body/u)
+  assert.match(steps[version].run, /git diff --cached --binary > "\$RUNNER_TEMP\/release-pr\/release\.patch"/u)
+  assert.equal(steps[upload].if, "steps.version.outputs.versioned == 'true'")
+  assert.equal(jobs.release.outputs.versioned, "${{ steps.version.outputs.versioned }}")
 })
 
-// TOKEN_GITHUB is a personal token; when it expired every release failed with changelog-github's
-// "Fetched data from GitHub has missing data" (2026-10-17 on). The check names the cause first.
-test("the release token is checked before any step that needs it", () => {
-  const check = stepIndex("Check the release token")
-  assert.ok(check >= 0)
-  assert.equal(steps[check].env.GH_TOKEN, "${{ secrets.TOKEN_GITHUB }}")
-  // Every other step that holds the token comes after the check, including any added later.
-  steps.forEach((step, index) => {
-    if (index !== check && JSON.stringify(step).includes("secrets.TOKEN_GITHUB")) assert.ok(check < index, step.name)
+// The release GitHub App private key stays out of the job that installs, builds, tests, or publishes
+// workspace code. A preflight job validates App credentials before `release` runs, and `open-release-pr`
+// applies the exported patch and opens/updates the Version Packages PR with the App installation token.
+test("release App credentials are verified up front and isolated from workspace code", () => {
+  assert.doesNotMatch(workflowText, /TOKEN_GITHUB/u)
+
+  const preflight = jobs["verify-release-app"]
+  assert.ok(preflight !== undefined)
+  assert.equal(preflight.if, "github.repository_owner == 'knpkv'")
+  assert.deepEqual(preflight.permissions, {})
+  assert.equal(preflight.steps.length, 1)
+  assert.match(preflight.steps[0].uses, /^actions\/create-github-app-token@[0-9a-f]{40}$/u)
+  assert.deepEqual(preflight.steps[0].with, expectedAppTokenInputs)
+
+  assert.equal(jobs.release.needs, "verify-release-app")
+  assert.deepEqual(jobs.release.permissions, {
+    contents: "write",
+    "id-token": "write",
+    "pull-requests": "read"
   })
-  // The same kind of call changelog-github makes, so a token it would reject fails here. Only a
-  // 401 is blamed on the token; anything else (5xx, network) is reported as such, with gh's output.
-  assert.match(steps[check].run, /gh api graphql/u)
-  assert.match(steps[check].run, /Bad credentials/u)
-  assert.match(steps[check].run, /::error title=TOKEN_GITHUB rejected::/u)
-  assert.match(steps[check].run, /::error title=Could not reach GitHub::/u)
-  for (const step of steps.filter(changesetsAction)) {
-    assert.equal(step.with["github-token"], "${{ secrets.TOKEN_GITHUB }}", step.name)
-  }
+  assert.doesNotMatch(JSON.stringify(jobs.release), /RELEASE_APP_PRIVATE_KEY|create-github-app-token/u)
+
+  const openPr = jobs["open-release-pr"]
+  assert.ok(openPr !== undefined)
+  assert.equal(openPr.needs, "release")
+  assert.equal(openPr.if, "needs.release.outputs.versioned == 'true' && github.repository_owner == 'knpkv'")
+  assert.deepEqual(openPr.permissions, { contents: "read" })
+  const apply = stepIndex("Apply release patch", openPr.steps)
+  const mint = stepIndex("Create release App token", openPr.steps)
+  const createPr = stepIndex("Create or update Version Packages pull request", openPr.steps)
+  assert.ok(apply >= 0 && apply < mint && mint < createPr)
+  assert.equal(openPr.steps[apply].run, 'git apply "$RUNNER_TEMP/release-pr/release.patch"')
+  assert.match(openPr.steps[mint].uses, /^actions\/create-github-app-token@[0-9a-f]{40}$/u)
+  assert.deepEqual(openPr.steps[mint].with, expectedAppTokenInputs)
+  assert.match(openPr.steps[createPr].uses, /^peter-evans\/create-pull-request@[0-9a-f]{40}$/u)
+  assert.equal(openPr.steps[createPr].with.token, "${{ steps.app-token.outputs.token }}")
+  assert.equal(openPr.steps[createPr].with.branch, "changeset-release/main")
+  assert.equal(openPr.steps[createPr].with.title, "Version Packages")
+  assert.equal(openPr.steps[createPr].with["body-path"], "${{ runner.temp }}/release-pr/body.md")
+  assert.equal(openPr.steps[createPr].with.labels, "release")
 })
 
 // herdr-hub 0.45.0 shipped against an alchemy-console that npm served without `./host`: every workspace check
@@ -85,10 +121,7 @@ test("the release runs each app against npm's published dependencies before it c
   for (const step of steps.filter(changesetsAction)) assert.ok(gate < steps.indexOf(step), step.name)
 
   // Exactly when a publish follows: the publish-first path, or the usual step with nothing pending to version.
-  assert.equal(
-    steps[gate].if,
-    "steps.released.outputs.outstanding == 'true' || (steps.released.outputs.pending != 'true' && steps.released.outputs.propagating != 'true')"
-  )
+  assert.equal(steps[gate].if, willPublish)
   assert.match(steps[gate].run, /pnpm build/u)
   assert.match(steps[gate].run, /pnpm -r --filter "\.\/packages\/\*" pack --pack-destination "\$RUNNER_TEMP\/packs"/u)
   assert.match(
@@ -115,7 +148,7 @@ test("the release gate's children never inherit the job environment", async () =
   assert.doesNotMatch(source, /extendEnv: true/u)
 })
 
-// Build, pack, a cold install of seven apps through the firewall, up to seven ready waits, then both publish paths.
+// Build, pack, a cold install of seven apps through the firewall, up to seven ready waits, then publish and version.
 test("the release job has room for the gate and the publish", () => {
-  assert.ok(parseDocument(workflowText).toJS().jobs.release["timeout-minutes"] >= 45)
+  assert.ok(jobs.release["timeout-minutes"] >= 45)
 })
