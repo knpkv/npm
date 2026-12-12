@@ -5,7 +5,7 @@
  * search cut, has them read in full.
  */
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Redacted } from "effect"
+import { Effect, Predicate, Redacted } from "effect"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import { makeJiraSource } from "../src/index.js"
@@ -21,10 +21,18 @@ const answering = (status: number, body: string) =>
     )
   )
 
-/** A Jira that answers by path: `routes` maps a path to its status and JSON body; anything else is 404. */
-const routed = (routes: Readonly<Record<string, readonly [number, unknown]>>) =>
+type Answer = readonly [number, unknown]
+
+/**
+ * A Jira that answers by path: `routes` maps a path to its status and JSON body, or to a function of the
+ * request URL for paged reads; anything else is 404.
+ */
+const routed = (routes: Readonly<Record<string, Answer | ((url: URL) => Answer)>>) =>
   HttpClient.make((request) => {
-    const [status, body] = routes[new URL(request.url).pathname] ?? [404, {}]
+    const url = new URL(request.url)
+    for (const [key, value] of request.urlParams.params) url.searchParams.append(key, value)
+    const route = routes[url.pathname]
+    const [status, body] = route === undefined ? [404, {}] : Predicate.isFunction(route) ? route(url) : route
     return Effect.succeed(
       HttpClientResponse.fromWeb(
         request,
@@ -110,5 +118,48 @@ describe("makeJiraSource reads", () => {
       }))
       const items = yield* source.poll({ keys: [] })
       expect(items.flatMap((item) => item.events.map((event) => event.text))).toEqual(["Ann: hello"])
+    }))
+
+  it.effect("a full page of comments with no total is followed by the next page", () =>
+    Effect.gen(function*() {
+      const comment = (id: number) => ({
+        id: String(id),
+        author: { accountId: "acc-ann", displayName: "Ann" },
+        created: "2026-12-01T10:00:00.000Z",
+        body: { type: "doc", content: [{ type: "text", text: `c${id}` }] }
+      })
+      const source = yield* sourceOn(routed({
+        "/rest/api/3/myself": myself,
+        "/rest/api/3/search/jql": [200, {
+          isLast: true,
+          issues: [{
+            key: "ABC-1",
+            fields: { summary: "Busy", assignee: { accountId: ME }, comment: { comments: [], total: 101 } }
+          }]
+        }],
+        "/rest/api/3/issue/ABC-1/comment": (url) =>
+          url.searchParams.get("startAt") === "100"
+            ? [200, { comments: [comment(100)] }]
+            : [200, { comments: Array.from({ length: 100 }, (_, n) => comment(n)) }]
+      }))
+      const items = yield* source.poll({ keys: [] })
+      expect(items[0]?.events.length).toBe(101)
+    }))
+
+  it.effect("a watched issue's long changelog is not read: none of it is told", () =>
+    Effect.gen(function*() {
+      const source = yield* sourceOn(routed({
+        "/rest/api/3/myself": myself,
+        "/rest/api/3/search/jql": [200, {
+          isLast: true,
+          issues: [{
+            key: "ABC-2",
+            fields: { summary: "Watched", assignee: { accountId: "acc-ann" } },
+            changelog: { histories: [], total: 5000 }
+          }]
+        }]
+      }))
+      const items = yield* source.poll({ keys: [] })
+      expect(items.map((item) => item.key)).toEqual(["ABC-2"])
     }))
 })

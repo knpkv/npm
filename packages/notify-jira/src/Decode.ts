@@ -79,13 +79,17 @@ const changesOf = (histories: ReadonlyArray<typeof RawHistory.Type>): ReadonlyAr
     }))
   }))
 
-/** Whether the search left comments out of `fields`: it embeds at most 20 per issue. */
-export const commentsCut = Effect.fn("notify.jira.commentsCut")(function*(
-  fields: Readonly<Record<string, Schema.Json>>
-) {
+/**
+ * What decides whether a searched issue needs more reads: whether the search left comments out (it embeds
+ * at most 20 per issue), and who the issue is assigned to.
+ */
+export const peek = Effect.fn("notify.jira.peek")(function*(fields: Readonly<Record<string, Schema.Json>>) {
   const raw = yield* decodeFields(fields)
   const total = raw.comment?.total ?? 0
-  return total > (raw.comment?.comments.length ?? 0)
+  return {
+    commentsCut: total > (raw.comment?.comments.length ?? 0),
+    assigneeId: orUndefined(raw.assignee?.accountId)
+  }
 })
 
 /** The complete activity of an issue, when the search's embedded copy was cut. */

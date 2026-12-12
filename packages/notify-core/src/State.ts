@@ -15,13 +15,17 @@
  */
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
+import type * as PlatformError from "effect/PlatformError"
 import * as Random from "effect/Random"
 import * as Ref from "effect/Ref"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 
 /** An item not read for this long is forgotten. */
@@ -72,12 +76,16 @@ export class StateBusy extends Schema.TaggedError<StateBusy>()("StateBusy", {
   file: Schema.String
 }) {
   override get message(): string {
-    return `another pass holds ${this.file}.lock; it is taken over once older than ${STALE_LOCK_MS / 60_000} minutes`
+    return `another pass holds ${this.file}.lock; it is taken over once untouched for ${STALE_LOCK_MS / 60_000} minutes`
   }
 }
 
-/** A lock older than this is left by a pass that died, and is taken over. */
+/** A lock untouched this long is left by a pass that stopped, and is taken over. */
 export const STALE_LOCK_MS = 10 * 60 * 1000
+/** How often a live pass touches its lock. */
+export const HEARTBEAT = Duration.minutes(1)
+/** A reclaim in progress this long is left by a pass that died mid-reclaim. */
+const STALE_RECLAIM_MS = 60 * 1000
 
 /** Loads and saves the state. */
 export interface StateStorage {
@@ -122,33 +130,90 @@ export const makeFileStore = (file: string): Effect.Effect<StateStorage, never, 
       })
 
     const lockDir = `${file}.lock`
-    const takeLock = fs.makeDirectory(lockDir).pipe(
-      Effect.as(true),
-      Effect.catchIf(
-        (error) => error.reason._tag === "AlreadyExists",
-        () => Effect.succeed(false)
-      ),
-      Effect.mapError(ioFailed)
-    )
-    const isStale = Effect.gen(function*() {
-      const info = yield* fs.stat(lockDir).pipe(Effect.mapError(ioFailed))
-      const now = yield* Clock.currentTimeMillis
-      return Option.match(info.mtime, {
-        onNone: () => false,
-        onSome: (mtime) => now - mtime.getTime() > STALE_LOCK_MS
+    const ownerFile = `${lockDir}/owner`
+    const reclaimDir = `${lockDir}.reclaim`
+    const exists = (error: PlatformError.PlatformError) => error.reason._tag === "AlreadyExists"
+    const gone = (error: PlatformError.PlatformError) => error.reason._tag === "NotFound"
+
+    /** Makes `dir`; `false` when it already exists. */
+    const claim = (dir: string) =>
+      fs.makeDirectory(dir).pipe(
+        Effect.as(true),
+        Effect.catchIf(exists, () => Effect.succeed(false)),
+        Effect.mapError(ioFailed)
+      )
+
+    /** Milliseconds since `dir` was last touched; none when it is gone. */
+    const ageOf = (dir: string) =>
+      Effect.gen(function*() {
+        const info = yield* fs.stat(dir)
+        const now = yield* Clock.currentTimeMillis
+        return Option.some(Option.match(info.mtime, { onNone: () => 0, onSome: (mtime) => now - mtime.getTime() }))
+      }).pipe(
+        Effect.catchIf(gone, () => Effect.succeed(Option.none<number>())),
+        Effect.mapError(ioFailed)
+      )
+
+    const take = (token: string) =>
+      Effect.gen(function*() {
+        if (!(yield* claim(lockDir))) return false
+        yield* fs.writeFileString(ownerFile, token).pipe(Effect.mapError(ioFailed))
+        return true
       })
+
+    // Reclaiming is serialized by its own directory and the lock's age is checked again inside it, so a
+    // pass that saw a stale lock cannot remove the fresh one another pass made since.
+    const reclaimStale = Effect.gen(function*() {
+      if (!(yield* claim(reclaimDir))) {
+        if (Option.exists(yield* ageOf(reclaimDir), (age) => age > STALE_RECLAIM_MS)) {
+          yield* fs.remove(reclaimDir, { recursive: true }).pipe(Effect.mapError(ioFailed))
+        }
+        return
+      }
+      yield* Effect.gen(function*() {
+        if (Option.exists(yield* ageOf(lockDir), (age) => age > STALE_LOCK_MS)) {
+          yield* fs.remove(lockDir, { recursive: true }).pipe(Effect.mapError(ioFailed))
+        }
+      }).pipe(Effect.ensuring(fs.remove(reclaimDir, { recursive: true }).pipe(Effect.ignore({ log: true }))))
     })
-    const acquire = Effect.gen(function*() {
-      yield* fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(Effect.mapError(ioFailed))
-      if (yield* takeLock) return
-      if (!(yield* isStale)) return yield* new StateBusy({ file })
-      yield* fs.remove(lockDir, { recursive: true }).pipe(Effect.mapError(ioFailed))
-      if (!(yield* takeLock)) return yield* new StateBusy({ file })
-    })
-    // A release that fails leaves a stale lock, taken over after STALE_LOCK_MS.
-    const release = fs.remove(lockDir, { recursive: true }).pipe(Effect.ignore({ log: true }))
+
+    const acquire = (token: string) =>
+      Effect.gen(function*() {
+        yield* fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(Effect.mapError(ioFailed))
+        if (yield* take(token)) return
+        yield* reclaimStale
+        if (!(yield* take(token))) return yield* new StateBusy({ file })
+      })
+
+    // A live holder touches its lock every HEARTBEAT, so only a holder that stopped (died, or a machine
+    // asleep past STALE_LOCK_MS) leaves a lock old enough to reclaim. Best-effort: a missed touch only
+    // ages the lock.
+    const heartbeat = Effect.gen(function*() {
+      const now = new Date(yield* Clock.currentTimeMillis)
+      yield* fs.utimes(lockDir, now, now)
+    }).pipe(Effect.ignore({ log: true }), Effect.repeat(Schedule.spaced(HEARTBEAT)))
+
+    // Removes the lock only while it still holds this pass's token, so a pass whose lock was reclaimed
+    // does not remove its successor's. A release that fails leaves a lock that goes stale.
+    const release = (token: string) =>
+      Effect.gen(function*() {
+        const owner = yield* fs.readFileString(ownerFile)
+        if (owner === token) yield* fs.remove(lockDir, { recursive: true })
+      }).pipe(Effect.ignore({ log: true }))
+
     const exclusive = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      Effect.acquireUseRelease(acquire, () => effect, () => release)
+      Effect.gen(function*() {
+        const token = String(yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER))
+        return yield* Effect.acquireUseRelease(
+          acquire(token),
+          () =>
+            Effect.gen(function*() {
+              const beat = yield* Effect.forkChild(heartbeat)
+              return yield* effect.pipe(Effect.ensuring(Fiber.interrupt(beat)))
+            }),
+          () => release(token)
+        )
+      })
 
     return StateStore.of({ load, save, exclusive })
   })

@@ -32,7 +32,7 @@ import * as HttpClientError from "effect/http/HttpClientError"
 import * as Predicate from "effect/Predicate"
 import type * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
-import { commentsCut, FIELDS, toIssue } from "./Decode.js"
+import { FIELDS, peek, toIssue } from "./Decode.js"
 import { type Issue, itemOf } from "./Issue.js"
 
 export * from "./Issue.js"
@@ -64,6 +64,20 @@ export const ACTIVITY_PAGE_SIZE = 100
 export const MAX_ACTIVITY_PAGES = 20
 /** Longest a whole poll may take. */
 export const POLL_TIMEOUT = Duration.seconds(60)
+
+/** One page of comments or changelog entries, with whatever Jira said about what follows. */
+interface ActivityPage<A> {
+  readonly values: ReadonlyArray<A>
+  readonly total: number | undefined
+  readonly isLast: boolean | undefined
+}
+
+const hasMore = <A>(page: ActivityPage<A>, read: number): boolean => {
+  if (page.values.length === 0) return false
+  if (page.isLast !== undefined) return !page.isLast
+  if (page.total !== undefined) return read < page.total
+  return page.values.length >= ACTIVITY_PAGE_SIZE
+}
 
 /** A Jira error response the client decoded: its operation-tagged name and the HTTP response. */
 interface JiraApiFailure {
@@ -128,18 +142,21 @@ export const makeJiraSource = Effect.fn("notify.makeJiraSource")(function*(optio
       payload: nextPageToken === undefined ? firstPage : { ...firstPage, nextPageToken }
     })
 
-  /** Every entry of a paged list, or `too-much-activity` past {@link MAX_ACTIVITY_PAGES}. */
+  /**
+   * Every entry of a paged list, or `too-much-activity` past {@link MAX_ACTIVITY_PAGES}. A page says there
+   * is more by `isLast`, else by `total`, else by coming back full.
+   */
   const allPages = <A, E>(
     key: string,
     what: string,
-    read: (startAt: number) => Effect.Effect<{ readonly values: ReadonlyArray<A>; readonly total: number }, E>
+    read: (startAt: number) => Effect.Effect<ActivityPage<A>, E>
   ) =>
     Effect.gen(function*() {
       const values: Array<A> = []
       for (let n = 0; n < MAX_ACTIVITY_PAGES; n++) {
         const next = yield* read(values.length)
         for (const value of next.values) values.push(value)
-        if (next.values.length === 0 || values.length >= next.total) return values
+        if (!hasMore(next, values.length)) return values
       }
       return yield* new SourceFailed({
         source: name,
@@ -152,41 +169,45 @@ export const makeJiraSource = Effect.fn("notify.makeJiraSource")(function*(optio
     allPages(key, "comments", (startAt) =>
       Effect.map(
         api.getComments(key, { params: { startAt, maxResults: ACTIVITY_PAGE_SIZE, orderBy: "created" } }),
-        (result) => ({ values: result.comments ?? [], total: result.total ?? 0 })
+        (result) => ({ values: result.comments ?? [], total: result.total, isLast: undefined })
       ))
 
   const allHistories = (key: string) =>
     allPages(key, "changelog entries", (startAt) =>
       Effect.map(
         api.getChangeLogs(key, { params: { startAt, maxResults: ACTIVITY_PAGE_SIZE } }),
-        (result) => ({ values: result.values ?? [], total: result.total ?? 0 })
+        (result) => ({ values: result.values ?? [], total: result.total, isLast: result.isLast })
       ))
 
-  const searchAll = Effect.gen(function*() {
-    const issues: Array<Issue> = []
-    let token: string | undefined
-    for (let n = 0; n < MAX_PAGES; n++) {
-      const result = yield* page(token)
-      for (const bean of result.issues ?? []) {
-        if (bean.key === undefined) continue
-        const fields = bean.fields ?? {}
-        const histories = bean.changelog?.histories ?? []
-        const comments = (yield* commentsCut(fields)) ? yield* allComments(bean.key) : undefined
-        const fullHistories = (bean.changelog?.total ?? 0) > histories.length
-          ? yield* allHistories(bean.key)
-          : undefined
-        issues.push(yield* toIssue(bean.key, fields, histories, { comments, histories: fullHistories }))
+  // Comments are read in full on every issue, for mentions; the changelog only on issues assigned to
+  // `me`, the only ones whose changes are told.
+  const searchAll = (me: string) =>
+    Effect.gen(function*() {
+      const issues: Array<Issue> = []
+      let token: string | undefined
+      for (let n = 0; n < MAX_PAGES; n++) {
+        const result = yield* page(token)
+        for (const bean of result.issues ?? []) {
+          if (bean.key === undefined) continue
+          const fields = bean.fields ?? {}
+          const histories = bean.changelog?.histories ?? []
+          const { assigneeId, commentsCut } = yield* peek(fields)
+          const comments = commentsCut ? yield* allComments(bean.key) : undefined
+          const fullHistories = assigneeId === me && (bean.changelog?.total ?? 0) > histories.length
+            ? yield* allHistories(bean.key)
+            : undefined
+          issues.push(yield* toIssue(bean.key, fields, histories, { comments, histories: fullHistories }))
+        }
+        token = result.nextPageToken ?? undefined
+        if (token === undefined || result.isLast === true) return issues
       }
-      token = result.nextPageToken ?? undefined
-      if (token === undefined || result.isLast === true) return issues
-    }
-    return yield* new SourceFailed({
-      source: name,
-      reason: "too-many-issues",
-      detail: `more than ${MAX_PAGES * PAGE_SIZE} issues were updated within the window`,
-      fix: "lower lookbackHours in the config"
+      return yield* new SourceFailed({
+        source: name,
+        reason: "too-many-issues",
+        detail: `more than ${MAX_PAGES * PAGE_SIZE} issues were updated within the window`,
+        fix: "lower lookbackHours in the config"
+      })
     })
-  })
 
   const poll = Effect.gen(function*() {
     const myself = yield* api.getCurrentUser(undefined)
@@ -198,7 +219,7 @@ export const makeJiraSource = Effect.fn("notify.makeJiraSource")(function*(optio
         detail: "Jira did not say who this account is"
       })
     }
-    const issues = yield* searchAll
+    const issues = yield* searchAll(me)
     return issues.map((issue): Item => itemOf(issue, me, options.site))
   }).pipe(
     Effect.timeout(POLL_TIMEOUT),

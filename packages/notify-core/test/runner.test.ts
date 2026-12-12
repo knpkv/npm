@@ -240,4 +240,23 @@ describe("runOnce", () => {
         expect(yield* both(hour(3), [pr([])])).toEqual([])
       })
     ))
+
+  it.effect("a source that throws while making its poll is an alert, not a lost pass", () =>
+    scenario(({ pass }) =>
+      Effect.gen(function*() {
+        const throwing: Source = {
+          name: "throwing",
+          poll: () => {
+            throw new Error("no poll for you")
+          }
+        }
+        const both = (now: number, reply: Reply) =>
+          Effect.gen(function*() {
+            const sources = yield* Sources
+            return yield* pass(now, reply).pipe(Effect.provideService(Sources, [...sources, throwing]))
+          })
+        yield* both(hour(1), [pr([])])
+        expect(yield* both(hour(2), [pr([event("c1", hour(1.5), "Ann: approved")])])).toEqual(["Ann: approved"])
+      })
+    ))
 })

@@ -78,7 +78,7 @@ const observeAll = (state: State, now: number) =>
     return yield* Effect.forEach(
       sources,
       (source) =>
-        source.poll(recallOf(state, source.name, now)).pipe(
+        Effect.suspend(() => source.poll(recallOf(state, source.name, now))).pipe(
           Effect.matchCause({
             onSuccess: (items): Observation => ({ _tag: "Read", source: source.name, items }),
             onFailure: (cause): Observation => ({
