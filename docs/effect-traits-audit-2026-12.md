@@ -1,7 +1,7 @@
 # Effect traits audit, 2026-12
 
 An audit of every package that uses Effect against the 30 traits adopted in `.agents/traits/` (#1177). It covers
-`packages/*/src` in 45 packages, and `test/` for `fake-effect-boundary-services`. `packages/docs` and `generated/`
+`packages/*/src` in 45 packages (44 have findings; `storybook-config` has none), and `test/` for `fake-effect-boundary-services`. `packages/docs` and `generated/`
 code are out of scope. Where a repository rule in `AGENTS.md` differs from a trait, the repository rule wins: see
 `tools/oxlint/effect-traits/UPSTREAM.md`.
 
@@ -23,7 +23,7 @@ This document only records findings. Each fix lands in its own PR, in the order 
   findings with file:line. These counts are lower bounds: the reviewers covered the largest modules, not every file.
 - **Cold verification.** A fresh Sonnet 5.5 reviewer, given only the trait text and the code location, re-checked
   every judgment finding: 202 of 296 were confirmed, and the other 94 are dropped from this document. A second cold
-  reviewer checked 15 random hits per detector to measure its precision, shown in the table below. The detector
+  reviewer checked up to 15 random hits per detector to measure its precision, shown in the table below. The detector
   counts are not checked line by line.
 - **Reproduce.** Follow [`scan.md`](effect-traits-audit-2026-12/scan.md) from the repository root after
   `pnpm install`. It prints the lint and detector counts in this document and writes every hit with file:line. It
@@ -186,7 +186,7 @@ union by union, together with pattern 5.
 - **Pipes (16), direct types (17), nullable models (18), comments (19).** Fix these when a module is touched for
   another reason. Pattern 18 needs judgment per module, because wire and persisted formats keep `null`.
 
-### Traits with no findings
+### Traits with few findings
 
 - **`keep-predicates-pure`.** Only 2 real cases: `jcf-web/src/client/calendarProjection.ts:302` and
   `control-center/src/client/services/connectionDetailReads.ts:25`.
@@ -196,7 +196,7 @@ union by union, together with pattern 5.
 - **`make-data-types-pipeable`.** 1 case, `capability/src/Contract.ts:202`. Library types are mostly Schema classes.
 - **`constrain-match-results-once`.** 5 cases, all S.
 
-## Detector precision (cold Sonnet check, 15 random hits per trait)
+## Detector precision (cold Sonnet check, up to 15 random hits per trait)
 
 | Trait                                                 | Hits | Confirmed / sampled | Estimated real |
 | ----------------------------------------------------- | ---: | ------------------: | -------------: |
