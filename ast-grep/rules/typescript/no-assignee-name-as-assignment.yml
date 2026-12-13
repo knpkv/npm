@@ -35,6 +35,8 @@ rule:
 files:
   - "packages/jira-clockify/src/**/*.ts"
   - "packages/jira-clockify/src/**/*.tsx"
+  - "packages/jcf-web/src/**/*.ts"
+  - "packages/jcf-web/src/**/*.tsx"
 
 note: |
   `IssueFact.assignee` is the assignee's display name, and Jira can name an assignee by account

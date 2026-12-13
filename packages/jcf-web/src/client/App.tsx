@@ -23,7 +23,7 @@ import { useWeek } from "./useWeek.js"
 import { AgentTerminal } from "./AgentTerminal.js"
 import { ReadStatus } from "./ReadStatus.js"
 import { EditorFrame } from "./EditorFrame.js"
-import { duration, formatClock, formatDuration, shiftWeek, weekLabel } from "./format.js"
+import { duration, formatClock, formatDuration, ownerLabel, shiftWeek, weekLabel } from "./format.js"
 import { ConfirmPanel, ManualPanel } from "./panels.js"
 import { weekTotals } from "./calendarProjection.js"
 import { heldWriteProviders, ignoredTicketTotals } from "./writeHolds.js"
@@ -884,7 +884,7 @@ export const App = () => {
                         <span>{row.ticketKey}</span>
                         <span>{duration(row.seconds)}</span>
                         {row.ticketTitle === null ? null : <span className="jcf-muted">{row.ticketTitle}</span>}
-                        <span className="jcf-muted">{row.assignee === null ? "unassigned" : row.assignee}</span>
+                        <span className="jcf-muted">{ownerLabel(row)}</span>
                         <Button
                           disabled={unavailable}
                           onClick={() => closeAfter(actions.markMine({ ticketKey: row.ticketKey }))}

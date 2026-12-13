@@ -291,8 +291,10 @@ export const WithheldRow = Schema.Struct({
  * colleague's ticket, which is what `assignee` and the override are for.
  */
 export const NotMineRow = Schema.Struct({
-  /** Who Jira says owns it, or null when it is unassigned. */
+  /** The assignee's display name, or null when it is unassigned or Jira omitted the name. */
   assignee: Schema.NullOr(Schema.String),
+  /** Whether somebody else holds it or nobody does; decided from the account, not the name. */
+  assignment: Schema.Literals(["other-assignee", "unassigned"]),
   day: Day,
   seconds: Schema.Number,
   signal: AttributionSignal,
