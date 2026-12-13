@@ -237,7 +237,7 @@ function AppContent({ onQuit }: AppProps) {
     }
 
     // Popup open — block all keys (the popup handles its own)
-    if (isStopping || resultMsg || endConfirm || endEditing) return
+    if (hasPopup) return
 
     // Filter mode
     if (isFiltering) {
