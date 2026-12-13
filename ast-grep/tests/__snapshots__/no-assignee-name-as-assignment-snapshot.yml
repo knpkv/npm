@@ -1,0 +1,72 @@
+id: no-assignee-name-as-assignment
+snapshots:
+  ? |
+    const assigned = fact?.assignee !== null
+  : labels:
+      - source: fact?.assignee !== null
+        style: primary
+        start: 17
+        end: 40
+  ? |
+    const assigned = null !== fact?.assignee
+  : labels:
+      - source: null !== fact?.assignee
+        style: primary
+        start: 17
+        end: 40
+  ? |
+    const owner = fact.assignee === null ? "unassigned" : fact.assignee
+  : labels:
+      - source: fact.assignee === null
+        style: primary
+        start: 14
+        end: 36
+  ? |
+    const owner = fact.assignee || "unassigned"
+  : labels:
+      - source: fact.assignee || "unassigned"
+        style: primary
+        start: 14
+        end: 43
+  ? |
+    const owner = fact?.assignee === null ? "unassigned" : `assigned to ${fact?.assignee ?? "somebody else"}`
+  : labels:
+      - source: fact?.assignee === null
+        style: primary
+        start: 14
+        end: 37
+  ? |
+    const owner = fact?.assignee ? `assigned to ${fact.assignee}` : "unassigned"
+  : labels:
+      - source: 'fact?.assignee ? `assigned to ${fact.assignee}` : "unassigned"'
+        style: primary
+        start: 14
+        end: 76
+  ? |
+    const owner = fact?.assignee ?? "unassigned"
+  : labels:
+      - source: fact?.assignee ?? "unassigned"
+        style: primary
+        start: 14
+        end: 44
+  ? |
+    if (!fact?.assignee) return "unassigned"
+  : labels:
+      - source: "!fact?.assignee"
+        style: primary
+        start: 4
+        end: 19
+  ? |
+    if (fact.assignee == null) return "unassigned"
+  : labels:
+      - source: fact.assignee == null
+        style: primary
+        start: 4
+        end: 25
+  ? |
+    if (null === fact.assignee) return "unassigned"
+  : labels:
+      - source: null === fact.assignee
+        style: primary
+        start: 4
+        end: 26

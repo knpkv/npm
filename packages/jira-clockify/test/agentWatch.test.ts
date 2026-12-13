@@ -518,6 +518,54 @@ describe("jcf watch claude", () => {
       }))
   }
 
+  // Jira can name an assignee by account alone. Watch read the missing display name as no assignee
+  // and printed "unassigned" for a ticket that has an owner.
+  it.effect("says a ticket with a nameless assignee is assigned to somebody else", () =>
+    Effect.gen(function*() {
+      const { fiber, world } = yield* startWatch({
+        startMs: at(10, 0),
+        fake: branchWork({
+          config: { sessionOwnership: "assigned" },
+          issueAssignees: { "PROJ-1": "someone-else" },
+          issueAssigneeDisplayNames: { "PROJ-1": null }
+        })
+      })
+      yield* advance(Duration.minutes(30))
+      yield* Fiber.interrupt(fiber)
+
+      expect(world.createdClockifyEntries).toEqual([])
+      const printed = output(world.stdout)
+      expect(printed).toContain("PROJ-1 — assigned to somebody else; not written unattended")
+      expect(printed).not.toContain("unassigned")
+    }))
+
+  // The same line again at the final write boundary, where ownership is re-read: a ticket handed to
+  // somebody nameless while the descriptions were generated is skipped as theirs, not as no one's.
+  it.effect("skips a ticket reassigned to a nameless assignee as somebody else's", () =>
+    Effect.gen(function*() {
+      const issueAssignees = { "PROJ-1": FAKE_ACCOUNT_ID }
+      const { fiber, world } = yield* startWatch({
+        startMs: at(10, 0),
+        fake: branchWork({
+          config: { sessionOwnership: "assigned" },
+          issueAssignees,
+          issueAssigneeDisplayNames: { "PROJ-1": null },
+          beforeDescribe: (current) => {
+            issueAssignees["PROJ-1"] = "someone-else"
+            // Ownership is cached for hours; the re-read has to reach Jira to see the change.
+            delete current.writtenFiles[`${FAKE_HOME}/.jcf/issues.json`]
+          }
+        })
+      })
+      yield* advance(Duration.minutes(30))
+      yield* Fiber.interrupt(fiber)
+
+      expect(world.createdClockifyEntries).toEqual([])
+      const printed = output(world.stdout)
+      expect(printed).toContain("PROJ-1  skipped — assigned to somebody else")
+      expect(printed).not.toContain("unassigned")
+    }))
+
   // The entry has to say what the time went on, in both systems, because that is the question asked
   // of a timesheet line months later — by which point the Issue Key is a lookup and the session is
   // gone.

@@ -1,0 +1,29 @@
+id: no-assignee-name-as-assignment
+valid:
+  - |
+    const owner = fact?.assignment === "unassigned" ? "unassigned" : `assigned to ${fact?.assignee ?? "somebody else"}`
+  - |
+    const owner = fact?.assignee ?? "somebody else"
+  - |
+    if (assignee === null) return "unassigned"
+invalid:
+  - |
+    const owner = fact?.assignee === null ? "unassigned" : `assigned to ${fact?.assignee ?? "somebody else"}`
+  - |
+    const owner = fact.assignee === null ? "unassigned" : fact.assignee
+  - |
+    const assigned = fact?.assignee !== null
+  - |
+    if (null === fact.assignee) return "unassigned"
+  - |
+    const assigned = null !== fact?.assignee
+  - |
+    if (fact.assignee == null) return "unassigned"
+  - |
+    if (!fact?.assignee) return "unassigned"
+  - |
+    const owner = fact?.assignee ?? "unassigned"
+  - |
+    const owner = fact.assignee || "unassigned"
+  - |
+    const owner = fact?.assignee ? `assigned to ${fact.assignee}` : "unassigned"

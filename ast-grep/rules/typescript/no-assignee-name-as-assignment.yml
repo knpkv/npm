@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/typescript_rule.json
+
+id: no-assignee-name-as-assignment
+language: tsx
+severity: error
+message: "Decide whether a ticket is unassigned from `assignment`, not from `assignee`: a null `assignee` only means Jira sent no display name."
+
+rule:
+  any:
+    - pattern: "$FACT.assignee === null"
+    - pattern: "$FACT.assignee !== null"
+    - pattern: "null === $FACT.assignee"
+    - pattern: "null !== $FACT.assignee"
+    - pattern: "$FACT.assignee == null"
+    - pattern: "$FACT.assignee != null"
+    - pattern: "null == $FACT.assignee"
+    - pattern: "null != $FACT.assignee"
+    - pattern: "!$FACT.assignee"
+    - pattern: '$FACT.assignee ?? "unassigned"'
+    - pattern: '$FACT.assignee || "unassigned"'
+    - pattern: '$FACT.assignee ? $A : "unassigned"'
+    - pattern: "$FACT?.assignee === null"
+    - pattern: "$FACT?.assignee !== null"
+    - pattern: "null === $FACT?.assignee"
+    - pattern: "null !== $FACT?.assignee"
+    - pattern: "$FACT?.assignee == null"
+    - pattern: "$FACT?.assignee != null"
+    - pattern: "null == $FACT?.assignee"
+    - pattern: "null != $FACT?.assignee"
+    - pattern: "!$FACT?.assignee"
+    - pattern: '$FACT?.assignee ?? "unassigned"'
+    - pattern: '$FACT?.assignee || "unassigned"'
+    - pattern: '$FACT?.assignee ? $A : "unassigned"'
+
+files:
+  - "packages/jira-clockify/src/**/*.ts"
+  - "packages/jira-clockify/src/**/*.tsx"
+
+note: |
+  `IssueFact.assignee` is the assignee's display name, and Jira can name an assignee by account
+  alone, so it is null for a ticket that has an owner. `IssueFact.assignment` is decided from the
+  account: compare it with "unassigned". A display-name check that really means the name carries an
+  `ast-grep-ignore` saying so. Matched: null comparisons in either order, negation, and an
+  "unassigned" fallback through `??`, `||` or a conditional. Not matched: destructuring
+  (`const { assignee } = fact`) and a null check through a local copy of the name.
