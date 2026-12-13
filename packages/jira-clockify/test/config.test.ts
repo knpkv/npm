@@ -123,9 +123,26 @@ describe("jcf config reset", () => {
         sessionIgnoredTickets: ["PROJ-42"],
         sessionAgent: { provider: "codex", model: "custom-model", effort: "high" }
       } satisfies JcfConfig
-      const { stored } = yield* run(["config", "reset"], changed)
+      // The real file-backed service, so the merge onto the saved file is what's tested.
+      let saved = JSON.stringify(changed)
+      const configLayer = ConfigLayer.pipe(
+        Layer.provide(Layer.succeed(HomeDirectory, { path: FAKE_HOME })),
+        Layer.provide(Path.layer),
+        Layer.provide(FileSystem.layerNoop({
+          exists: () => Effect.succeed(true),
+          readFileString: () => Effect.succeed(saved),
+          writeFileString: (_, contents) =>
+            Effect.sync(() => {
+              saved = contents
+            })
+        }))
+      )
+      yield* Command.runWith(root, { version: "0.0.0-test" })(["config", "reset"]).pipe(
+        Effect.provide(configLayer),
+        Effect.provide(makeFakeHeadless().layer)
+      )
 
-      expect(stored).toEqual(defaultJcfConfig)
+      expect(JSON.parse(saved)).toEqual(defaultJcfConfig)
     }))
 })
 
