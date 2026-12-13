@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Schema } from "effect"
+import { Effect, Record as EffectRecord, Schema } from "effect"
 import { OpenApi } from "effect/http-api"
 
 import {
@@ -605,10 +605,7 @@ describe("ControlCenterApi contract", () => {
   it("requires cookie auth for private reads and separate CSRF proof for mutations", () => {
     const middlewareByEndpoint = (
       endpoints: Readonly<Record<string, { readonly middlewares: ReadonlySet<{ readonly key: string }> }>>
-    ) =>
-      Object.fromEntries(
-        Object.entries(endpoints).map(([identifier, endpoint]) => [identifier, middlewareKeys(endpoint.middlewares)])
-      )
+    ) => EffectRecord.map(endpoints, (endpoint) => middlewareKeys(endpoint.middlewares))
 
     assert.deepStrictEqual(middlewareByEndpoint(SessionApiGroup.endpoints), {
       pair: [],

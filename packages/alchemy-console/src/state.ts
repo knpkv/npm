@@ -1,4 +1,4 @@
-import { Effect, Option, Predicate, Schema } from "effect"
+import { Effect, Option, pipe, Predicate, Record as EffectRecord, Schema } from "effect"
 import { projectResourceIdentity } from "./internal/resource-identity.js"
 import { ResourceSummary, StateReadError } from "./schema.js"
 
@@ -23,10 +23,12 @@ const Downstream = Schema.Array(ResourceSummary.fields.fqn).check(Schema.isMaxLe
 /** Select resource metadata only. Own identity has a separate allowlist; raw props and output values never pass through. */
 const metadata = (value: Schema.JsonObject): Schema.JsonObject | null => {
   if (Object.hasOwn(value, "__redacted__")) return null
-  return Object.fromEntries(
-    Object.entries(value).filter(([key]) => metadataKeys.includes(key)).map(([key, field]) => {
-      return [key, Predicate.isObject(field) && Object.hasOwn(field, "__redacted__") ? "<redacted>" : field]
-    })
+  return pipe(
+    value,
+    EffectRecord.filter((_, key) => metadataKeys.includes(key)),
+    EffectRecord.map((field) =>
+      Predicate.isObject(field) && Object.hasOwn(field, "__redacted__") ? "<redacted>" : field
+    )
   )
 }
 

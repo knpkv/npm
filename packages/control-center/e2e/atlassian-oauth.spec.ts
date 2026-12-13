@@ -1,6 +1,7 @@
 import { AuthProfilesFileSchema } from "@knpkv/atlassian-common/config"
 import { expect, test } from "@playwright/test"
 import * as Predicate from "effect/Predicate"
+import * as EffectRecord from "effect/Record"
 import * as Schema from "effect/Schema"
 import { type ChildProcess, type ChildProcessByStdio, spawn } from "node:child_process"
 import { access, mkdtemp, readdir, readFile, rm } from "node:fs/promises"
@@ -52,10 +53,9 @@ const startServer = async (
   environment: ServerEnvironment
 ): Promise<StartedServer> => {
   const output: Array<string> = []
-  const inheritedEnvironment = Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([name]) => !name.startsWith("CONTROL_CENTER_TEST_ATLASSIAN_") || name === "CONTROL_CENTER_TEST_ATLASSIAN_OAUTH"
-    )
+  const inheritedEnvironment = EffectRecord.filter(
+    process.env,
+    (_, name) => !name.startsWith("CONTROL_CENTER_TEST_ATLASSIAN_") || name === "CONTROL_CENTER_TEST_ATLASSIAN_OAUTH"
   )
   const server = spawn(process.execPath, [join(process.cwd(), "dist/server/server/cli.js"), "serve"], {
     cwd: process.cwd(),

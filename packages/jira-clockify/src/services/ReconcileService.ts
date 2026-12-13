@@ -35,6 +35,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Predicate from "effect/Predicate"
+import * as EffectRecord from "effect/Record"
 import * as Schema from "effect/Schema"
 import {
   activeWindows,
@@ -608,10 +609,7 @@ export const bucketDigest = (
 export const expandedStandingMap = (
   map: Readonly<Record<string, string>>,
   home: string
-): Record<string, string> =>
-  Object.fromEntries(
-    Object.entries(map).map(([prefix, ticketKey]) => [expandHomePath(prefix, home), ticketKey])
-  )
+): Record<string, string> => EffectRecord.mapKeys(map, (prefix) => expandHomePath(prefix, home))
 
 /** Parse a ticket key from a Clockify description (`[KEY] summary` or `KEY: summary`). */
 export const parseTicketKey = (description: string | null | undefined): string | null => {

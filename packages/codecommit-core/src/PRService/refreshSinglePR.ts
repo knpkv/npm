@@ -296,7 +296,7 @@ export const makeRefreshSinglePR = (
       isMergeable: detail.isMergeable ? 1 : 0,
       // A failed evaluation keeps the last known approval: the upsert keeps the cached value.
       ...approvalColumnsOf(detail),
-      commentCount: Option.match(fetched, { onNone: () => null, onSome: countAllComments }),
+      commentCount: fetched.pipe(Option.map(countAllComments), Option.getOrNull),
       link: cached?.link ?? pr?.link ??
         codecommitConsoleUrl(account.region, coordinates?.repositoryName ?? detail.repositoryName, prId),
       ...approverColumnsOf(detail),

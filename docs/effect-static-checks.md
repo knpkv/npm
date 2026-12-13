@@ -26,8 +26,9 @@ style preferences into noisy CI failures.
 - `pnpm lint:eslint` runs the shared ESLint config and local ESLint rules.
 - `pnpm lint:oxlint` runs Oxlint through `effect-tsgo --tsrs-lint`, so its
   type-aware rules run on tsrs without `oxlint-tsgolint`. It runs every vendored
-  anti-slop rule and the Effect `strict` preset, which makes every Effect rule
-  an error. Any error fails the same root `pnpm lint` gate as the other required
+  anti-slop rule, the enabled vendored `effect-traits` rules (see
+  `tools/oxlint/effect-traits/UPSTREAM.md`), and the Effect `strict` preset,
+  which makes every Effect rule an error. Any error fails the same root `pnpm lint` gate as the other required
   checks, with no debt baseline or update command. `oxlint.config.ts` keeps the
   Effect rules that still have findings at `warn`: fix a rule's last finding and
   delete its line, and never add one. Workspace packages must be built first, or

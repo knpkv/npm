@@ -2,7 +2,7 @@ import { Credentials, Retry } from "@distilled.cloud/aws"
 import * as iam from "@distilled.cloud/aws/iam"
 import * as sts from "@distilled.cloud/aws/sts"
 import type { Schema } from "effect"
-import { Effect, Option, Predicate, Redacted } from "effect"
+import { Effect, Option, Predicate, Record as EffectRecord, Redacted } from "effect"
 import { HttpClient } from "effect/http"
 import { attachedPolicies } from "./aws-organizations.js"
 import { discoveryFailures, type ProtectedHit, protectedListed, wouldRemove } from "./guard.js"
@@ -54,10 +54,10 @@ const sortKeys = (value: Schema.Json): Schema.Json =>
   Array.isArray(value)
     ? value.map(sortKeys)
     : isJsonObject(value)
-    ? Object.fromEntries(
-      Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map((
-        [key, inner]
-      ) => [key, sortKeys(inner)])
+    ? EffectRecord.fromEntries(
+      Object.entries(value)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([key, inner]): readonly [string, Schema.Json] => [key, sortKeys(inner)])
     )
     : value
 

@@ -35,19 +35,73 @@ export default defineConfig({
     ".design-sync/previews/**",
     "packages/*/.design-sync/overrides/**",
     "packages/*/.design-sync/previews/**",
-    "tools/oxlint/anti-slop/**"
+    "tools/oxlint/anti-slop/**",
+    "tools/oxlint/effect-traits/**"
   ],
   jsPlugins: [
     {
       name: "anti-slop",
       specifier: "./tools/oxlint/anti-slop/index.ts"
+    },
+    {
+      name: "effect",
+      specifier: "./tools/oxlint/effect-traits/effect.ts"
     }
   ],
   overrides: [
     // Plain JavaScript has no parameter annotation for the rule to find.
     { files: ["**/*.mjs"], rules: { "effecttsgo/effect-fn-implicit-any": "off" } },
     // Negative type tests: `@ts-expect-error` proves the mismatch, the rule would report the same one.
-    { files: ["**/dtslint/**"], rules: { "effecttsgo/missing-effect-error": "off" } }
+    { files: ["**/dtslint/**"], rules: { "effecttsgo/missing-effect-error": "off" } },
+    // Sanctioned exemptions from tools/oxlint/effect-traits/rules.json: Playwright specs drive a
+    // browser from Node and aren't Effect code.
+    {
+      files: ["**/e2e/**"],
+      rules: {
+        "effecttsgo/global-random": "off",
+        "eslint/no-restricted-properties": "off"
+      }
+    },
+    // Clean-package lock for effect/dispatch-unions-exhaustively: add packages as cleanup lands.
+    {
+      files: [
+        "packages/agent-skills/**",
+        "packages/bounded-io/**",
+        "packages/browser-pairing/**",
+        "packages/capability/**",
+        "packages/clockify-api-client/**",
+        "packages/confluence-api-client/**",
+        "packages/design-conformance/**",
+        "packages/docs/**",
+        "packages/herdr-tailscale/**",
+        "packages/hub-app-fixture/**",
+        "packages/jira-api-client/**",
+        "packages/jira-cli/**",
+        "packages/storybook-config/**"
+      ],
+      rules: {
+        "effect/dispatch-unions-exhaustively": "error"
+      }
+    },
+    // Clean-package lock for eslint/no-nested-ternary: add packages as cleanup lands.
+    {
+      files: [
+        "packages/ai-runtime/**",
+        "packages/bounded-io/**",
+        "packages/capability/**",
+        "packages/clockify-api-client/**",
+        "packages/confluence-api-client/**",
+        "packages/docs/**",
+        "packages/herdr-tailscale/**",
+        "packages/hub-app/**",
+        "packages/hub-app-fixture/**",
+        "packages/jira-api-client/**",
+        "packages/storybook-config/**"
+      ],
+      rules: {
+        "eslint/no-nested-ternary": "error"
+      }
+    }
   ],
   rules: {
     "anti-slop/no-chained-type-assertions": "error",
@@ -65,6 +119,17 @@ export default defineConfig({
     "anti-slop/no-unsafe-dictionary-type": "error",
     "anti-slop/no-widen-then-assert": "error",
     "anti-slop/require-safety-comment-for-type-assertion": "error",
+    "effect/use-named-combinators": "error",
+    "effecttsgo/crypto-random-uuid-in-effect": "error",
+    "effecttsgo/global-random": "error",
+    "effecttsgo/global-random-in-effect": "error",
+    "eslint/no-restricted-properties": [
+      "error",
+      { object: "Math", property: "random" },
+      { object: "crypto", property: "randomUUID" },
+      { object: "crypto", property: "getRandomValues" },
+      { object: "crypto", property: "randomBytes" }
+    ],
     "effecttsgo/overridden-schema-constructor": "off",
     "effecttsgo/unstable-api-usage": "off",
     // `strict` makes every Effect rule an error. These still have findings: fix a rule's last one and

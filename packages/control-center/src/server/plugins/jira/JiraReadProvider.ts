@@ -20,6 +20,7 @@ import * as SchemaGetter from "effect/SchemaGetter"
 import * as Stream from "effect/Stream"
 
 import * as Predicate from "effect/Predicate"
+import * as EffectRecord from "effect/Record"
 import {
   PluginAuthenticationFailure,
   PluginAuthorizationFailure,
@@ -302,9 +303,7 @@ const isJsonObject = (value: Schema.Json): value is Schema.JsonObject =>
 
 const omitNullableChangelogItemValues = (item: Schema.Json): Schema.Json =>
   isJsonObject(item)
-    ? Object.fromEntries(
-      Object.entries(item).filter(([key, field]) => field !== null || !nullableChangelogValueKeys.has(key))
-    )
+    ? EffectRecord.filter(item, (field, key) => field !== null || !nullableChangelogValueKeys.has(key))
     : item
 
 const omitNullableChangelogValues = (response: Schema.Json): Schema.Json => {

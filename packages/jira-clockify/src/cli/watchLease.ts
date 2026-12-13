@@ -157,10 +157,10 @@ export const acquire = (options: { readonly intervalSeconds: number }) =>
           )
       )
     )
-    const resumeFromMs = Option.match(previous, {
-      onNone: () => null,
-      onSome: (cursor) => resumePoint(cursor, now)
-    })
+    const resumeFromMs = previous.pipe(
+      Option.map((cursor) => resumePoint(cursor, now)),
+      Option.getOrNull
+    )
 
     // Exclusive create: the filesystem decides the winner, not a read this process performed earlier.
     type Create = { readonly _tag: "Won" } | { readonly _tag: "Exists" } | { readonly _tag: "Failed" }

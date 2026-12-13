@@ -21,6 +21,7 @@ import type * as JsonSchema from "effect/JsonSchema"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import * as Predicate from "effect/Predicate"
+import * as EffectRecord from "effect/Record"
 import * as Schema from "effect/Schema"
 import { format as formatSource } from "prettier"
 import * as ts from "typescript"
@@ -132,37 +133,25 @@ const normalizeResponses = (document: Schema.Json): Schema.Json => {
   const rootPaths = root.paths
   if (!Predicate.isObject(rootPaths)) return document
 
-  const normalizedPaths = Object.fromEntries(
-    Object.entries(rootPaths).map(([path, pathItem]) => {
-      if (!Predicate.isObject(pathItem)) return [path, pathItem]
-      const normalizedPathItem = Object.fromEntries(
-        Object.entries(pathItem).map(([key, operation]) => {
-          if (!METHODS.has(key) || !Predicate.isObject(operation) || !Predicate.isObject(operation.responses)) {
-            return [key, operation]
-          }
-          const responses = Object.fromEntries(
-            Object.entries(operation.responses).map(([status, response]) => {
-              const code = Number(status)
-              if (code === 204 && Predicate.isObject(response)) {
-                return [
-                  status,
-                  Object.fromEntries(
-                    Object.entries(response).filter(([key]) => key !== "content")
-                  )
-                ]
-              }
-              if (!Number.isInteger(code) || code < 400 || !Predicate.isObject(response) || "content" in response) {
-                return [status, response]
-              }
-              return [status, { ...response, content: bodylessErrorContent }]
-            })
-          )
-          return [key, { ...operation, responses }]
-        })
-      )
-      return [path, normalizedPathItem]
+  const normalizedPaths = EffectRecord.map(rootPaths, (pathItem) => {
+    if (!Predicate.isObject(pathItem)) return pathItem
+    return EffectRecord.map(pathItem, (operation, key) => {
+      if (!METHODS.has(key) || !Predicate.isObject(operation) || !Predicate.isObject(operation.responses)) {
+        return operation
+      }
+      const responses = EffectRecord.map(operation.responses, (response, status) => {
+        const code = Number(status)
+        if (code === 204 && Predicate.isObject(response)) {
+          return EffectRecord.remove(response, "content")
+        }
+        if (!Number.isInteger(code) || code < 400 || !Predicate.isObject(response) || "content" in response) {
+          return response
+        }
+        return { ...response, content: bodylessErrorContent }
+      })
+      return { ...operation, responses }
     })
-  )
+  })
 
   return Schema.decodeUnknownSync(Schema.Json)(
     Object.fromEntries([...Object.entries(root), ["paths", normalizedPaths]])

@@ -1,5 +1,5 @@
 import { collectBoundedText, limitBytes } from "@knpkv/bounded-io"
-import { Effect, Fiber, Schema, Stream } from "effect"
+import { Effect, Fiber, Record as EffectRecord, Schema, Stream } from "effect"
 import type * as Duration from "effect/Duration"
 import type * as FileSystem from "effect/FileSystem"
 import type * as PlatformError from "effect/PlatformError"
@@ -91,7 +91,7 @@ const featureInventoryEnvironment = (
   environment: Readonly<Record<string, string>>,
   configHome: string
 ) => ({
-  ...Object.fromEntries(Object.entries(environment).filter(([name]) => !CONFIGURATION_HOME_VARIABLES.has(name))),
+  ...EffectRecord.filter(environment, (_, name) => !CONFIGURATION_HOME_VARIABLES.has(name)),
   CODEX_HOME: configHome
 })
 

@@ -1,4 +1,5 @@
 import * as Data from "effect/Data"
+import * as EffectRecord from "effect/Record"
 import * as Schema from "effect/Schema"
 import type { AssetEntry, ComponentManifest, ComponentRecord, EntryId, ModuleEntry } from "../component-manifest.js"
 import { renderRegistryContract } from "./registry/registry-contract.js"
@@ -211,7 +212,7 @@ const isJsonObject = Schema.is(JsonObject)
 const normalizeJson = (value: Schema.Json): Schema.Json => {
   if (Array.isArray(value)) return value.map(normalizeJson)
   if (!isJsonObject(value)) return value
-  return Object.fromEntries(
+  return EffectRecord.fromEntries(
     Object.entries(value)
       .sort(compareJsonKeys)
       .map(([key, nested]): readonly [string, Schema.Json] => [key, normalizeJson(nested)])

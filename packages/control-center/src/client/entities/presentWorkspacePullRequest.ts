@@ -64,13 +64,13 @@ const authorFor = (reference: string | null | undefined): RlyPerson | null =>
 
 const timestampFor = (value: PullRequestDetails["createdAt"]): WorkspacePullRequestTimestamp | null => {
   if (value === null || value === undefined) return null
-  return Option.match(DateTime.make(value), {
-    onNone: () => null,
-    onSome: (timestamp) => ({
+  return DateTime.make(value).pipe(
+    Option.map((timestamp) => ({
       dateTime: DateTime.formatIso(timestamp),
       label: timestampFormatter.format(DateTime.toDateUtc(timestamp))
-    })
-  })
+    })),
+    Option.getOrNull
+  )
 }
 
 const reviewLabel = (reviewState: PullRequestDetails["reviewState"]): string => {

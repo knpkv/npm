@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Effect, Record as EffectRecord, Schema } from "effect"
 import { parse } from "yaml"
 
 const LockDependency = Schema.Struct({
@@ -101,7 +101,7 @@ const isJsonObject = Schema.is(JsonObject)
 const normalizeJson = (value: Schema.Json): Schema.Json => {
   if (Array.isArray(value)) return value.map(normalizeJson)
   if (!isJsonObject(value)) return value
-  return Object.fromEntries(
+  return EffectRecord.fromEntries(
     Object.entries(value)
       .sort(compareJsonKeys)
       .map(([key, nested]): readonly [string, Schema.Json] => [key, normalizeJson(nested)])

@@ -1,4 +1,5 @@
 import * as Predicate from "effect/Predicate"
+import * as EffectRecord from "effect/Record"
 import type * as Schema from "effect/Schema"
 import * as TypeScript from "typescript"
 import { describe, expect, it } from "vitest"
@@ -406,7 +407,7 @@ describe("component manifest contract", () => {
     expect(packageExportsMatch(componentManifest, publisherManifest)).toBe(true)
 
     if (!isRecord(generated.exports)) throw new Error("Generated rly exports are missing")
-    const reorderedExports = Object.fromEntries(Object.entries(generated.exports).reverse())
+    const reorderedExports = EffectRecord.fromEntries(Object.entries(generated.exports).reverse())
     expect(packageExportsMatch(componentManifest, { ...generated, exports: reorderedExports })).toBe(true)
     expect(packageExportsMatch(componentManifest, { ...generated, exports: { ".": "stale" } })).toBe(false)
   })

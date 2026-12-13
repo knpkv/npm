@@ -12,7 +12,7 @@ import { SqliteClient } from "@effect/sql-sqlite-node"
 import { describe, expect, it } from "@effect/vitest"
 import { WorkStore } from "@knpkv/herdr-work"
 import { makeSqliteWorkBridge } from "@knpkv/herdr-work/sql"
-import { Effect, Option, Predicate, Result, Schema } from "effect"
+import { Effect, Option, Predicate, Record as EffectRecord, Result, Schema } from "effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -185,7 +185,7 @@ const tableRows = (path: string): ReadonlyMap<string, ReadonlyArray<Schema.Json>
         return [
           name,
           rows(TableRow, database, `SELECT * FROM ${quoted(name)} ORDER BY ${order}`).map((row) =>
-            Object.fromEntries(Object.entries(row).map(([column, value]) => [column, comparable(value)]))
+            EffectRecord.map(row, (value) => comparable(value))
           )
         ]
       })

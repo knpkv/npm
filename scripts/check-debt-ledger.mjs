@@ -70,6 +70,7 @@ export const isLedgerSource = (file) =>
   scannedFile.test(file) &&
   !file.startsWith("repos/") &&
   !file.startsWith("tools/oxlint/anti-slop/") &&
+  !file.startsWith("tools/oxlint/effect-traits/") &&
   !file
     .split("/")
     .some(

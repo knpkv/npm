@@ -4,7 +4,7 @@
  * @module
  */
 import { ClockifyApiClient } from "@knpkv/clockify-api-client"
-import { Console, Effect, Path } from "effect"
+import { Console, Effect, Path, Record as EffectRecord } from "effect"
 import { Argument as Args, Command, Flag as Options, Prompt } from "effect/cli"
 import { isTicketKey } from "../agent/sessions.js"
 import { ClockifyAuth } from "../services/ClockifyAuth.js"
@@ -215,7 +215,7 @@ const configSetSessionTicket = Command.make(
       }
       const current = (yield* cfg.get).sessionTicketMap
       if (remove) {
-        const next = Object.fromEntries(Object.entries(current).filter(([prefix]) => prefix !== normalised.path))
+        const next = EffectRecord.remove(current, normalised.path)
         yield* cfg.set({ sessionTicketMap: next })
         yield* Console.log(`Standing attributions: ${JSON.stringify(next)}`)
         return

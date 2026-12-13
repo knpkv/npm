@@ -613,12 +613,7 @@ const makeOrchestrator: Effect.Effect<
               )
               return Option.some(pendingDispatch)
             }))
-          return pending.flatMap((value) =>
-            Option.match(value, {
-              onNone: () => [],
-              onSome: (pendingDispatch) => [pendingDispatch]
-            })
-          )
+          return pending.flatMap(Option.toArray)
         })
       ).pipe(
         Effect.catchTag(
@@ -1192,12 +1187,7 @@ const makeOrchestrator: Effect.Effect<
                   ? Effect.succeed(Option.none<OrchestratorEventType>())
                   : Effect.fail(error))
             ))
-          const events = recovered.flatMap((event) =>
-            Option.match(event, {
-              onNone: () => [],
-              onSome: (value) => [value]
-            })
-          )
+          const events = recovered.flatMap(Option.toArray)
           const next = ids.length === 0 ? Option.none<void>() : Option.some(undefined)
           const page: readonly [ReadonlyArray<OrchestratorEventType>, Option.Option<void>] = [events, next]
           return page

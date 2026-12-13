@@ -19,6 +19,7 @@
  *
  * @module
  */
+import * as EffectRecord from "effect/Record"
 import type { Item, ItemEvent, Notice, Observation } from "./Model.js"
 import { FORGET_AFTER_MS, type ItemState, type State } from "./State.js"
 
@@ -85,7 +86,7 @@ const merged = (items: ReadonlyArray<Item>): ReadonlyArray<Item> => [
 ]
 
 const forgetStale = (items: Readonly<Record<string, ItemState>>, now: number): Record<string, ItemState> =>
-  Object.fromEntries(Object.entries(items).filter(([, item]) => now - item.lastObserved < FORGET_AFTER_MS))
+  EffectRecord.filter(items, (item) => now - item.lastObserved < FORGET_AFTER_MS)
 
 interface SourcePlan {
   readonly notices: ReadonlyArray<Notice>

@@ -1,3 +1,5 @@
+import * as EffectRecord from "effect/Record"
+
 const hopByHopHeaders = new Set([
   "connection",
   "keep-alive",
@@ -13,6 +15,4 @@ const hopByHopHeaders = new Set([
 export const forwardedProxyHeaders = <Value>(
   headers: Readonly<Record<string, Value>>
 ): Record<string, Value> =>
-  Object.fromEntries(
-    Object.entries(headers).filter(([name]) => !hopByHopHeaders.has(name.toLocaleLowerCase("en-US")))
-  )
+  EffectRecord.filter(headers, (_, name) => !hopByHopHeaders.has(name.toLocaleLowerCase("en-US")))

@@ -12,6 +12,7 @@ import * as FileSystem from "effect/FileSystem"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Predicate from "effect/Predicate"
+import * as EffectRecord from "effect/Record"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
@@ -4726,7 +4727,7 @@ const runSelfTest = () => {
   assert.equal(
     analyzeSources(sharedSources, sharedDeclarations, { compilerOptions: { ...defaultCompilerOptions } }).modules,
     analyzeSources(sharedSources, sharedDeclarations, {
-      compilerOptions: Object.fromEntries(Object.entries(defaultCompilerOptions).toReversed())
+      compilerOptions: EffectRecord.fromEntries(Object.entries(defaultCompilerOptions).toReversed())
     }).modules
   )
   const records = [

@@ -50,7 +50,7 @@ const environment = Layer.effect(
       )
     )
     const hub = yield* makeHubClient({
-      url: Option.match(localPort, { onNone: () => null, onSome: (port) => `http://127.0.0.1:${port}/` }),
+      url: localPort.pipe(Option.map((port) => `http://127.0.0.1:${port}/`), Option.getOrNull),
       tokenDirectory: path.join(paths.hubState, "cli")
     })
     const store = yield* makeAppsStore({
