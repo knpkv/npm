@@ -13,10 +13,12 @@ This document only records findings. Each fix lands in its own PR, in the order 
   `avoid-nested-ternaries`, `dispatch-unions-exhaustively`, `separate-yields-from-the-return` and the emptiness
   part of `prefer-effect-array-helpers`.
 - **Syntax detectors (15 traits).** [`scan.md`](effect-traits-audit-2026-12/scan.md) holds them; they read the syntax tree without a type
-  checker, so each count is a count of candidates. `prefer-union-variant-guards` counts only tags that belong to a
-  union that exposes a guard (`Schema.TaggedUnion`, `Schema.toTaggedUnion` or `Data.taggedEnum`) in the same
-  package. A further 1,717 `_tag ===` checks on plain TypeScript unions fall under `derive-tagged-constructors`
-  instead.
+  checker, so each count is a count of candidates. `prefer-union-variant-guards` counts only checks whose tag name is
+  declared by a union that exposes a guard (`Schema.TaggedUnion`, `Schema.toTaggedUnion` or `Data.taggedEnum`) in
+  the same package. It matches tag names, not the compared value's union, so a check on a plain union that shares a
+  tag name with a guarded one is kept; the precision sample measures that. The other 1,715 `_tag ===` checks, on
+  plain TypeScript unions, are not counted under any trait. `derive-tagged-constructors` counts tagged values built
+  as object literals, not checks.
 - **Judgment sweeps (14 traits).** Five reviewers read the central modules of each package group and recorded
   findings with file:line. These counts are lower bounds: the reviewers covered the largest modules, not every file.
 - **Cold verification.** A fresh Sonnet 5.5 reviewer, given only the trait text and the code location, re-checked
@@ -24,7 +26,8 @@ This document only records findings. Each fix lands in its own PR, in the order 
   reviewer checked 15 random hits per detector to measure its precision, shown in the table below. The detector
   counts are not checked line by line.
 - **Reproduce.** Follow [`scan.md`](effect-traits-audit-2026-12/scan.md) from the repository root after
-  `pnpm install`. It prints the per-trait counts in this document and writes every detector hit with file:line.
+  `pnpm install`. It prints the lint and detector counts in this document and writes every hit with file:line. It
+  does not produce the judgment counts: those are the verified findings listed in the per-package tables below.
 
 Two caveats from verification:
 
@@ -33,7 +36,7 @@ Two caveats from verification:
   as an upper bound.
 - **`sequence-effects-with-gen` ternary yields are disputed.** The trait's requirement forbids
   `const x = cond ? yield* a : b`, but its own "Prefer" example does exactly that. The verifier followed the
-  example. Those 289 hits are counted separately and not ranked.
+  example. Those 285 hits are counted separately and not ranked.
 
 ## Latent bugs found on the way
 
@@ -50,8 +53,12 @@ was checked against the code. Each fix PR starts with a failing test that proves
 | control-center  | `server/application/awsRegionDiscovery.ts:108`  | Region discovery keeps its own throttling list, so `SlowDown` and `RequestLimitExceeded` read as "unavailable". The other two AWS adapters treat them as throttling.          | `declare-each-list-once`             |
 | control-center  | `client/releases/presentReleaseWorkset.ts:101`  | Tone comes from substring lists over the display label. "Review not requested" matches "requested" and shows as in progress, and the copy in Items has drifted.               | `declare-each-list-once`             |
 | control-center  | `client/settings/WorkspaceSettingsPage.tsx:143` | `null` means both loading and failed, so the editor says "Pipeline catalogue unavailable" while the catalogue is still loading.                                               | `model-exclusive-phases-as-variants` |
-| codecommit-core | `SandboxService/SandboxService.ts:339`          | Stopping containers is written about seven times. Legacy retirement in `create` has drifted from `retireLegacySandbox`: it never updates `retiredLegacyIds`.                  | `give-each-job-its-own-module`       |
 | codecommit      | `tui/atoms/actions.ts:90`                       | The clipboard command list exists again in codecommit-web with fewer entries. Link copy there fails on Wayland-only and Windows hosts.                                        | `declare-each-list-once`             |
+
+One more claim was downgraded to a drift risk: in codecommit-core `SandboxService/SandboxService.ts:339`, stopping
+containers is written about seven times, and the regionless legacy retirement in `create` skips the
+`retiredLegacyIds` update that `retireLegacySandbox` makes. Restart also checks `legacyRetiredAt`, which that path
+writes, so no failing sequence is known. It stays under pattern 6.
 
 ## Ranked fix plan
 
@@ -65,7 +72,7 @@ judgment findings, or detector hits with the precision estimate in brackets.
 |   2 | A domain decision is written inline at every use                                                              | `name-domain-decisions`                                                                                                                |                        14 |  S   | No                                                              |
 |   3 | Exclusive phases are kept as booleans or nullable fields                                                      | `model-exclusive-phases-as-variants`                                                                                                   |                        22 | M–L  | No                                                              |
 |   4 | `switch` dispatch on a union                                                                                  | `dispatch-unions-exhaustively`                                                                                                         |                       408 |  M   | Yes, exists: lock per package                                   |
-|   5 | A raw `_tag === "X"` check on a union that exposes a guard                                                    | `prefer-union-variant-guards`                                                                                                          |            1,228 (~1,064) |  M   | Partly: ast-grep candidate                                      |
+|   5 | A raw `_tag === "X"` check on a union that exposes a guard                                                    | `prefer-union-variant-guards`                                                                                                          |            1,230 (~1,066) |  M   | Partly: ast-grep candidate                                      |
 |   6 | One module or function does several jobs                                                                      | `give-each-job-its-own-module`                                                                                                         |                        27 |  L   | No                                                              |
 |   7 | A `flatMap` returns `[]`/`[x]` to filter, or a combinator is hand-rolled                                      | `give-each-step-one-job`, `use-named-combinators`                                                                                      |           251 (~218) + 16 |  S   | Yes: ast-grep                                                   |
 |   8 | A test stubs a project service instead of the Effect boundary service                                         | `fake-effect-boundary-services`                                                                                                        |                        20 |  L   | No                                                              |
@@ -125,7 +132,8 @@ package, then add that package to the `oxlint.config.ts` lock list.
 
 ### 5. Raw tag checks on guarded unions (`prefer-union-variant-guards`)
 
-1,228 `x._tag === "Lit"` checks where the union already has `.guards` or `$is`. Only one call site in the repo uses
+1,230 `x._tag === "Lit"` checks whose tag name belongs to a union that has `.guards` or `$is` (matched by name per
+package, so some are on a plain union that shares the name). Only one call site in the repo uses
 `.guards.` today. Fix: use `Union.guards.Variant(x)` or `Union.$is("Variant")(x)`. The guards narrow the type and
 name the owning union. An ast-grep rule could flag `$X._tag === "$T"` in packages whose unions are all guarded.
 
@@ -199,14 +207,14 @@ union by union, together with pattern 5.
 | `prefer-direct-types`                                 | 1640 |               11/15 |          ~1203 |
 | `prefer-effect-array-helpers`                         | 1577 |               11/15 |          ~1156 |
 | `separate-yields-from-the-return`                     | 1421 |               15/15 |          ~1421 |
-| `prefer-union-variant-guards`                         | 1228 |               13/15 |          ~1064 |
+| `prefer-union-variant-guards`                         | 1230 |               13/15 |          ~1066 |
 | `avoid-nested-ternaries`                              | 1044 |               15/15 |          ~1044 |
 | `separate-top-level-definitions`                      |  959 |               14/15 |           ~895 |
 | `space-control-flow-by-phase`                         |  900 |               13/15 |           ~780 |
 | `sequence-effects-with-gen`                           |  627 |                 8/8 |           ~627 |
 | `dispatch-unions-exhaustively`                        |  408 |               15/15 |           ~408 |
 | `name-parameters-with-an-object`                      |  398 |               12/15 |           ~318 |
-| `sequence-effects-with-gen (ternary yield, disputed)` |  289 |                 0/7 |             ~0 |
+| `sequence-effects-with-gen (ternary yield, disputed)` |  285 |                 0/7 |             ~0 |
 | `give-each-step-one-job`                              |  251 |               13/15 |           ~218 |
 | `explain-surprises-not-statements`                    |  157 |               14/15 |           ~147 |
 | `name-option-bindings-maybe`                          |   15 |               14/15 |            ~14 |
@@ -218,15 +226,15 @@ Raw detector hits plus verified judgment findings. Column key below the table. P
 
 | Package                |   T1 |   T2 |  T3 |  T4 |  T5 |   T6 |  T7 |  T8 |  T9 | T10 | T11 | T12 | T13 | T14 | T15 | T16 | T17 | T18 | T19 |  T20 |  T21 |  T22 |  T23 |  T24 | T25 |  T26 | T27 | T28 | T29 | T30 | Total |
 | ---------------------- | ---: | ---: | --: | --: | --: | ---: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | ---: | ---: | ---: | ---: | ---: | --: | ---: | --: | --: | --: | --: | ----: |
-| control-center         |  322 | 1021 |   6 |   1 |  10 | 1027 | 180 |   2 |   4 |   8 |  89 |   1 |   · |   3 |   · |   5 |   5 |   · | 102 |  873 |  475 | 1015 | 1355 | 1392 | 250 |  655 | 391 | 127 | 298 |   2 |  9619 |
-| herdr-hub              |  189 |  385 |   3 |   3 |   3 |  199 |  65 |   · |   3 |   3 |  31 |   · |   · |   3 |   · |   · |   4 |   1 |  39 |  160 |  111 |   91 |  368 |  578 | 162 |  162 |  53 |  34 | 149 |   6 |  2805 |
+| control-center         |  322 | 1021 |   6 |   1 |  10 | 1027 | 180 |   2 |   4 |   8 |  89 |   1 |   · |   3 |   · |   5 |   5 |   · | 102 |  873 |  475 | 1017 | 1355 | 1392 | 250 |  655 | 391 | 126 | 298 |   2 |  9620 |
+| herdr-hub              |  189 |  385 |   3 |   3 |   3 |  199 |  65 |   · |   3 |   3 |  31 |   · |   · |   3 |   · |   · |   4 |   1 |  39 |  160 |  111 |   91 |  368 |  578 | 162 |  162 |  53 |  32 | 149 |   6 |  2803 |
 | codecommit-web         |   81 |  135 |   1 |   · |   8 |  102 |  27 |   3 |   · |   2 |   9 |   · |   · |   1 |   · |   1 |   · |   · |  26 |  123 |  188 |   13 |  202 |  306 |  55 |   70 |   4 |   9 |  51 |   · |  1417 |
 | jira-clockify          |   31 |  217 |   1 |   1 |   5 |  118 |   6 |  70 |   3 |   2 |  25 |   · |   · |   3 |   · |   2 |   · |   · |  24 |   59 |  106 |    6 |  177 |  242 |  28 |   65 |  27 |  24 |  40 |   2 |  1284 |
 | codecommit-core        |   22 |  296 |   · |   · |   5 |   31 |  10 |  66 |   2 |   2 |   2 |   · |   · |   · |   · |   1 |   1 |   · |  18 |   59 |   65 |   13 |  121 |  117 |  17 |   42 |  12 |   6 |  15 |   2 |   925 |
 | herdr-connect          |   66 |   73 |   1 |   · |   · |   97 |  13 |   · |   · |   1 |  13 |   · |   · |   · |   · |   · |   · |   · |  27 |   45 |   66 |    · |  126 |  193 |  48 |   26 |   7 |   2 |  61 |   · |   865 |
 | codecommit             |   53 |  107 |   1 |   · |   4 |  101 |  14 |   5 |   1 |   2 |   5 |   · |   · |   2 |   3 |   · |   1 |   · |  25 |   29 |   86 |    · |  110 |  225 |  17 |   29 |  12 |   1 |  27 |   · |   860 |
 | herdr-work             |   32 |   51 |   1 |   · |   · |  153 |   5 |   · |   · |   1 |   9 |   · |   · |   · |   2 |   · |   · |   · |  17 |   32 |   65 |   26 |   81 |  144 |  74 |   36 |   4 |  21 |  44 |   · |   798 |
-| confluence-to-markdown |    7 |  110 |   · |   · |   2 |   17 |   8 |   8 |   1 |   2 |   1 |   · |   · |   2 |   1 |   · |   · |   · |  24 |    7 |   97 |    · |   56 |  168 |  23 |   32 |   8 |  17 |  12 |   1 |   604 |
+| confluence-to-markdown |    7 |  110 |   · |   · |   2 |   17 |   8 |   8 |   1 |   2 |   1 |   · |   · |   2 |   1 |   · |   · |   · |  24 |    7 |   97 |    · |   56 |  168 |  23 |   32 |   8 |  16 |  12 |   1 |   603 |
 | alchemy-console        |   21 |   59 |   1 |   · |   2 |   74 |   1 |   · |   3 |   · |   · |   · |   · |   · |   · |   1 |   · |   · |   4 |    9 |   28 |   29 |   62 |  118 |  44 |   52 |  17 |   3 |  23 |   · |   551 |
 | agent-usage            |   27 |   75 |   1 |   · |   3 |   40 |  12 |   · |   1 |   · |   9 |   · |   · |   1 |   · |   1 |   4 |   · |  18 |   16 |   30 |    · |  110 |  116 |   7 |   35 |   7 |   1 |  25 |   · |   539 |
 | rly                    |   47 |    · |   · |   · |   · |    8 |   7 |   · |   · |   · |   2 |   1 |   · |   · |   · |   · |   · |   · |  16 |   43 |   58 |    · |   62 |  192 |  59 |    · |   · |   · |  18 |   · |   513 |
@@ -254,21 +262,21 @@ Raw detector hits plus verified judgment findings. Column key below the table. P
 | notify-codecommit      |    2 |    · |   · |   · |   · |    · |   2 |   · |   · |   · |   2 |   · |   · |   · |   · |   · |   · |   · |   2 |    1 |    · |    · |    1 |    5 |   · |    2 |   · |   · |   · |   · |    17 |
 | notify                 |    · |    8 |   · |   · |   · |    · |   2 |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |    · |    · |    · |    · |    2 |   · |    1 |   · |   2 |   · |   · |    15 |
 | herdr-tailscale        |    · |    4 |   · |   · |   · |    · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |    · |    · |    · |    3 |    · |   2 |    3 |   1 |   · |   · |   · |    13 |
-| capability             |    · |    2 |   · |   · |   · |    3 |   · |   · |   · |   · |   · |   · |   1 |   · |   · |   · |   · |   · |   · |    · |    1 |    · |    · |    · |   · |    1 |   2 |   · |   · |   · |    10 |
 | agent-skills           |    1 |    1 |   · |   · |   2 |    · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |    · |    · |    · |    · |    2 |   · |    3 |   · |   · |   · |   1 |    10 |
+| capability             |    · |    2 |   · |   · |   · |    3 |   · |   · |   · |   · |   · |   · |   1 |   · |   · |   · |   · |   · |   · |    · |    1 |    · |    · |    · |   · |    1 |   2 |   · |   · |   · |    10 |
 | clockify-api-client    |    · |    4 |   · |   · |   · |    · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |    2 |    · |    · |    2 |    · |   · |    1 |   · |   · |   · |   · |     9 |
 | bounded-io             |    · |    3 |   · |   · |   · |    · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |    · |    · |    · |    · |    1 |   · |    · |   · |   · |   · |   · |     4 |
+| jira-api-client        |    · |    1 |   · |   · |   · |    · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |    1 |    · |    · |    · |    · |   · |    1 |   · |   · |   · |   · |     3 |
 | hub-app-fixture        |    · |    1 |   · |   · |   · |    · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |    · |    · |    · |    · |    · |   1 |    1 |   · |   · |   · |   · |     3 |
 | confluence-api-client  |    · |    1 |   · |   · |   · |    · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |    1 |    · |    · |    · |    · |   · |    1 |   · |   · |   · |   · |     3 |
-| jira-api-client        |    · |    1 |   · |   · |   · |    · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |    1 |    · |    · |    · |    · |   · |    1 |   · |   · |   · |   · |     3 |
 | notify-macos           |    · |    · |   · |   · |   · |    · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |   · |    · |    · |    · |    · |    · |   · |    1 |   · |   · |   · |   · |     1 |
-| **Total**              | 1044 | 2954 |  21 |   5 |  62 | 2203 | 408 | 162 |  20 |  27 | 251 |   3 |   1 |  22 |   7 |  14 |  15 |   2 | 398 | 1640 | 1577 | 1228 | 3260 | 4240 | 959 | 1421 | 627 | 289 | 900 |  16 | 23776 |
+| **Total**              | 1044 | 2954 |  21 |   5 |  62 | 2203 | 408 | 162 |  20 |  27 | 251 |   3 |   1 |  22 |   7 |  14 |  15 |   2 | 398 | 1640 | 1577 | 1230 | 3260 | 4240 | 959 | 1421 | 627 | 285 | 900 |  16 | 23774 |
 
 Key: T1 = `avoid-nested-ternaries`, T2 = `choose-pipes-by-step-count`, T3 = `compose-views-by-visible-role`, T4 = `constrain-match-results-once`, T5 = `declare-each-list-once`, T6 = `derive-tagged-constructors`, T7 = `dispatch-unions-exhaustively`, T8 = `explain-surprises-not-statements`, T9 = `fake-effect-boundary-services`, T10 = `give-each-job-its-own-module`, T11 = `give-each-step-one-job`, T12 = `keep-predicates-pure`, T13 = `make-data-types-pipeable`, T14 = `model-exclusive-phases-as-variants`, T15 = `name-composed-definitions`, T16 = `name-domain-decisions`, T17 = `name-option-bindings-maybe`, T18 = `name-options-by-purpose`, T19 = `name-parameters-with-an-object`, T20 = `prefer-direct-types`, T21 = `prefer-effect-array-helpers`, T22 = `prefer-union-variant-guards`, T23 = `represent-missing-lookups-explicitly`, T24 = `reserve-early-returns-for-guards`, T25 = `separate-top-level-definitions`, T26 = `separate-yields-from-the-return`, T27 = `sequence-effects-with-gen`, T28 = `sequence-effects-with-gen (ternary yield, disputed)`, T29 = `space-control-flow-by-phase`, T30 = `use-named-combinators`.
 
 ## Per package
 
-Per trait: count, then up to three representative lines. The scanner in `scan.md` lists every detector hit. Verified judgment findings are listed in full.
+Per trait: count, then up to three representative lines. `scan.mjs` lists every detector hit. Verified judgment findings are listed in full.
 
 ### control-center
 
@@ -276,7 +284,7 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `represent-missing-lookups-explicitly` 1355: `api/agent.ts:207`, `domain/normalizedIssue.ts:78`, `server/persistence/repositories/governed-action/read.ts:316`
 - `derive-tagged-constructors` 1027: `client/AgentPage.tsx:579`, `domain/prReviewReconciliation.ts:173`, `server/governance/internal/execution-store/reconciliation-outcome.ts:77`
 - `choose-pipes-by-step-count` 1021: `api/agent.ts:894`, `server/auth/Auth.ts:326`, `server/persistence/repositories/governed-action/transaction.ts:91`
-- `prefer-union-variant-guards` 1015: `client/AgentPage.tsx:526`, `domain/deliveryGraph.ts:628`, `server/application/relationshipInference.ts:302`
+- `prefer-union-variant-guards` 1017: `client/AgentPage.tsx:526`, `domain/deliveryGraph.ts:575`, `server/application/relationshipInference.ts:302`
 - `prefer-direct-types` 873: `client/AgentPage.tsx:406`, `server/api/ApplicationServices.ts:595`, `server/persistence/Persistence.ts:511`
 - `separate-yields-from-the-return` 655: `client/portfolio/usePortfolioSnapshot.ts:122`, `server/application/releaseAgent.ts:178`, `server/persistence/repositories/governed-action/read.ts:173`
 - `prefer-effect-array-helpers` 475: `api/plugins.ts:48`, `client/services/ConnectionAdministration.tsx:154`, `server/http/security/UrlPolicy.ts:43`
@@ -285,7 +293,7 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `space-control-flow-by-phase` 298: `client/AgentPage.tsx:140`, `server/application/normalizedPluginPageMaterialization.ts:1308`, `server/persistence/repositories/governed-action/write.ts:129`
 - `separate-top-level-definitions` 250: `api/codepipeline.ts:52`, `server/application/pluginAdministration.ts:111`, `server/plugins/codecommit/CodeCommitPluginDefinition.ts:367`
 - `dispatch-unions-exhaustively` 180: `client/AgentPage.tsx:254`, `client/releases/presentReleaseWorkset.ts:198`, `server/application/releaseAgentJobs.ts:66`
-- `sequence-effects-with-gen (ternary yield, disputed)` 127: `client/timeline/useTimeline.ts:47`, `server/application/portfolioSnapshots.ts:308`, `server/persistence/repositories/pluginRuntimeRepository.ts:472`
+- `sequence-effects-with-gen (ternary yield, disputed)` 126: `client/timeline/useTimeline.ts:47`, `server/application/portfolioSnapshots.ts:316`, `server/persistence/repositories/pluginRuntimeRepository.ts:747`
 - `name-parameters-with-an-object` 102: `client/entities/presentWorkspaceEntity.ts:349`, `domain/workspaceSettings.ts:215`, `server/persistence/repositories/delivery-graph/rows.ts:170`
 - `give-each-step-one-job` 89: `client/command/CommandSearch.tsx:73`, `client/services/AwsAccountSetupForm.tsx:538`, `server/application/readinessFacts.ts:300`
 - `name-option-bindings-maybe` 5: `server/cli.ts:488`, `server/cli.ts:506`, `server/dataRootDefault.ts:46`
@@ -342,8 +350,8 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `represent-missing-lookups-explicitly` 368: `activity-history.tsx:12`, `fleetctl-submission.ts:10`, `operations.ts:38`
 - `derive-tagged-constructors` 199: `approval-client.tsx:502`, `fleet-failure-routes.ts:118`, `sandbox-store.ts:137`
 - `avoid-nested-ternaries` 189: `approval-app-view.tsx:44`, `countdown-view.tsx:130`, `sandboxes-module-view.tsx:190`
-- `separate-yields-from-the-return` 162: `approval-client.tsx:249`, `host-resources.ts:240`, `internal/host-resources/previews.ts:64`
 - `separate-top-level-definitions` 162: `approval-client.tsx:162`, `blocked-push-model.ts:102`, `internal/host-resources/parsers.ts:20`
+- `separate-yields-from-the-return` 162: `approval-client.tsx:249`, `host-resources.ts:240`, `internal/host-resources/previews.ts:64`
 - `prefer-direct-types` 160: `activity-history.tsx:13`, `http.ts:396`, `sandboxes-module-view.tsx:49`
 - `space-control-flow-by-phase` 149: `activity-history.tsx:176`, `connect-module-view.tsx:36`, `internal/fleetctl-cli.ts:151`
 - `prefer-effect-array-helpers` 111: `activity-history.tsx:465`, `countdown-view.tsx:844`, `internal/fleetctl-cli.ts:202`
@@ -351,7 +359,7 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `dispatch-unions-exhaustively` 65: `activity-history.tsx:46`, `fleetctl.ts:243`, `sandbox-jobs.ts:302`
 - `sequence-effects-with-gen` 53: `apps/cli-token.ts:33`, `host-resources.ts:455`, `internal/session-routes.ts:186`
 - `name-parameters-with-an-object` 39: `app-module-view.tsx:86`, `http.ts:469`, `operations.ts:120`
-- `sequence-effects-with-gen (ternary yield, disputed)` 34: `approval-client.tsx:280`, `fleetctl.ts:138`, `http.ts:4670`
+- `sequence-effects-with-gen (ternary yield, disputed)` 32: `approval-client.tsx:280`, `fleetctl.ts:138`, `http.ts:4543`
 - `give-each-step-one-job` 31: `app-module-view.tsx:291`, `fleet-failures.ts:76`, `internal/host-resources/parsers.ts:276`
 - `name-option-bindings-maybe` 4: `apps/cli.ts:177`, `apps/cli.ts:317`, `apps/npm.ts:455`
 
@@ -493,7 +501,7 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 | `fake-effect-boundary-services` | `packages/codecommit-core/test/PRService.refreshFetch.test.ts:89` | PRService tests replace AwsClient, so provider decoding and error tagging are never exercised with the refresh logic.                                                                                                                                                                                      | Provide the live AwsClient over a fake HttpClient.                                                                       | L    |
 | `fake-effect-boundary-services` | `packages/codecommit-core/test/PRService.refreshFetch.test.ts:95` | Repo stubs bypass the SQL layer, so reconcile/upsert interplay is untested.                                                                                                                                                                                                                                | Run the real repos over an in-memory SqlClient.                                                                          | L    |
 | `give-each-job-its-own-module`  | `PRService/refreshFetch.ts:297`                                   | fetchAndUpsertPRs also reconciles stale rows, repairs approvers and sends notifications in one body.                                                                                                                                                                                                       | Split reconcile, approver repair and notify into their own functions/modules.                                            | M    |
-| `give-each-job-its-own-module`  | `SandboxService/SandboxService.ts:339`                            | Discover-containers-then-stop is written about seven times, and create's legacy retirement has already drifted from retireLegacySandbox (no retiredLegacyIds update).                                                                                                                                      | Move container discovery/stop/legacy retirement into one internal module and call it from every path.                    | L    |
+| `give-each-job-its-own-module`  | `SandboxService/SandboxService.ts:339`                            | Discover-containers-then-stop is written about seven times, and create's regionless legacy retirement skips the retiredLegacyIds update retireLegacySandbox makes (a drift risk: restart also checks legacyRetiredAt).                                                                                     | Move container discovery/stop/legacy retirement into one internal module and call it from every path.                    | L    |
 | `name-domain-decisions`         | `CacheService/diff.ts:124`                                        | PullRequestStatus also has MERGED (decoded by the AWS client), so an OPEN->MERGED refresh matches no branch and emits no pr_merged notification; DiffablePR.status is a bare string so nothing catches it. **Bug:** Merged PRs arrive with status MERGED, so neither pr_merged nor pr_closed is announced. | Type DiffablePR.status as PullRequestStatus and name the decision isMergedTransition, covering MERGED (add a diff test). | S    |
 | `use-named-combinators`         | `SandboxService/SandboxService.ts:450`                            | Dedupe is hand-written with findIndex.                                                                                                                                                                                                                                                                     | Use Array.dedupeWith.                                                                                                    | S    |
 | `use-named-combinators`         | `SandboxService/SandboxService.ts:399`                            | Ternary over Option.isSome re-implements filter plus getOrUndefined.                                                                                                                                                                                                                                       | Option.filter(existing, sameRegion).pipe(Option.getOrUndefined).                                                         | S    |
@@ -529,17 +537,17 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `derive-tagged-constructors` 101: `managed-review.ts:124`, `tui/components/DetailsView.tsx:1007`, `tui/components/DetailsView.tsx:1724`
 - `prefer-effect-array-helpers` 86: `OpenPullRequest.ts:76`, `tui/ListBuilder.ts:145`, `tui/details-model.ts:1463`
 - `avoid-nested-ternaries` 53: `PrOpen.ts:327`, `tui/components/DetailsView.tsx:2396`, `tui/console-launch.ts:156`
-- `separate-yields-from-the-return` 29: `FilterService.ts:127`, `WorktreeService.ts:548`, `tui/atoms/details.ts:443`
 - `prefer-direct-types` 29: `FilterService.ts:173`, `PrList.ts:127`, `tui/components/DetailsView.tsx:425`
+- `separate-yields-from-the-return` 29: `FilterService.ts:127`, `WorktreeService.ts:548`, `tui/atoms/details.ts:443`
 - `space-control-flow-by-phase` 27: `RelayReview.ts:483`, `tui/components/DetailsView.tsx:640`, `tui/components/DetailsView.tsx:1447`
 - `name-parameters-with-an-object` 25: `WorktreeService.ts:131`, `tui/components/QuickFilters.tsx:23`, `tui/details-model.ts:1015`
 - `separate-top-level-definitions` 17: `CodeCommitRemote.ts:64`, `RelayReview.ts:179`, `bin.ts:144`
 - `dispatch-unions-exhaustively` 14: `RelayReview.ts:91`, `tui/ListBuilder.ts:33`, `tui/atoms/details.ts:353`
 - `sequence-effects-with-gen` 12: `RelayReview.ts:545`, `Web.ts:63`, `managed-review.ts:30`
-- `give-each-step-one-job` 5: `FilterService.ts:170`, `OpenPullRequest.ts:84`, `tui/components/mainlist-utils.ts:34`
 - `explain-surprises-not-statements` 5: `tui/atoms/actions.ts:25`, `tui/atoms/actions.ts:27`, `tui/atoms/actions.ts:108`
-- `sequence-effects-with-gen (ternary yield, disputed)` 1: `PrList.ts:261`
+- `give-each-step-one-job` 5: `FilterService.ts:170`, `OpenPullRequest.ts:84`, `tui/components/mainlist-utils.ts:34`
 - `name-option-bindings-maybe` 1: `tui/utils/prTemplates.ts:42`
+- `sequence-effects-with-gen (ternary yield, disputed)` 1: `PrList.ts:261`
 
 | Trait                                | Where                                        | Finding                                                                                                                                                                                                                       | Fix                                                                                       | Size |
 | ------------------------------------ | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---- |
@@ -593,13 +601,13 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `name-parameters-with-an-object` 24: `AdfPlaceholders.ts:140`, `ConfluenceClient.ts:539`, `SyncEngine.ts:258`
 - `separate-top-level-definitions` 23: `AdfPlaceholders.ts:59`, `AdfPlaceholders.ts:844`, `AdfWalker.ts:103`
 - `derive-tagged-constructors` 17: `AdfWalker.ts:192`, `AdfWalker.ts:337`, `AdfWalker.ts:618`
-- `sequence-effects-with-gen (ternary yield, disputed)` 17: `SyncEngine.ts:513`, `SyncEngine.ts:753`, `SyncEngine.ts:1276`
+- `sequence-effects-with-gen (ternary yield, disputed)` 16: `SyncEngine.ts:513`, `SyncEngine.ts:753`, `commands/adfPage.ts:518`
 - `space-control-flow-by-phase` 12: `AdfPlaceholders.ts:275`, `AdfWalker.ts:425`, `ConfluenceClient.ts:458`
 - `dispatch-unions-exhaustively` 8: `AdfPlaceholders.ts:610`, `AdfWalker.ts:160`, `AdfWalker.ts:363`
 - `sequence-effects-with-gen` 8: `ConfluenceClient.ts:776`, `commands/adfPage.ts:296`, `commands/attachment.ts:84`
 - `avoid-nested-ternaries` 7: `AdfPlaceholders.ts:991`, `ConfluenceClient.ts:303`, `commands/pageInput.ts:73`
-- `prefer-direct-types` 7: `ConfluenceAuth.ts:133`, `LocalFileSystem.ts:22`, `SyncEngine.ts:500`
 - `explain-surprises-not-statements` 7: `bin.ts:15`, `commands/git.ts:36`, `commands/sync.ts:13`
+- `prefer-direct-types` 7: `ConfluenceAuth.ts:133`, `LocalFileSystem.ts:22`, `SyncEngine.ts:500`
 - `give-each-step-one-job` 1: `internal/gitCommands.ts:182`
 
 | Trait                                | Where                                                             | Finding                                                                                                            | Fix                                                                         | Size |
@@ -754,11 +762,11 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `derive-tagged-constructors` 7: `IssueService.ts:261`, `IssueService.ts:280`, `internal/sync/changes.ts:85`
 - `explain-surprises-not-statements` 6: `bin.ts:38`, `commands/search.ts:14`, `commands/version.ts:175`
 - `avoid-nested-ternaries` 4: `VersionService.ts:634`, `bin.ts:59`, `internal/sync/document.ts:248`
-- `space-control-flow-by-phase` 3: `SyncWorkspace.ts:85`, `commands/version.ts:136`, `commands/version.ts:288`
 - `give-each-step-one-job` 3: `VersionService.ts:764`, `VersionService.ts:777`, `internal/sync/document.ts:185`
+- `space-control-flow-by-phase` 3: `SyncWorkspace.ts:85`, `commands/version.ts:136`, `commands/version.ts:288`
 - `sequence-effects-with-gen (ternary yield, disputed)` 2: `VersionService.ts:518`, `VersionService.ts:525`
-- `sequence-effects-with-gen` 1: `commands/issueAttachment.ts:88`
 - `name-parameters-with-an-object` 1: `internal/sync/changes.ts:71`
+- `sequence-effects-with-gen` 1: `commands/issueAttachment.ts:88`
 
 | Trait                                | Where                                            | Finding                                                                                                           | Fix                                                                 | Size |
 | ------------------------------------ | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ---- |
@@ -777,8 +785,8 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `prefer-union-variant-guards` 20: `host-server.ts:156`, `lease.ts:126`, `lease.ts:187`
 - `separate-yields-from-the-return` 19: `aws-access.ts:95`, `aws-nuke.ts:58`, `host-server.ts:152`
 - `sequence-effects-with-gen` 10: `aws-access.ts:135`, `host-server.ts:123`, `host-server.ts:147`
-- `space-control-flow-by-phase` 9: `aws-access.ts:80`, `aws.ts:65`, `host.ts:96`
 - `prefer-direct-types` 9: `host-server.ts:74`, `host-server.ts:143`, `run-log.ts:175`
+- `space-control-flow-by-phase` 9: `aws-access.ts:80`, `aws.ts:65`, `host.ts:96`
 - `prefer-effect-array-helpers` 6: `aws-access.ts:82`, `guard.ts:49`, `reset.ts:253`
 - `avoid-nested-ternaries` 5: `aws-access.ts:54`, `aws-access.ts:59`, `host-server.ts:149`
 - `dispatch-unions-exhaustively` 4: `aws-access.ts:164`, `aws.ts:37`, `host-server.ts:85`
@@ -798,9 +806,9 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `prefer-effect-array-helpers` 11: `dock.tsx:186`, `relay-conversation-panel.tsx:183`, `relay-status.ts:56`
 - `separate-yields-from-the-return` 5: `conversation.ts:377`, `conversation.ts:395`, `model.ts:88`
 - `space-control-flow-by-phase` 4: `conversation.ts:380`, `panel.tsx:167`, `registry.tsx:155`
-- `separate-top-level-definitions` 2: `conversation.ts:36`, `relay-status.ts:47`
-- `name-parameters-with-an-object` 2: `relay-client.ts:134`, `relay-conversation-panel.tsx:173`
 - `give-each-step-one-job` 2: `relay-fold.ts:198`, `relay-transcript.ts:68`
+- `name-parameters-with-an-object` 2: `relay-client.ts:134`, `relay-conversation-panel.tsx:173`
+- `separate-top-level-definitions` 2: `conversation.ts:36`, `relay-status.ts:47`
 - `prefer-union-variant-guards` 1: `conversation.ts:349`
 
 | Trait                                | Where                              | Finding                                                                                       | Fix                                                                                      | Size |
@@ -824,8 +832,8 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `name-parameters-with-an-object` 3: `attachments.ts:66`, `auth/OAuthOperations.ts:280`, `config/TokenStorage.ts:228`
 - `sequence-effects-with-gen` 3: `serializers/MarkdownSerializer.ts:229`, `serializers/MarkdownSerializer.ts:239`, `serializers/MarkdownSerializer.ts:418`
 - `sequence-effects-with-gen (ternary yield, disputed)` 2: `cli-auth/authCommand.ts:136`, `cli-auth/authCommand.ts:139`
-- `separate-top-level-definitions` 1: `bin.ts:99`
 - `explain-surprises-not-statements` 1: `config/ProfileManager.ts:321`
+- `separate-top-level-definitions` 1: `bin.ts:99`
 
 | Trait                    | Where                                   | Finding                                                                                                                                      | Fix                                           | Size |
 | ------------------------ | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ---- |
@@ -842,9 +850,9 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `separate-top-level-definitions` 15: `job-outcome.ts:62`, `model.ts:133`, `model.ts:533`
 - `sequence-effects-with-gen` 11: `config.ts:114`, `service.ts:374`, `service.ts:518`
 - `avoid-nested-ternaries` 9: `paths.ts:83`, `paths.ts:102`, `permissions.ts:102`
+- `derive-tagged-constructors` 9: `config.ts:114`, `job-outcome.ts:101`, `job-outcome.ts:107`
 - `prefer-effect-array-helpers` 9: `config.ts:42`, `model.ts:638`, `service.ts:868`
 - `space-control-flow-by-phase` 9: `config.ts:96`, `service.ts:340`, `service.ts:582`
-- `derive-tagged-constructors` 9: `config.ts:114`, `job-outcome.ts:101`, `job-outcome.ts:107`
 - `prefer-direct-types` 8: `model.ts:310`, `model.ts:357`, `model.ts:898`
 - `dispatch-unions-exhaustively` 4: `hash.ts:23`, `job-outcome.ts:96`, `permissions.ts:109`
 - `name-parameters-with-an-object` 2: `sqlite.ts:53`, `sqlite.ts:61`
@@ -888,8 +896,8 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `derive-tagged-constructors` 5: `client/main.ts:116`, `client/main.ts:134`, `client/main.ts:140`
 - `dispatch-unions-exhaustively` 4: `cli.ts:50`, `client/board-copy.ts:116`, `failure.ts:87`
 - `separate-yields-from-the-return` 4: `cli.ts:198`, `client/read-board.ts:12`, `server.ts:140`
-- `prefer-effect-array-helpers` 3: `client/board-copy.ts:43`, `client/main.ts:89`, `client/main.ts:96`
 - `prefer-direct-types` 3: `client/board-copy.ts:18`, `client/board-copy.ts:57`, `client/main.ts:53`
+- `prefer-effect-array-helpers` 3: `client/board-copy.ts:43`, `client/main.ts:89`, `client/main.ts:96`
 - `give-each-step-one-job` 2: `client/board-copy.ts:78`, `client/board-copy.ts:81`
 - `avoid-nested-ternaries` 1: `server.ts:81`
 - `name-parameters-with-an-object` 1: `client/main.ts:29`
@@ -903,12 +911,12 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 
 - `represent-missing-lookups-explicitly` 38: `model.ts:49`, `orchestrator.ts:80`, `orchestrator.ts:197`
 - `separate-top-level-definitions` 18: `model.ts:6`, `orchestrator-model.ts:28`, `orchestrator.ts:106`
-- `separate-yields-from-the-return` 17: `chat.ts:63`, `orchestrator.ts:523`, `orchestrator.ts:1042`
 - `choose-pipes-by-step-count` 17: `chat.ts:75`, `orchestrator.ts:793`, `orchestrator.ts:1236`
+- `separate-yields-from-the-return` 17: `chat.ts:63`, `orchestrator.ts:523`, `orchestrator.ts:1042`
 - `space-control-flow-by-phase` 8: `orchestrator.ts:374`, `orchestrator.ts:651`, `orchestrator.ts:890`
 - `prefer-direct-types` 6: `chat.ts:18`, `orchestrator.ts:743`, `orchestrator.ts:1067`
-- `sequence-effects-with-gen (ternary yield, disputed)` 6: `chat.ts:42`, `orchestrator.ts:155`, `orchestrator.ts:574`
 - `reserve-early-returns-for-guards` 6: `chat.ts:55`, `orchestrator-model.ts:293`, `orchestrator.ts:529`
+- `sequence-effects-with-gen (ternary yield, disputed)` 6: `chat.ts:42`, `orchestrator.ts:155`, `orchestrator.ts:574`
 - `prefer-effect-array-helpers` 5: `orchestrator.ts:703`, `orchestrator.ts:927`, `orchestrator.ts:1191`
 - `sequence-effects-with-gen` 2: `chat.ts:124`, `orchestrator.ts:628`
 - `avoid-nested-ternaries` 1: `orchestrator.ts:688`
@@ -923,16 +931,16 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 
 - `separate-top-level-definitions` 35: `capture.ts:5`, `schema.ts:6`, `schema.ts:72`
 - `reserve-early-returns-for-guards` 20: `browser.ts:99`, `compare.ts:149`, `references.ts:92`
-- `space-control-flow-by-phase` 9: `browser.ts:97`, `compare.ts:156`, `references.ts:43`
 - `prefer-direct-types` 9: `browser.ts:113`, `capture.ts:10`, `compare.ts:198`
+- `space-control-flow-by-phase` 9: `browser.ts:97`, `compare.ts:156`, `references.ts:43`
 - `avoid-nested-ternaries` 8: `schema.ts:28`, `server.ts:27`, `server.ts:31`
 - `prefer-union-variant-guards` 8: `compare.ts:181`, `compare.ts:185`, `runner.ts:201`
+- `choose-pipes-by-step-count` 6: `references.ts:49`, `runner.ts:75`, `server.ts:24`
 - `prefer-effect-array-helpers` 6: `capture.ts:51`, `references.ts:63`, `runner.ts:236`
 - `separate-yields-from-the-return` 6: `network.ts:143`, `references.ts:98`, `runner.ts:269`
-- `choose-pipes-by-step-count` 6: `references.ts:49`, `runner.ts:75`, `server.ts:24`
 - `name-parameters-with-an-object` 5: `compare.ts:129`, `compare.ts:135`, `compare.ts:191`
-- `sequence-effects-with-gen (ternary yield, disputed)` 3: `runner.ts:106`, `runner.ts:109`, `runner.ts:155`
 - `sequence-effects-with-gen` 3: `runner.ts:134`, `runner.ts:138`, `runner.ts:241`
+- `sequence-effects-with-gen (ternary yield, disputed)` 3: `runner.ts:106`, `runner.ts:109`, `runner.ts:155`
 - `give-each-step-one-job` 1: `report.ts:32`
 - `represent-missing-lookups-explicitly` 1: `schema.ts:171`
 
@@ -946,14 +954,14 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `choose-pipes-by-step-count` 19: `backends.ts:63`, `harness.ts:377`, `harness.ts:530`
 - `reserve-early-returns-for-guards` 11: `harness.ts:574`, `messages.ts:66`, `messages.ts:87`
 - `give-each-step-one-job` 10: `harness.ts:510`, `harness.ts:777`, `harness.ts:813`
-- `separate-yields-from-the-return` 6: `backends.ts:60`, `harness.ts:397`, `harness.ts:675`
 - `name-parameters-with-an-object` 6: `harness.ts:697`, `piProvider.ts:100`, `piProvider.ts:157`
-- `dispatch-unions-exhaustively` 5: `harness.ts:122`, `harness.ts:769`, `piProvider.ts:51`
+- `separate-yields-from-the-return` 6: `backends.ts:60`, `harness.ts:397`, `harness.ts:675`
 - `avoid-nested-ternaries` 5: `harness.ts:538`, `harness.ts:780`, `harness.ts:904`
+- `dispatch-unions-exhaustively` 5: `harness.ts:122`, `harness.ts:769`, `piProvider.ts:51`
 - `prefer-effect-array-helpers` 4: `harness.ts:868`, `harness.ts:878`, `piProvider.ts:115`
 - `space-control-flow-by-phase` 3: `harness.ts:335`, `harness.ts:697`, `piTools.ts:126`
-- `prefer-union-variant-guards` 2: `harness.ts:467`, `harness.ts:538`
 - `prefer-direct-types` 2: `harness.ts:735`, `piProvider.ts:202`
+- `prefer-union-variant-guards` 2: `harness.ts:467`, `harness.ts:538`
 - `sequence-effects-with-gen` 1: `harness.ts:449`
 
 | Trait                                | Where            | Finding                                                                                                  | Fix                                                            | Size |
@@ -965,15 +973,15 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 ### hub-app
 
 - `choose-pipes-by-step-count` 25: `handshake.ts:54`, `node.ts:232`, `node.ts:336`
-- `represent-missing-lookups-explicitly` 12: `client.ts:46`, `handshake.ts:40`, `route.ts:53`
 - `prefer-direct-types` 12: `client.ts:94`, `route.ts:80`, `route.ts:141`
+- `represent-missing-lookups-explicitly` 12: `client.ts:46`, `handshake.ts:40`, `route.ts:53`
 - `reserve-early-returns-for-guards` 10: `handshake.ts:41`, `node.ts:157`, `route.ts:191`
 - `separate-yields-from-the-return` 9: `handshake.ts:65`, `node.ts:145`, `node.ts:280`
 - `sequence-effects-with-gen (ternary yield, disputed)` 6: `hub-client.ts:129`, `node.ts:236`, `node.ts:282`
 - `space-control-flow-by-phase` 5: `node.ts:260`, `node.ts:307`, `route.ts:177`
 - `name-parameters-with-an-object` 4: `node.ts:188`, `route.ts:94`, `route.ts:122`
-- `dispatch-unions-exhaustively` 2: `hub-client.ts:105`, `node.ts:447`
 - `derive-tagged-constructors` 2: `node.ts:97`, `node.ts:98`
+- `dispatch-unions-exhaustively` 2: `hub-client.ts:105`, `node.ts:447`
 - `sequence-effects-with-gen` 2: `route.ts:130`, `route.ts:150`
 - `separate-top-level-definitions` 1: `route.ts:76`
 
@@ -992,10 +1000,10 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `separate-yields-from-the-return` 6: `cliMetadata.ts:161`, `toolAgent.ts:246`, `toolAgent.ts:482`
 - `separate-top-level-definitions` 5: `cliMetadata.ts:40`, `cliMetadata.ts:48`, `cliMetadata.ts:54`
 - `sequence-effects-with-gen` 4: `toolAgent.ts:577`, `toolAgent.ts:599`, `toolAgent.ts:617`
-- `sequence-effects-with-gen (ternary yield, disputed)` 3: `cliMetadata.ts:129`, `toolAgent.ts:394`, `toolAgent.ts:466`
 - `prefer-union-variant-guards` 3: `model.ts:117`, `runtime.ts:92`, `runtime.ts:100`
-- `space-control-flow-by-phase` 2: `cliMetadata.ts:108`, `toolAgent.ts:266`
+- `sequence-effects-with-gen (ternary yield, disputed)` 3: `cliMetadata.ts:129`, `toolAgent.ts:394`, `toolAgent.ts:466`
 - `reserve-early-returns-for-guards` 2: `runtime.ts:73`, `toolAgentAdapter.ts:110`
+- `space-control-flow-by-phase` 2: `cliMetadata.ts:108`, `toolAgent.ts:266`
 - `dispatch-unions-exhaustively` 1: `toolAgentAdapter.ts:195`
 
 | Trait                                | Where             | Finding                                             | Fix                                              | Size |
@@ -1011,11 +1019,11 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `separate-top-level-definitions` 5: `control.ts:31`, `control.ts:35`, `control.ts:49`
 - `sequence-effects-with-gen` 5: `control.ts:87`, `control.ts:167`, `owner-session.ts:374`
 - `avoid-nested-ternaries` 4: `owner-session.ts:299`, `owner-session.ts:327`, `schema.ts:189`
-- `space-control-flow-by-phase` 3: `control.ts:194`, `owner-session.ts:250`, `schema.ts:139`
 - `prefer-direct-types` 3: `control.ts:287`, `control.ts:287`, `launch.ts:135`
+- `space-control-flow-by-phase` 3: `control.ts:194`, `owner-session.ts:250`, `schema.ts:139`
 - `represent-missing-lookups-explicitly` 2: `schema.ts:43`, `schema.ts:44`
-- `prefer-effect-array-helpers` 1: `schema.ts:147`
 - `name-parameters-with-an-object` 1: `owner-session.ts:237`
+- `prefer-effect-array-helpers` 1: `schema.ts:147`
 
 | Trait                    | Where                 | Finding                                                                                              | Fix                                                            | Size |
 | ------------------------ | --------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ---- |
@@ -1033,8 +1041,8 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `space-control-flow-by-phase` 3: `Server.ts:636`, `Server.ts:745`, `cli.ts:18`
 - `avoid-nested-ternaries` 1: `Server.ts:335`
 - `dispatch-unions-exhaustively` 1: `Server.ts:263`
-- `sequence-effects-with-gen` 1: `GitFixture.ts:116`
 - `give-each-step-one-job` 1: `ReviewModelFixture.ts:34`
+- `sequence-effects-with-gen` 1: `GitFixture.ts:116`
 
 | Trait                    | Where          | Finding                            | Fix                                  | Size |
 | ------------------------ | -------------- | ---------------------------------- | ------------------------------------ | ---- |
@@ -1046,10 +1054,10 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `space-control-flow-by-phase` 6: `agentJobs.ts:252`, `timeline.ts:134`, `timeline.ts:292`
 - `represent-missing-lookups-explicitly` 5: `timeline.ts:14`, `timeline.ts:15`, `timeline.ts:16`
 - `avoid-nested-ternaries` 2: `agentJobs.ts:219`, `agentJobs.ts:477`
-- `separate-top-level-definitions` 2: `agentJobs.ts:151`, `timeline.ts:36`
 - `reserve-early-returns-for-guards` 2: `timeline.ts:464`, `timeline.ts:466`
-- `prefer-effect-array-helpers` 1: `timeline.ts:466`
+- `separate-top-level-definitions` 2: `agentJobs.ts:151`, `timeline.ts:36`
 - `dispatch-unions-exhaustively` 1: `timeline.ts:468`
+- `prefer-effect-array-helpers` 1: `timeline.ts:466`
 
 ### ai-codex
 
@@ -1061,8 +1069,8 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `reserve-early-returns-for-guards` 3: `events.ts:99`, `internal/languageModel.ts:109`, `internal/process.ts:107`
 - `dispatch-unions-exhaustively` 2: `internal/prompt.ts:12`, `internal/prompt.ts:44`
 - `avoid-nested-ternaries` 1: `internal/languageModel.ts:132`
-- `space-control-flow-by-phase` 1: `internal/configuration.ts:225`
 - `name-parameters-with-an-object` 1: `internal/errors.ts:28`
+- `space-control-flow-by-phase` 1: `internal/configuration.ts:225`
 
 | Trait                    | Where                           | Finding                                                           | Fix                       | Size |
 | ------------------------ | ------------------------------- | ----------------------------------------------------------------- | ------------------------- | ---- |
@@ -1072,15 +1080,15 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 
 - `reserve-early-returns-for-guards` 10: `activity.ts:59`, `model.ts:129`, `model.ts:187`
 - `prefer-direct-types` 9: `errors.ts:58`, `model.ts:212`, `protocol.ts:29`
-- `prefer-effect-array-helpers` 8: `activity.ts:49`, `activity.ts:83`, `prompt.ts:34`
 - `choose-pipes-by-step-count` 8: `activity.ts:36`, `model.ts:232`, `runner.ts:33`
+- `prefer-effect-array-helpers` 8: `activity.ts:49`, `activity.ts:83`, `prompt.ts:34`
 - `separate-yields-from-the-return` 6: `activity.ts:84`, `model.ts:274`, `prompt.ts:26`
 - `avoid-nested-ternaries` 3: `activity.ts:74`, `runner.ts:62`, `runner.ts:67`
 - `space-control-flow-by-phase` 2: `activity.ts:51`, `runner.ts:59`
 - `dispatch-unions-exhaustively` 1: `prompt.ts:12`
+- `name-parameters-with-an-object` 1: `runner.ts:26`
 - `separate-top-level-definitions` 1: `activity.ts:24`
 - `sequence-effects-with-gen` 1: `model.ts:232`
-- `name-parameters-with-an-object` 1: `runner.ts:26`
 
 | Trait                    | Where          | Finding                                                                           | Fix                                                           | Size |
 | ------------------------ | -------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------- | ---- |
@@ -1095,8 +1103,8 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `separate-yields-from-the-return` 4: `Runner.ts:110`, `Runner.ts:133`, `State.ts:151`
 - `sequence-effects-with-gen` 4: `State.ts:126`, `State.ts:168`, `State.ts:174`
 - `prefer-effect-array-helpers` 3: `Engine.ts:102`, `Runner.ts:112`, `Runner.ts:112`
-- `name-parameters-with-an-object` 2: `Engine.ts:59`, `Engine.ts:96`
 - `derive-tagged-constructors` 2: `Runner.ts:83`, `Runner.ts:84`
+- `name-parameters-with-an-object` 2: `Engine.ts:59`, `Engine.ts:96`
 - `prefer-direct-types` 1: `Engine.ts:129`
 - `space-control-flow-by-phase` 1: `Runner.ts:119`
 
@@ -1108,47 +1116,35 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `sequence-effects-with-gen (ternary yield, disputed)` 3: `Decode.ts:113`, `index.ts:195`, `index.ts:197`
 - `give-each-step-one-job` 2: `Issue.ts:70`, `Issue.ts:84`
 - `sequence-effects-with-gen` 2: `index.ts:128`, `index.ts:199`
-- `prefer-effect-array-helpers` 1: `index.ts:76`
 - `name-parameters-with-an-object` 1: `Issue.ts:101`
+- `prefer-effect-array-helpers` 1: `index.ts:76`
 
 ### notify-codecommit
 
 - `reserve-early-returns-for-guards` 5: `PullRequest.ts:77`, `PullRequest.ts:90`, `PullRequest.ts:129`
-- `dispatch-unions-exhaustively` 2: `PullRequest.ts:106`, `index.ts:50`
-- `separate-yields-from-the-return` 2: `index.ts:157`, `index.ts:170`
 - `avoid-nested-ternaries` 2: `PullRequest.ts:61`, `PullRequest.ts:92`
-- `name-parameters-with-an-object` 2: `PullRequest.ts:68`, `index.ts:126`
+- `dispatch-unions-exhaustively` 2: `PullRequest.ts:106`, `index.ts:50`
 - `give-each-step-one-job` 2: `index.ts:128`, `index.ts:157`
-- `represent-missing-lookups-explicitly` 1: `PullRequest.ts:76`
+- `name-parameters-with-an-object` 2: `PullRequest.ts:68`, `index.ts:126`
+- `separate-yields-from-the-return` 2: `index.ts:157`, `index.ts:170`
 - `prefer-direct-types` 1: `index.ts:105`
+- `represent-missing-lookups-explicitly` 1: `PullRequest.ts:76`
 
 ### notify
 
 - `choose-pipes-by-step-count` 8: `Config.ts:115`, `Config.ts:127`, `Config.ts:191`
 - `dispatch-unions-exhaustively` 2: `Config.ts:168`, `Config.ts:196`
-- `sequence-effects-with-gen (ternary yield, disputed)` 2: `Config.ts:127`, `Config.ts:128`
 - `reserve-early-returns-for-guards` 2: `Config.ts:134`, `main.ts:99`
+- `sequence-effects-with-gen (ternary yield, disputed)` 2: `Config.ts:127`, `Config.ts:128`
 - `separate-yields-from-the-return` 1: `Config.ts:135`
 
 ### herdr-tailscale
 
 - `choose-pipes-by-step-count` 4: `index.ts:120`, `index.ts:135`, `index.ts:169`
-- `separate-yields-from-the-return` 3: `index.ts:229`, `index.ts:248`, `index.ts:265`
 - `represent-missing-lookups-explicitly` 3: `index.ts:31`, `index.ts:56`, `index.ts:256`
+- `separate-yields-from-the-return` 3: `index.ts:229`, `index.ts:248`, `index.ts:265`
 - `separate-top-level-definitions` 2: `index.ts:7`, `index.ts:13`
 - `sequence-effects-with-gen` 1: `index.ts:131`
-
-### capability
-
-- `derive-tagged-constructors` 3: `Contract.ts:181`, `Contract.ts:182`, `Contract.ts:211`
-- `choose-pipes-by-step-count` 2: `Invocation.ts:79`, `Invocation.ts:111`
-- `sequence-effects-with-gen` 2: `Invocation.ts:130`, `Invocation.ts:131`
-- `prefer-effect-array-helpers` 1: `Invocation.ts:64`
-- `separate-yields-from-the-return` 1: `Invocation.ts:129`
-
-| Trait                      | Where             | Finding                                                                                      | Fix                                                      | Size |
-| -------------------------- | ----------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ---- |
-| `make-data-types-pipeable` | `Contract.ts:202` | implement turns a contract into a capability but only data-first, so callers cannot pipe it. | Add Function.dual and make Contract/Capability Pipeable. | S    |
 
 ### agent-skills
 
@@ -1163,6 +1159,18 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 | `declare-each-list-once` | `index.ts:63`  | Agent members are repeated in the type, selectedAgents, Options.Literals, two includes blocks and twin dir helpers. | One Record<Agent, {env, dir}> drives all of them. | S    |
 | `use-named-combinators`  | `index.ts:180` | optionValue re-implements Option.getOrUndefined.                                                                    | Use Option.getOrUndefined.                        | S    |
 
+### capability
+
+- `derive-tagged-constructors` 3: `Contract.ts:181`, `Contract.ts:182`, `Contract.ts:211`
+- `choose-pipes-by-step-count` 2: `Invocation.ts:79`, `Invocation.ts:111`
+- `sequence-effects-with-gen` 2: `Invocation.ts:130`, `Invocation.ts:131`
+- `prefer-effect-array-helpers` 1: `Invocation.ts:64`
+- `separate-yields-from-the-return` 1: `Invocation.ts:129`
+
+| Trait                      | Where             | Finding                                                                                      | Fix                                                      | Size |
+| -------------------------- | ----------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ---- |
+| `make-data-types-pipeable` | `Contract.ts:202` | implement turns a contract into a capability but only data-first, so callers cannot pipe it. | Add Function.dual and make Contract/Capability Pipeable. | S    |
+
 ### clockify-api-client
 
 - `choose-pipes-by-step-count` 4: `ClockifyApiClient.ts:109`, `ClockifyApiClient.ts:121`, `ClockifyApiClient.ts:180`
@@ -1175,23 +1183,23 @@ Per trait: count, then up to three representative lines. The scanner in `scan.md
 - `choose-pipes-by-step-count` 3: `index.ts:54`, `index.ts:105`, `index.ts:168`
 - `reserve-early-returns-for-guards` 1: `index.ts:59`
 
+### jira-api-client
+
+- `choose-pipes-by-step-count` 1: `OwnOptionalKey.ts:32`
+- `prefer-direct-types` 1: `JiraApiClient.ts:82`
+- `separate-yields-from-the-return` 1: `JiraApiClient.ts:115`
+
 ### hub-app-fixture
 
-- `separate-yields-from-the-return` 1: `index.ts:72`
-- `separate-top-level-definitions` 1: `index.ts:56`
 - `choose-pipes-by-step-count` 1: `index.ts:65`
+- `separate-top-level-definitions` 1: `index.ts:56`
+- `separate-yields-from-the-return` 1: `index.ts:72`
 
 ### confluence-api-client
 
-- `separate-yields-from-the-return` 1: `ConfluenceApiClient.ts:122`
 - `choose-pipes-by-step-count` 1: `ConfluenceApiClient.ts:60`
 - `prefer-direct-types` 1: `ConfluenceApiClient.ts:84`
-
-### jira-api-client
-
-- `separate-yields-from-the-return` 1: `JiraApiClient.ts:115`
-- `prefer-direct-types` 1: `JiraApiClient.ts:82`
-- `choose-pipes-by-step-count` 1: `OwnOptionalKey.ts:32`
+- `separate-yields-from-the-return` 1: `ConfluenceApiClient.ts:122`
 
 ### notify-macos
 

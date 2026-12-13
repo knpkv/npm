@@ -1,6 +1,8 @@
 # Effect traits audit scanner
 
-Reproduces the counts in [the audit](../effect-traits-audit-2026-12.md). From the repository root, after `pnpm install`:
+Reproduces the lint and detector counts in [the audit](../effect-traits-audit-2026-12.md). The judgment counts come
+from reviewers, not from this scanner: the audit lists each verified finding. From the repository root, after
+`pnpm install`:
 
 ````sh
 awk '/^```js$/{f=1;next}/^```$/{f=0}f' docs/effect-traits-audit-2026-12/scan.md > /tmp/traits-scan.mjs
@@ -10,7 +12,7 @@ node /tmp/traits-scan.mjs . findings.tsv
 It prints per-trait counts and writes every hit with file:line to `findings.tsv`.
 
 ```js
-// Reproduces the effect-traits audit counts (docs/effect-traits-audit-2026-12.md).
+// Reproduces the effect-traits audit lint and detector counts (docs/effect-traits-audit-2026-12.md).
 // Heuristic detectors over packages/*/src, syntax only (no type checker), plus the
 // vendored Oxlint trait rules forced on. Detector precision is in the audit doc.
 // Usage, from the repo root after `pnpm install`:
@@ -338,13 +340,15 @@ function scanFile(abs) {
 
     // sequence-effects-with-gen: yield* inside object literal / array literal / call arg / ternary branch
     if (ts.isYieldExpression(node) && node.asteriskToken) {
-      let p = node.parent
-      while (p && ts.isParenthesizedExpression(p)) p = p.parent
+      // Skip parentheses, keeping the outermost one: it is the node the parent holds as a child.
+      let outer = node
+      while (outer.parent && ts.isParenthesizedExpression(outer.parent)) outer = outer.parent
+      const p = outer.parent
       let ctx = null
       if (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) ctx = "object literal"
       else if (ts.isArrayLiteralExpression(p)) ctx = "array literal"
-      else if (ts.isCallExpression(p) && p.arguments.includes(node)) ctx = "call argument"
-      else if (ts.isConditionalExpression(p) && p.condition !== node) ctx = "ternary branch"
+      else if (ts.isCallExpression(p) && p.arguments.includes(outer)) ctx = "call argument"
+      else if (ts.isConditionalExpression(p) && p.condition !== outer) ctx = "ternary branch"
       else if (ts.isTemplateSpan(p)) ctx = "template literal"
       if (ctx) add("sequence-effects-with-gen", rel, sf, node, `yield* inside ${ctx}`)
     }
@@ -380,7 +384,10 @@ function scanFile(abs) {
       const sides = [node.left, node.right]
       const tagSide = sides.find((s) => ts.isPropertyAccessExpression(s) && s.name.text === "_tag")
       const litSide = sides.find((s) => ts.isStringLiteral(s))
-      if (tagSide && litSide) add("prefer-union-variant-guards", rel, sf, node, `${node.getText(sf).slice(0, 70)}`)
+      if (tagSide && litSide) {
+        add("prefer-union-variant-guards", rel, sf, node, `${node.getText(sf).slice(0, 70)}`)
+        findings[findings.length - 1].tag = litSide.text
+      }
     }
 
     // derive-tagged-constructors (candidates): object literal with _tag: "Lit"
@@ -653,8 +660,7 @@ for (const p of pkgs) {
 }
 const kept = findings.filter((x) => {
   if (x.trait !== "prefer-union-variant-guards") return true
-  const tag = x.note.match(/"([^"]+)"/)?.[1]
-  return tag !== undefined && guardedTags.get(x.file.split("/")[1]).has(tag)
+  return guardedTags.get(x.file.split("/")[1]).has(x.tag)
 })
 
 // Oxlint trait rules, forced on in report mode.
