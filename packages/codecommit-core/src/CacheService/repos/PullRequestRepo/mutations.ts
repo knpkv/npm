@@ -14,6 +14,7 @@ import type { Option } from "effect"
 import { Effect, Schema } from "effect"
 import type * as SqlClient from "effect/sql/SqlClient"
 import * as SqlSchema from "effect/sql/SqlSchema"
+import type * as Statement from "effect/sql/Statement"
 import { type CommentThreadJson, decodeCommentLocationJson } from "../commentLocations.js"
 import {
   approvalGroupOfListing,
@@ -35,7 +36,10 @@ import {
   rowWrites
 } from "./rowWrites.js"
 
-/** What an upsert wrote, and the row it replaced (none for a pull request seen for the first time). */
+/**
+ * What an upsert or a re-read wrote, and the row it replaced (none for a pull request seen for the
+ * first time, or a re-read that found no row).
+ */
 export interface UpsertResult extends GroupsWritten {
   readonly replaced: Option.Option<CachedPullRequest>
 }
@@ -84,6 +88,13 @@ export const mutations = (sql: SqlClient.SqlClient, publish: Effect.Effect<void>
       sql`SELECT * FROM pull_requests WHERE aws_account_id = ${req.awsAccountId} AND id = ${req.id}
         AND repository_name = ${req.repositoryName} AND account_region = ${req.accountRegion}`
   })
+  /** The row `where` selects, as a re-read finds it before writing. */
+  const findReplacedWhere = (where: Statement.Fragment) =>
+    SqlSchema.findOneOption({
+      Result: CachedPullRequest,
+      Request: Schema.Void,
+      execute: () => sql`SELECT * FROM pull_requests WHERE ${where}`
+    })(undefined)
   /**
    * Read the row and write it in one transaction, so the result carries the row this write replaced:
    * what a notification diffs against, not a snapshot another write may have changed since.
@@ -158,13 +169,20 @@ export const mutations = (sql: SqlClient.SqlClient, publish: Effect.Effect<void>
     ) =>
       ensureUnambiguous(awsAccountId, id, coordinates).pipe(
         Effect.andThen(
-          writes.writeRead(
-            pullRequestWhere(awsAccountId, id, coordinates),
-            { lastActivity: read.lastActivityDate, observation },
-            rowGroupOfRead(read),
-            approvalGroupOfRead(read)
+          // Read in the same transaction as the write, like `upsert`: the row a notification diffs against.
+          sql.withTransaction(
+            Effect.all({
+              replaced: findReplacedWhere(pullRequestWhere(awsAccountId, id, coordinates)),
+              written: writes.writeRead(
+                pullRequestWhere(awsAccountId, id, coordinates),
+                { lastActivity: read.lastActivityDate, observation },
+                rowGroupOfRead(read),
+                approvalGroupOfRead(read)
+              )
+            })
           )
         ),
+        Effect.map(({ replaced, written }): UpsertResult => ({ ...written, replaced })),
         Effect.tap((written) => publishIfApplied(written.row || written.approval)),
         cacheError("writeRead")
       ),

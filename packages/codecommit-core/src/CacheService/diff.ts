@@ -97,7 +97,8 @@ export const diffPR = (
     })
   }
 
-  if (freshMergeable !== cachedMergeable) {
+  // Mergeability means something only while the pull request is open: a merged or closed one reads as not mergeable.
+  if (fresh.status === "OPEN" && freshMergeable !== cachedMergeable) {
     notifications.push({
       ...base,
       type: "merge_changed",
@@ -120,8 +121,7 @@ export const diffPR = (
   }
 
   if (fresh.status !== cached.status) {
-    // CodeCommit sets isMergeable=false after merge, so CLOSED+!isMergeable = merged
-    if (fresh.status === "CLOSED" && !freshMergeable) {
+    if (fresh.status === "MERGED") {
       notifications.push({ ...base, type: "pr_merged", title: fresh.title, message: `${label} was merged` })
     } else if (fresh.status === "CLOSED") {
       notifications.push({ ...base, type: "pr_closed", title: fresh.title, message: `${label} was closed` })

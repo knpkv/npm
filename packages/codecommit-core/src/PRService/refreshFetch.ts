@@ -13,7 +13,11 @@ import type { PullRequestDetail } from "../AwsClient/internal.js"
 import { isCredentialInvalidCause } from "../AwsCredentialErrors.js"
 import { diffApprovalPools, diffPR, notificationsFor } from "../CacheService/diff.js"
 import { type NewNotification, NotificationRepo } from "../CacheService/repos/NotificationRepo.js"
-import { type CachedPullRequest, PullRequestRepo } from "../CacheService/repos/PullRequestRepo/index.js"
+import {
+  approvalColumnsOf,
+  type CachedPullRequest,
+  PullRequestRepo
+} from "../CacheService/repos/PullRequestRepo/index.js"
 import { SubscriptionRepo } from "../CacheService/repos/SubscriptionRepo.js"
 import type { AccountConfig } from "../ConfigService/internal.js"
 import { approvalUnknownReasonText, type PullRequestRefreshScope, type UnevaluatedPullRequest } from "../Domain.js"
@@ -176,6 +180,36 @@ export const fetchAndUpsertPRs = (params: {
         const coordinates = { repositoryName: pr.repositoryName, accountRegion: pr.accountRegion }
         // The whole read, each group unless the cache holds a newer one: status, details, approval.
         const written = yield* prRepo.writeRead(pr.awsAccountId, pr.id, detail, observation, coordinates)
+        // A merged or closed pull request is no longer listed, so this re-read is where a subscribed one
+        // announces it: diffed against the row the write replaced, and only for the groups it wrote.
+        const subscribed = yield* isSubscribedForCoordinates(
+          prRepo,
+          yield* Ref.get(subscribedRef),
+          pr.awsAccountId,
+          pr.id,
+          pr.repositoryName,
+          pr.accountRegion
+        )
+        const pending = subscribed
+          ? Option.match(written.replaced, {
+            onNone: () => [],
+            onSome: (replaced) =>
+              diffPR(replaced, {
+                ...replaced,
+                title: detail.title,
+                description: detail.description ?? null,
+                status: detail.status,
+                isMergeable: detail.isMergeable,
+                ...approvalColumnsOf(detail),
+                approvalRules: detail.approvalRules
+              }, pr.awsAccountId)
+          })
+          : []
+        yield* Effect.forEach(notificationsFor(pending, written), (n) => notificationRepo.add(n), {
+          discard: true
+        }).pipe(
+          Effect.catch((error) => Effect.logWarning(`stale pull request #${pr.id}: notification not recorded`, error))
+        )
         // An approval group not written was older than the cache: nothing unknown in it is current.
         if (!written.approval) return
         const markPartial = Ref.update(

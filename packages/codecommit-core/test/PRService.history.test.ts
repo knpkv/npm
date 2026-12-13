@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Layer, Logger, Ref, Schema, Stream, SubscriptionRef } from "effect"
+import { Effect, Layer, Logger, Option, Ref, Schema, Stream, SubscriptionRef } from "effect"
 import { AwsClient } from "../src/AwsClient/index.js"
 import { PullRequestDetail } from "../src/AwsClient/internal.js"
 import { CacheError } from "../src/CacheService/CacheError.js"
@@ -120,7 +120,7 @@ describe("history sync approval evaluation", () => {
           findClosedWithUnknownApprovers: () => Effect.succeed([]),
           writeRead: (_, __, evaluation) =>
             Ref.update(recorded, (all) => [...all, evaluation.approvalUnknown?._tag ?? "Evaluated"]).pipe(
-              Effect.as({ row: true, approval: true, versions: undefined })
+              Effect.as({ row: true, approval: true, versions: undefined, replaced: Option.none() })
             ),
           refreshCommentedBy: () => Effect.void
         }),

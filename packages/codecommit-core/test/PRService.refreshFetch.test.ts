@@ -273,7 +273,7 @@ describe("fetchAndUpsertPRs", () => {
           findClosedWithUnknownApprovers: () => Effect.succeed([]),
           propagateRepoAccountId: () => Effect.void,
           upsert: () => Effect.succeed({ row: true, approval: true, replaced: Option.none(), versions: undefined }),
-          writeRead: () => Effect.succeed({ row: true, approval: true, versions: undefined })
+          writeRead: () => Effect.succeed({ row: true, approval: true, versions: undefined, replaced: Option.none() })
         }),
         Layer.mock(NotificationRepo, { addSystem: () => Effect.void }),
         Layer.mock(SubscriptionRepo, {})
@@ -474,7 +474,7 @@ describe("fetchAndUpsertPRs", () => {
             Ref.update(
               marked,
               (all) => [...all, [id, evaluation.approvalUnknown?._tag ?? "Evaluated"] satisfies (typeof all)[number]]
-            ).pipe(Effect.as({ row: true, approval: true, versions: undefined })),
+            ).pipe(Effect.as({ row: true, approval: true, versions: undefined, replaced: Option.none() })),
           propagateRepoAccountId: () => Effect.void
         }),
         Layer.mock(NotificationRepo, { addSystem: () => Effect.void }),
@@ -936,7 +936,7 @@ describe("fetchAndUpsertPRs", () => {
         }),
         Layer.mock(PullRequestRepo, {
           observe: () => Effect.succeed(1),
-          writeRead: () => Effect.succeed({ row: true, approval: true, versions: undefined }),
+          writeRead: () => Effect.succeed({ row: true, approval: true, versions: undefined, replaced: Option.none() }),
           findStaleOpen: () => Effect.succeed([staleOpen(staleOpenPR)]),
           findClosedWithUnknownApprovers: () => Effect.succeed([]),
           deleteOne: () => Ref.update(deleteCalls, (count) => count + 1).pipe(Effect.as(true)),
@@ -1021,7 +1021,7 @@ describe("fetchAndUpsertPRs", () => {
           observe: () => Effect.succeed(1),
           findStaleOpen: () => Effect.succeed([staleOpen(staleOpenPR)]),
           findClosedWithUnknownApprovers: () => Effect.succeed([]),
-          writeRead: () => Effect.succeed({ row: true, approval: true, versions: undefined }),
+          writeRead: () => Effect.succeed({ row: true, approval: true, versions: undefined, replaced: Option.none() }),
           propagateRepoAccountId: () => Effect.void
         }),
         Layer.mock(NotificationRepo, { addSystem: () => Effect.void }),
@@ -1069,7 +1069,7 @@ describe("fetchAndUpsertPRs", () => {
           findClosedWithUnknownApprovers: () => Effect.succeed([]),
           writeRead: (_, id, evaluation) =>
             Ref.update(recorded, (all) => [...all, [id, evaluation] satisfies (typeof all)[number]]).pipe(
-              Effect.as({ row: true, approval: true, versions: undefined })
+              Effect.as({ row: true, approval: true, versions: undefined, replaced: Option.none() })
             ),
           propagateRepoAccountId: () => Effect.void
         }),
@@ -1178,7 +1178,7 @@ describe("fetchAndUpsertPRs", () => {
           // A closed or merged re-read now arrives as a whole-row write.
           writeRead: (_, __, read) =>
             Ref.update(statusUpdates, (count) => read.status === "OPEN" ? count : count + 1).pipe(
-              Effect.as({ row: true, approval: true, versions: undefined })
+              Effect.as({ row: true, approval: true, versions: undefined, replaced: Option.none() })
             ),
           propagateRepoAccountId: () => Effect.void
         }),
@@ -1225,7 +1225,7 @@ describe("fetchAndUpsertPRs", () => {
           // A closed or merged re-read now arrives as a whole-row write.
           writeRead: (_, __, read) =>
             Ref.update(statusUpdates, (count) => read.status === "OPEN" ? count : count + 1).pipe(
-              Effect.as({ row: true, approval: true, versions: undefined })
+              Effect.as({ row: true, approval: true, versions: undefined, replaced: Option.none() })
             ),
           propagateRepoAccountId: () => Effect.void
         }),
@@ -1277,7 +1277,7 @@ describe("fetchAndUpsertPRs", () => {
           // A closed or merged re-read now arrives as a whole-row write.
           writeRead: (_, __, read) =>
             Ref.update(statusUpdates, (count) => read.status === "OPEN" ? count : count + 1).pipe(
-              Effect.as({ row: true, approval: true, versions: undefined })
+              Effect.as({ row: true, approval: true, versions: undefined, replaced: Option.none() })
             ),
           propagateRepoAccountId: () => Effect.void
         }),
