@@ -109,15 +109,26 @@ describe("diffPR", () => {
     ])
   })
 
-  it("classifies a numeric non-mergeable closed PR as merged", () => {
+  it("announces a closed, non-mergeable pull request as closed only", () => {
     const notifications = diffPR(
       makePR({ status: "OPEN", isMergeable: 1 }),
       makePR({ status: "CLOSED", isMergeable: 0 }),
       "account"
     )
 
-    expect(notifications.some(({ type }) => type === "pr_merged")).toBe(true)
-    expect(notifications.some(({ type }) => type === "pr_closed")).toBe(false)
+    expect(notifications.map(({ message, type }) => ({ type, message })))
+      .toEqual([{ type: "pr_closed", message: "#42 Fix bug (repo) was closed" }])
+  })
+
+  it("announces a merge the AWS client reports as MERGED, and nothing about mergeability", () => {
+    const notifications = diffPR(
+      makePR({ status: "OPEN", isMergeable: 1 }),
+      makePR({ status: "MERGED", isMergeable: 0 }),
+      "account"
+    )
+
+    expect(notifications.map(({ message, type }) => ({ type, message })))
+      .toEqual([{ type: "pr_merged", message: "#42 Fix bug (repo) was merged" }])
   })
 })
 
