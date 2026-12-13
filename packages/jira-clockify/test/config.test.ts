@@ -8,7 +8,13 @@ import { Command } from "effect/cli"
 import * as Effect from "effect/Effect"
 import { agentEfforts, defaultSessionAgentSettings, SessionAgentSettings } from "../src/agent/agentSettings.js"
 import { root } from "../src/cli/root.js"
-import { ConfigService, layer as ConfigLayer, parseConfigPatch } from "../src/services/ConfigService.js"
+import {
+  ConfigService,
+  defaultJcfConfig,
+  type JcfConfig,
+  layer as ConfigLayer,
+  parseConfigPatch
+} from "../src/services/ConfigService.js"
 import { HomeDirectory } from "../src/services/HomeDirectory.js"
 import { FAKE_HOME, type FakeHeadlessOptions, makeFakeHeadless } from "../src/testing/fakeHeadless.js"
 
@@ -92,6 +98,51 @@ describe("jcf config reset", () => {
       expect(stored.sessionAgent).toEqual(defaultSessionAgentSettings)
       expect(stored.sessionIgnoredTickets).toEqual([])
       expect(world.stdout.join("\n")).toContain("session roots")
+    }))
+
+  // Reset listed its fields by hand, so a field nobody added to the list survived it: `workspaceId`
+  // did. Every field of a config set away from its default must come back as jcf's default.
+  it.effect("restores every field to jcf's default", () =>
+    Effect.gen(function*() {
+      // Every field, so a field added to JcfConfig has to be added here before this compiles.
+      const changed = {
+        workspaceId: "workspace-1",
+        defaultJql: "project = PROJ",
+        refreshInterval: 90,
+        projectMap: { PROJ: "project-1" },
+        defaultProjectId: "project-1",
+        defaultProjectName: "Project One",
+        defaultBillable: false,
+        sessionRoots: [`${FAKE_HOME}/dev/work`],
+        sessionTicketMap: { [`${FAKE_HOME}/dev/work/docs`]: "PROJ-42" },
+        sessionIdleCapSeconds: 900,
+        sessionConfidenceFloor: 0.9,
+        sessionDwellSeconds: 0,
+        sessionOwnership: "any",
+        sessionOwnershipOverrides: ["PROJ-7"],
+        sessionIgnoredTickets: ["PROJ-42"],
+        sessionAgent: { provider: "codex", model: "custom-model", effort: "high" }
+      } satisfies JcfConfig
+      // The real file-backed service, so the merge onto the saved file is what's tested.
+      let saved = JSON.stringify(changed)
+      const configLayer = ConfigLayer.pipe(
+        Layer.provide(Layer.succeed(HomeDirectory, { path: FAKE_HOME })),
+        Layer.provide(Path.layer),
+        Layer.provide(FileSystem.layerNoop({
+          exists: () => Effect.succeed(true),
+          readFileString: () => Effect.succeed(saved),
+          writeFileString: (_, contents) =>
+            Effect.sync(() => {
+              saved = contents
+            })
+        }))
+      )
+      yield* Command.runWith(root, { version: "0.0.0-test" })(["config", "reset"]).pipe(
+        Effect.provide(configLayer),
+        Effect.provide(makeFakeHeadless().layer)
+      )
+
+      expect(JSON.parse(saved)).toEqual(defaultJcfConfig)
     }))
 })
 
