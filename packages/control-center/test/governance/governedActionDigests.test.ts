@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as EffectRecord from "effect/Record"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 
@@ -192,7 +193,7 @@ describe("governed action canonical digests", () => {
     "is invariant to arbitrary top-level object insertion order",
     [Schema.Record(Schema.String, Schema.Json)],
     ([record]) => {
-      const reversed = Schema.decodeUnknownSync(Schema.Json)(Object.fromEntries(Object.entries(record).reverse()))
+      const reversed = Schema.decodeUnknownSync(Schema.Json)(EffectRecord.fromEntries(Object.entries(record).reverse()))
       return canonicalizeGovernedActionJson(record) === canonicalizeGovernedActionJson(reversed)
     }
   )

@@ -59,6 +59,7 @@ test("default lint retains every original check and both CI partitions", () => {
     "node scripts/check-ast-grep-scopes.mjs",
     "node scripts/check-ast-grep-rule-languages.mjs",
     "node --test scripts/check-ast-grep-rule-languages.test.mjs",
+    'node --test "tools/oxlint/effect-traits/effect/*.test.ts"',
     "node scripts/check-effect-tsconfig-coverage.mjs",
     "node scripts/check-effect-reference-alignment.mjs",
     "node scripts/check-changed-effect-diagnostics.mjs",

@@ -7,7 +7,7 @@
 import { NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { AppId, appPaths, hubHeaders, type InstalledApp } from "@knpkv/hub-app"
-import { Effect, FileSystem, Logger, Path, Redacted, Schedule, Schema } from "effect"
+import { Effect, FileSystem, Logger, Path, Random, Redacted, Schedule, Schema } from "effect"
 import { spawn } from "node:child_process"
 import { Agent, request as httpRequest } from "node:http"
 import { tmpdir, userInfo } from "node:os"
@@ -472,8 +472,9 @@ describe("supervisor", () => {
         const root = yield* tempRoot
         const fileSystem = yield* FileSystem.FileSystem
         const entry = yield* installed(root, "fixture", "ok")
+        const nonce = yield* Random.nextInt
         const endpoint = windows
-          ? `\\\\.\\pipe\\hub-test-orphan-${Math.random().toString(16).slice(2)}`
+          ? `\\\\.\\pipe\\hub-test-orphan-${Math.abs(nonce).toString(16)}`
           : `${root}/orphan.sock`
         const secret = "0123456789abcdef0123456789abcdef"
         const handshake = JSON.stringify({

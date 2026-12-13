@@ -19,7 +19,7 @@
  * @category Domain
  * @module
  */
-import { Data, Match } from "effect"
+import { Data, Match, Record as EffectRecord } from "effect"
 import type { AppState, CallerIdentityState, CallerIdentityUnresolvedReason } from "./Domain.js"
 
 /** The identity facts STS returns for a caller. */
@@ -96,7 +96,7 @@ export const transition = (s: IdentityLifecycle, event: IdentityEvent): Identity
       ...s,
       generation: s.generation + 1,
       enabled,
-      profiles: Object.fromEntries(Object.entries(s.profiles).filter(([profile]) => enabled.includes(profile)))
+      profiles: EffectRecord.filter(s.profiles, (_, profile) => enabled.includes(profile))
     }),
     LookupSucceeded: ({ generation, identity, profile }) =>
       applies(s, generation, profile) ? withProfile(s, profile, resolvedState(identity)) : s,

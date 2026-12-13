@@ -122,10 +122,11 @@ export const makeAppsStore = Effect.fn("AppsStore.make")(function*(options: Apps
     Effect.flatMap((seen) =>
       Effect.fail(
         new AppsLockBusy({
-          pid: Option.match(Option.flatMap(seen, (lock) => decodeLock(lock.text)), {
-            onNone: () => null,
-            onSome: (lock) => lock.pid
-          })
+          pid: seen.pipe(
+            Option.flatMap((lock) => decodeLock(lock.text)),
+            Option.map((lock) => lock.pid),
+            Option.getOrNull
+          )
         })
       )
     )

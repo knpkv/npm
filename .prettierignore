@@ -20,3 +20,8 @@ design-refs/*/screens/**
 design-refs/*/fixture.json
 # Frozen Design export revisions: source-manifest hashes validate their original bytes.
 design-refs/*/revisions/
+
+# Vendored byte-identical effect-traits files (see tools/oxlint/effect-traits/UPSTREAM.md).
+.agents/traits/
+tools/oxlint/effect-traits/rules.json
+tools/oxlint/effect-traits/effect/*.md

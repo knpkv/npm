@@ -4,6 +4,7 @@ import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
+import * as EffectRecord from "effect/Record"
 import * as Schema from "effect/Schema"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
@@ -47,7 +48,7 @@ const readJson = Effect.fn("HerdrPack.readJson")(function* (fileSystem, file) {
 const canonical = (value) => {
   if (Array.isArray(value)) return value.map(canonical)
   if (!Schema.is(JsonObject)(value)) return value
-  return Object.fromEntries(
+  return EffectRecord.fromEntries(
     Object.entries(value)
       .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
       .map(([key, entry]) => [key, canonical(entry)])
@@ -154,9 +155,7 @@ const program = Effect.scoped(
       Effect.mapError(mapPackError("Could not decode package identity"))
     )
     const versions = yield* collectVersions(fileSystem, path, workspaceRoot)
-    const publishableManifest = Object.fromEntries(
-      Object.entries(manifest).filter(([key]) => key !== "devDependencies" && key !== "pnpm")
-    )
+    const publishableManifest = EffectRecord.filter(manifest, (_, key) => key !== "devDependencies" && key !== "pnpm")
     const dependencyEntries = []
     for (const key of ["dependencies", "optionalDependencies", "peerDependencies"]) {
       if (manifest[key] !== undefined) {

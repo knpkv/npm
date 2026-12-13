@@ -439,6 +439,17 @@ Effect-specific agent guardrails span the syntactic rules in
 covers only the ast-grep subset. See `docs/effect-static-checks.md` before
 adding, weakening, or working around these rules.
 
+### Effect Traits
+
+Approved Effect and TypeScript coding traits live in `.agents/traits/*.md`,
+vendored verbatim from `devinjameson/effect-traits` (see
+`tools/oxlint/effect-traits/UPSTREAM.md` for the pinned commit, skipped traits,
+and enforced Oxlint rules). Follow them when writing or reviewing code; where a
+repository-specific rule in `AGENTS.md`, `docs/effect-static-checks.md`, or
+`docs/effect-idiom-refactor.md` is stricter or differs (such as
+`Schema.TaggedError` for new errors, `Crypto.Crypto` on `effect@4.0.0`, and
+`no-global-this`), the repository rule takes precedence.
+
 When writing Effect code:
 
 - Prefer `Context.Service` class syntax and explicit `Layer.effect` /

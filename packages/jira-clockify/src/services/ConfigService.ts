@@ -17,6 +17,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Predicate from "effect/Predicate"
+import * as EffectRecord from "effect/Record"
 import * as Schema from "effect/Schema"
 import { defaultSessionAgentSettings, SessionAgentSettings } from "../agent/agentSettings.js"
 import { isTicketKey } from "../agent/sessions.js"
@@ -139,7 +140,7 @@ const CONFIG_FILE = "config.json"
 const ticketMap = <UnparsedInput>(value: UnparsedInput): Record<string, string> | undefined => {
   const record = stringRecord(value)
   if (record === undefined) return undefined
-  return Object.fromEntries(Object.entries(record).filter(([, ticketKey]) => isTicketKey(ticketKey)))
+  return EffectRecord.filter(record, (ticketKey) => isTicketKey(ticketKey))
 }
 
 const stringRecord = <UnparsedInput>(value: UnparsedInput): Record<string, string> | undefined => {

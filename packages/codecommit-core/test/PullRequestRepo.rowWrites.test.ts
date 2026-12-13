@@ -7,7 +7,7 @@
  */
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { describe, expect, it } from "@effect/vitest"
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Predicate, Schema } from "effect"
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Predicate, Record as EffectRecord, Schema } from "effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import { DatabaseLive } from "../src/CacheService/Database.js"
 import {
@@ -222,7 +222,7 @@ const approvalColumns: ReadonlySet<string> = new Set(["isApproved", "approvalUnk
 /** The stored row's columns in `group`, or nothing when the row is gone. */
 const groupOf = <Row extends object>(row: Option.Option<Row>, group: Group) =>
   Option.map(row, (columns) =>
-    Object.fromEntries(
+    EffectRecord.fromEntries(
       Object.entries(columns).filter(([column]) => approvalColumns.has(column) === (group === "approval"))
     ))
 

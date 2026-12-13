@@ -18,7 +18,7 @@
  * @module
  */
 import { JiraApiClient } from "@knpkv/jira-api-client"
-import { Effect, Option } from "effect"
+import { Effect, Option, Record as EffectRecord } from "effect"
 import * as Predicate from "effect/Predicate"
 import { JiraAccess } from "../services/JiraAccess.js"
 import { type JiraTicket, mapIssueToTicket } from "../services/TicketService.js"
@@ -85,7 +85,7 @@ export const fetchTicketByKey = (
     }).pipe(
       Effect.map((issue): FetchTicketResult => {
         const record = issue !== null && Predicate.isObjectOrArray(issue) && !Array.isArray(issue)
-          ? Object.fromEntries(Object.entries(issue))
+          ? EffectRecord.fromEntries(Object.entries(issue))
           : {}
         return {
           _tag: "Found",

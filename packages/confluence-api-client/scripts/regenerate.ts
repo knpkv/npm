@@ -14,11 +14,13 @@ import * as Console from "effect/Console"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import { pipe } from "effect/Function"
 import type { OpenAPISpec } from "effect/http-api/OpenApi"
 import * as HttpClient from "effect/http/HttpClient"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import * as Predicate from "effect/Predicate"
+import * as EffectRecord from "effect/Record"
 import * as Schema from "effect/Schema"
 import { format as formatSource } from "prettier"
 import { normalizeSchema } from "./normalizeSchema.js"
@@ -150,23 +152,18 @@ const hasJsonSchema = (response: Schema.Json): boolean => {
 const removeUntypedErrorResponses = (value: Schema.Json): Schema.Json => {
   if (Array.isArray(value)) return value.map(removeUntypedErrorResponses)
   if (!isJsonObject(value)) return value
-  return Object.fromEntries(
-    Object.entries(value).map(([key, child]) => {
-      if (key !== "responses" || !isJsonObject(child)) {
-        return [key, removeUntypedErrorResponses(child)]
-      }
-      return [
-        key,
-        Object.fromEntries(
-          Object.entries(child)
-            .filter(([status, response]) =>
-              Number(status) < 400 || Number.isNaN(Number(status)) || hasJsonSchema(response)
-            )
-            .map(([status, response]) => [status, removeUntypedErrorResponses(response)])
-        )
-      ]
-    })
-  )
+  return EffectRecord.map(value, (child, key) => {
+    if (key !== "responses" || !isJsonObject(child)) {
+      return removeUntypedErrorResponses(child)
+    }
+    return pipe(
+      child,
+      EffectRecord.filter((response, status) =>
+        Number(status) < 400 || Number.isNaN(Number(status)) || hasJsonSchema(response)
+      ),
+      EffectRecord.map(removeUntypedErrorResponses)
+    )
+  })
 }
 
 const generateVersion = Effect.fn("Confluence.regenerate.generateVersion")(function*(

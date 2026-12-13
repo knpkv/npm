@@ -60,10 +60,12 @@ const tempDirectory = Effect.gen(function*() {
   return yield* fileSystem.makeTempDirectoryScoped({ directory: tmpdir(), prefix: "hub-apps-" })
 })
 
+let nextPipe = 0
+
 /** Where a test app listens: a unix socket in `directory`, or a uniquely named pipe on Windows. */
 const endpointIn = (directory: string, name: string): string =>
   process.platform === "win32"
-    ? `\\\\.\\pipe\\hub-test-${name}-${Math.random().toString(16).slice(2)}`
+    ? `\\\\.\\pipe\\hub-test-${name}-${directory.split(/[\\/]/u).at(-1) ?? "tmp"}-${++nextPipe}`
     : `${directory}/${name}.sock`
 
 /** A running fixture: where it listens, its spawn's secret, and the token the hub issued that spawn. */

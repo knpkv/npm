@@ -155,10 +155,10 @@ export const makeReadinessAssessments = Effect.gen(function*() {
     readonly actual: Option.Option<typeof CurrentRevisionRow.Type>
     readonly previousAssessmentId: ReadinessAssessment["previousAssessmentId"]
   }) {
-    const actualRevision = Option.match(input.actual, {
-      onNone: () => null,
-      onSome: ({ revision }) => revision
-    })
+    const actualRevision = input.actual.pipe(
+      Option.map(({ revision }) => revision),
+      Option.getOrNull
+    )
     if (actualRevision !== input.expected) {
       return yield* new RevisionConflictError({
         workspaceId: input.workspaceId,
@@ -168,10 +168,10 @@ export const makeReadinessAssessments = Effect.gen(function*() {
         actualRevision
       })
     }
-    const actualAssessmentId = Option.match(input.actual, {
-      onNone: () => null,
-      onSome: ({ assessmentId }) => assessmentId
-    })
+    const actualAssessmentId = input.actual.pipe(
+      Option.map(({ assessmentId }) => assessmentId),
+      Option.getOrNull
+    )
     if (actualAssessmentId !== input.previousAssessmentId) {
       return yield* new ReadinessInputError({
         operation: input.recordKey.includes(":") ? "commit-environment" : "commit-release",
@@ -308,7 +308,10 @@ export const makeReadinessAssessments = Effect.gen(function*() {
           recordKind: "readiness-head",
           recordKey: `${assessment.candidate.scope.releaseId}:${assessment.candidate.scope.environmentId}`,
           expectedRevision: input.expected,
-          actualRevision: Option.match(actual, { onNone: () => null, onSome: ({ revision }) => revision })
+          actualRevision: actual.pipe(
+            Option.map(({ revision }) => revision),
+            Option.getOrNull
+          )
         })
       }
     }
@@ -382,7 +385,10 @@ export const makeReadinessAssessments = Effect.gen(function*() {
           recordKind: "readiness-head",
           recordKey: assessment.candidate.scope.releaseId,
           expectedRevision: input.expected,
-          actualRevision: Option.match(actual, { onNone: () => null, onSome: ({ revision }) => revision })
+          actualRevision: actual.pipe(
+            Option.map(({ revision }) => revision),
+            Option.getOrNull
+          )
         })
       }
     }

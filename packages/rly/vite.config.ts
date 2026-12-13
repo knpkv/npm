@@ -1,4 +1,6 @@
 import react from "@vitejs/plugin-react"
+import { pipe } from "effect/Function"
+import * as EffectRecord from "effect/Record"
 import { basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import { defineConfig, normalizePath, type Plugin } from "vite"
@@ -7,13 +9,11 @@ import { componentManifest } from "./component-manifest.js"
 import { moduleEntrySources } from "./generated/vite-entries.js"
 import { componentStyleSources } from "./scripts/contract.js"
 
-const entries = Object.fromEntries(
-  Object.entries(moduleEntrySources)
-    .filter(([id]) => id !== "diff/bounded")
-    .map(([id, source]) => [
-      id === "root" ? "index" : `${id}/index`,
-      fileURLToPath(new URL(`./${source}`, import.meta.url))
-    ])
+const entries = pipe(
+  moduleEntrySources,
+  EffectRecord.filter((_, id) => id !== "diff/bounded"),
+  EffectRecord.mapKeys((id) => (id === "root" ? "index" : `${id}/index`)),
+  EffectRecord.map((source) => fileURLToPath(new URL(`./${source}`, import.meta.url)))
 )
 
 const componentStyles = (): Plugin => {
