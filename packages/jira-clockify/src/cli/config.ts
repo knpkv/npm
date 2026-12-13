@@ -360,26 +360,7 @@ const configReset = Command.make(
   () =>
     Effect.gen(function*() {
       const cfg = yield* ConfigService
-      yield* cfg.set({
-        defaultProjectId: null,
-        defaultProjectName: null,
-        defaultBillable: true,
-        defaultJql: "assignee = currentUser() AND status != Done ORDER BY updated DESC",
-        refreshInterval: 30,
-        projectMap: {},
-        // Reset means reset. Leaving these behind was invisible — `jcf config show` lists them, so a
-        // user chasing a bad idle cap or a stale Standing Attribution would reset, see them still
-        // there, and have nothing to go on.
-        sessionRoots: defaultJcfConfig.sessionRoots,
-        sessionTicketMap: defaultJcfConfig.sessionTicketMap,
-        sessionIdleCapSeconds: defaultJcfConfig.sessionIdleCapSeconds,
-        sessionConfidenceFloor: defaultJcfConfig.sessionConfidenceFloor,
-        sessionDwellSeconds: defaultJcfConfig.sessionDwellSeconds,
-        sessionAgent: defaultJcfConfig.sessionAgent,
-        sessionOwnership: defaultJcfConfig.sessionOwnership,
-        sessionOwnershipOverrides: defaultJcfConfig.sessionOwnershipOverrides,
-        sessionIgnoredTickets: defaultJcfConfig.sessionIgnoredTickets
-      })
+      yield* cfg.set(defaultJcfConfig)
       yield* Console.log("Config reset to defaults, including session roots and standing attributions.")
     })
 )
