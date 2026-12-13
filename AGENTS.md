@@ -59,6 +59,10 @@ passed the gate only if its output shows `[pre-commit]` lines. Write the commit 
 than passing `-q`, and quote those lines when you report a pass. A commit made with `--no-verify` is
 reported as such, never as gated.
 
+A commit that runs the full gate (any `ast-grep/`, root config or `scripts/` change) in a fresh worktree needs
+`pnpm build` first. Type-aware oxlint resolves most workspace packages' types through their built `dist`, and
+reports errors in untouched packages when that `dist` is missing.
+
 ### Core Commands
 
 - **Build all packages**:

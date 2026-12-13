@@ -492,12 +492,36 @@ describe("ownership", () => {
     expect(held.evidence.size).toBe(0)
     expect(held.plan.notMine).toEqual([{
       assignee: "Someone Else",
+      assignment: "other-assignee",
       day: "2025-06-16",
       seconds: 3600,
       signal: "branch",
       ticketKey: "PROJ-2",
       ticketTitle: "PROJ-2 title"
     }])
+  })
+
+  // Jira may omit a colleague's display name; a missing name must not read as an unassigned ticket.
+  it("keeps a nameless assignee apart from an unassigned ticket", () => {
+    const held = withOwnership(
+      {
+        proposals: [
+          proposal({ day: "2025-06-16", ticketKey: "PROJ-2" }),
+          proposal({ day: "2025-06-16", ticketKey: "PROJ-3" })
+        ]
+      },
+      owning({
+        facts: new Map([
+          ["PROJ-2", fact("PROJ-2", { assignee: null })],
+          ["PROJ-3", fact("PROJ-3", { assignee: null, assignment: "unassigned" })]
+        ])
+      })
+    )
+    expect(held.plan.notMine.map(({ assignee, assignment, ticketKey }) => ({ assignee, assignment, ticketKey })))
+      .toEqual([
+        { assignee: null, assignment: "other-assignee", ticketKey: "PROJ-2" },
+        { assignee: null, assignment: "unassigned", ticketKey: "PROJ-3" }
+      ])
   })
 
   it("proposes a withheld ticket once it has been claimed", () => {

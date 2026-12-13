@@ -321,13 +321,15 @@ export const buildWeekPlan = (options: {
     // A ticket Jira says belongs to somebody else keeps its hours and loses its offer: no proposal
     // on the row and no evidence held, so there is nothing for a confirmation to name either.
     if (!isOwnedByMe(proposal.ticketKey, ownership)) {
+      const fact = ownership.facts.get(proposal.ticketKey)
       notMine.push({
-        assignee: ownership.facts.get(proposal.ticketKey)?.assignee ?? null,
+        assignee: fact?.assignee ?? null,
+        assignment: fact?.assignment === "unassigned" ? "unassigned" : "other-assignee",
         day: proposal.day,
         seconds: proposal.sessionSeconds,
         signal: proposal.signal,
         ticketKey: proposal.ticketKey,
-        ticketTitle: ownership.facts.get(proposal.ticketKey)?.title ?? null
+        ticketTitle: fact?.title ?? null
       })
       continue
     }

@@ -7,6 +7,7 @@
  * @module
  */
 import { formatClock, formatDuration } from "@knpkv/jira-clockify/utils/time.js"
+import type { NotMineRowResponse } from "../shared/contracts.js"
 
 export { formatClock, formatDuration }
 
@@ -49,6 +50,13 @@ export const weekLabel = (days: ReadonlyArray<string>): string => {
     ? `${from.getDate()}–${to.getDate()} ${month(to)} ${to.getFullYear()}`
     : `${from.getDate()} ${month(from)} – ${to.getDate()} ${month(to)} ${to.getFullYear()}`
 }
+
+/**
+ * Who holds a ticket that is not yours: the assignee's name, `somebody else` when Jira sent no
+ * name, and `unassigned` only when nobody holds it.
+ */
+export const ownerLabel = (row: Pick<NotMineRowResponse, "assignee" | "assignment">): string =>
+  row.assignment === "unassigned" ? "unassigned" : (row.assignee ?? "somebody else")
 
 /** The Monday one week either side, for the pager. */
 export const shiftWeek = (monday: string, weeks: number): string => {
