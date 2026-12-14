@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest"
 
 import type { ReleaseDeliveryGraphInspection } from "../../src/api/deliveryGraph.js"
 import {
+  approvalTone,
+  deploymentTone,
+  pageTone,
+  pipelineTone,
   presentReleaseWorkset,
   selectReleaseWorksetObject,
   selectReleaseWorksetTrace
@@ -204,6 +208,148 @@ describe("release workset presenter", () => {
       { state: "Approved", tone: "positive" }
     ])
     expect(workset.truncated).toBe(false)
+  })
+
+  it("tones a Jira status by its whole words, so a negated or prefixed status is not mistaken for its opposite", () => {
+    const withIssueStatus = (status: string): ReleaseDeliveryGraphInspection => ({
+      ...releaseWorksetFixture,
+      entityProjections: releaseWorksetFixture.entityProjections.map((entry) =>
+        entry.projection.details._tag === "issue"
+          ? { ...entry, projection: { ...entry.projection, details: { ...entry.projection.details, status } } }
+          : entry
+      )
+    })
+    const toneOf = (status: string) =>
+      presentReleaseWorkset(withIssueStatus(status), WORKSET_WORKSPACE_ID).jiraItems[0]?.tone
+
+    expect(toneOf("Unresolved")).toBe("neutral")
+    expect(toneOf("Unblocked")).toBe("neutral")
+    expect(toneOf("Not Done")).toBe("neutral")
+    expect(toneOf("Not ready")).toBe("neutral")
+    expect(toneOf("Not yet ready")).toBe("neutral")
+    expect(toneOf("Isn't ready")).toBe("neutral")
+    expect(toneOf("Never approved")).toBe("neutral")
+    expect(toneOf("Non-blocked")).toBe("neutral")
+    expect(toneOf("Ready")).toBe("positive")
+    expect(toneOf("Resolved")).toBe("positive")
+    expect(toneOf("Blocked")).toBe("critical")
+    expect(toneOf("Done")).toBe("positive")
+    expect(toneOf("Not required")).toBe("positive")
+    expect(toneOf("In Progress")).toBe("progress")
+  })
+
+  it("presents a pull request whose review was never requested as neutral, not in progress", () => {
+    const inspection: ReleaseDeliveryGraphInspection = {
+      ...releaseWorksetFixture,
+      entityProjections: releaseWorksetFixture.entityProjections.map((entry) =>
+        entry.projection.details._tag === "pull-request"
+          ? {
+            ...entry,
+            projection: {
+              ...entry.projection,
+              details: { ...entry.projection.details, lifecycle: "open", reviewState: "not-requested" }
+            }
+          }
+          : entry
+      )
+    }
+
+    expect(
+      presentReleaseWorkset(inspection, WORKSET_WORKSPACE_ID).pullRequestGroups.map(({ state, tone }) => ({
+        state,
+        tone
+      }))
+    ).toContainEqual({ state: "Review not requested", tone: "neutral" })
+  })
+
+  it("keeps the tone of every typed provider state", () => {
+    const pipelineStatuses: ReadonlyArray<Parameters<typeof pipelineTone>[0]> = [
+      "queued",
+      "running",
+      "succeeded",
+      "failed",
+      "stopped"
+    ]
+    const pageStatuses: ReadonlyArray<Parameters<typeof pageTone>[0]> = ["draft", "current", "superseded"]
+    const deploymentStatuses: ReadonlyArray<Parameters<typeof deploymentTone>[0]> = [
+      "pending",
+      "deploying",
+      "succeeded",
+      "failed",
+      "rolled-back"
+    ]
+    const approvalStates: ReadonlyArray<Parameters<typeof approvalTone>[0]> = [
+      "pending",
+      "approved",
+      "rejected",
+      "not-required"
+    ]
+    expect(pipelineStatuses.map(pipelineTone)).toEqual([
+      "progress",
+      "progress",
+      "positive",
+      "critical",
+      "critical"
+    ])
+    expect(pageStatuses.map(pageTone)).toEqual([
+      "neutral",
+      "positive",
+      "critical"
+    ])
+    expect(deploymentStatuses.map(deploymentTone)).toEqual(["progress", "progress", "positive", "critical", "critical"])
+    expect(approvalStates.map(approvalTone)).toEqual([
+      "progress",
+      "positive",
+      "critical",
+      "positive"
+    ])
+
+    type ReviewState = "not-requested" | "requested" | "changes-requested" | "approved" | "merged"
+    type Lifecycle = "open" | "closed" | "merged"
+    const reviewStates: ReadonlyArray<ReviewState> = [
+      "not-requested",
+      "requested",
+      "changes-requested",
+      "approved",
+      "merged"
+    ]
+    const lifecycles: ReadonlyArray<Lifecycle> = ["open", "closed", "merged"]
+    const pullRequestToneOf = (reviewState: ReviewState, lifecycle: Lifecycle) =>
+      presentReleaseWorkset(
+        {
+          ...releaseWorksetFixture,
+          entityProjections: releaseWorksetFixture.entityProjections.map((entry) =>
+            entry.projection.details._tag === "pull-request"
+              ? {
+                ...entry,
+                projection: { ...entry.projection, details: { ...entry.projection.details, lifecycle, reviewState } }
+              }
+              : entry
+          )
+        },
+        WORKSET_WORKSPACE_ID
+      ).pullRequestGroups[0]?.tone
+    expect(
+      reviewStates.flatMap((reviewState) =>
+        lifecycles.map((lifecycle) => `${reviewState}/${lifecycle}: ${pullRequestToneOf(reviewState, lifecycle)}`)
+      )
+    ).toEqual([
+      "not-requested/open: neutral",
+      "not-requested/closed: positive",
+      "not-requested/merged: positive",
+      "requested/open: progress",
+      "requested/closed: positive",
+      "requested/merged: positive",
+      "changes-requested/open: critical",
+      "changes-requested/closed: critical",
+      "changes-requested/merged: critical",
+      "approved/open: positive",
+      "approved/closed: positive",
+      "approved/merged: positive",
+      "merged/open: positive",
+      "merged/closed: positive",
+      "merged/merged: positive"
+    ])
   })
 
   it("presents a closed pull request as completed in groups and selected-object detail", () => {

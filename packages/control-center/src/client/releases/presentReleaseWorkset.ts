@@ -98,24 +98,164 @@ const relationshipHref = (
     encodeURIComponent(relationshipId)
   }#release-work`
 
-const statusTone = (status: string): RlyStateTone => {
-  const normalized = status.toLocaleLowerCase("en-US")
-  if (
-    ["blocked", "changes requested", "failed", "rejected", "rolled back", "stopped", "superseded"].some(
-      (value) => normalized.includes(value)
-    )
-  ) {
-    return "critical"
-  }
-  if (
-    ["approved", "closed", "current", "done", "merged", "not required", "passed", "ready", "resolved", "succeeded"]
-      .some((value) => normalized.includes(value))
-  ) return "positive"
-  if (
-    ["deploying", "in progress", "in review", "pending", "queued", "requested", "running", "verifying"]
-      .some((value) => normalized.includes(value))
-  ) return "progress"
+const criticalIssueStatuses = [
+  "blocked",
+  "changes requested",
+  "failed",
+  "rejected",
+  "rolled back",
+  "stopped",
+  "superseded"
+]
+const positiveIssueStatuses = [
+  "approved",
+  "closed",
+  "current",
+  "done",
+  "merged",
+  "not required",
+  "passed",
+  "ready",
+  "resolved",
+  "succeeded"
+]
+const progressIssueStatuses = [
+  "deploying",
+  "in progress",
+  "in review",
+  "pending",
+  "queued",
+  "requested",
+  "running",
+  "verifying"
+]
+
+/**
+ * Whether the words before `start` negate the phrase there: "not", "non", "never", "not yet", or a contraction
+ * ending in "n't" (split by the tokenizer into "isn" and "t").
+ */
+const isNegatedAt = (words: ReadonlyArray<string>, start: number): boolean => {
+  const previous = words[start - 1]
+  const beforePrevious = words[start - 2]
+  return previous === "not" || previous === "non" || previous === "never" ||
+    (previous === "yet" && beforePrevious === "not") ||
+    (previous === "t" && beforePrevious !== undefined && beforePrevious.endsWith("n"))
+}
+
+/** Whether `phrase` occurs in `words` as whole words and is not negated. */
+const hasStatusPhrase = (words: ReadonlyArray<string>, phrase: string): boolean => {
+  const phraseWords = phrase.split(" ")
+  return words.some((_, start) =>
+    !isNegatedAt(words, start) && phraseWords.every((word, offset) => words[start + offset] === word)
+  )
+}
+
+/**
+ * Tone of a Jira status, which is free text from the workspace's own workflow. Phrases match whole words, so
+ * "Unresolved" is not read as "resolved", and a phrase right after a negation ("not", "non", "never", "not yet",
+ * "isn't") does not count, so "Not ready" is not read as "ready". An unrecognized status is neutral.
+ */
+const issueStatusTone = (status: string): RlyStateTone => {
+  const words = status.toLocaleLowerCase("en-US").split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 0)
+  const matches = (phrases: ReadonlyArray<string>) => phrases.some((phrase) => hasStatusPhrase(words, phrase))
+  if (matches(criticalIssueStatuses)) return "critical"
+  if (matches(positiveIssueStatuses)) return "positive"
+  if (matches(progressIssueStatuses)) return "progress"
   return "neutral"
+}
+
+const pullRequestTone = (details: Extract<DeliveryEntityDetails, { readonly _tag: "pull-request" }>): RlyStateTone => {
+  const finished = details.lifecycle === "merged" || details.lifecycle === "closed"
+  switch (details.reviewState) {
+    case "approved":
+    case "merged":
+      return "positive"
+    case "changes-requested":
+      return "critical"
+    case "requested":
+      return finished ? "positive" : "progress"
+    case "not-requested":
+      return finished ? "positive" : "neutral"
+  }
+}
+
+/** Tone of a pipeline execution status. */
+export const pipelineTone = (
+  status: Extract<DeliveryEntityDetails, { readonly _tag: "pipeline-execution" }>["status"]
+): RlyStateTone => {
+  switch (status) {
+    case "queued":
+    case "running":
+      return "progress"
+    case "succeeded":
+      return "positive"
+    case "failed":
+    case "stopped":
+      return "critical"
+  }
+}
+
+/** Tone of a Confluence page status. */
+export const pageTone = (
+  status: Extract<DeliveryEntityDetails, { readonly _tag: "page" }>["status"]
+): RlyStateTone => {
+  switch (status) {
+    case "draft":
+      return "neutral"
+    case "current":
+      return "positive"
+    case "superseded":
+      return "critical"
+  }
+}
+
+/** Tone of a deployment status. */
+export const deploymentTone = (
+  status: Extract<DeliveryEntityDetails, { readonly _tag: "deployment" }>["status"]
+): RlyStateTone => {
+  switch (status) {
+    case "pending":
+    case "deploying":
+      return "progress"
+    case "succeeded":
+      return "positive"
+    case "failed":
+    case "rolled-back":
+      return "critical"
+  }
+}
+
+/** Tone of a time entry's approval state. */
+export const approvalTone = (
+  state: Extract<DeliveryEntityDetails, { readonly _tag: "time-entry" }>["approvalState"]
+): RlyStateTone => {
+  switch (state) {
+    case "pending":
+      return "progress"
+    case "approved":
+    case "not-required":
+      return "positive"
+    case "rejected":
+      return "critical"
+  }
+}
+
+/** Tone of an object's state, read from its typed state where the provider has one. */
+const detailsTone = (details: DeliveryEntityDetails): RlyStateTone => {
+  switch (details._tag) {
+    case "issue":
+      return issueStatusTone(details.status)
+    case "pull-request":
+      return pullRequestTone(details)
+    case "pipeline-execution":
+      return pipelineTone(details.status)
+    case "page":
+      return pageTone(details.status)
+    case "deployment":
+      return deploymentTone(details.status)
+    case "time-entry":
+      return approvalTone(details.approvalState)
+  }
 }
 
 const reviewStateLabel = (
@@ -241,7 +381,7 @@ const presentSelectedObject = (selected: DeliveryEntityProjection): SelectedRele
     service: selectedObjectService(selected.entityType),
     status,
     title: selected.title,
-    tone: statusTone(status)
+    tone: detailsTone(selected.details)
   }
 }
 
@@ -616,7 +756,7 @@ export const presentReleaseWorkset = (
       key: issue.details.key,
       title: issue.title,
       state: issue.details.status,
-      tone: statusTone(issue.details.status),
+      tone: issueStatusTone(issue.details.status),
       href: href(issue)
     })),
     pullRequestGroups: pullRequests.map((pullRequest) => {
@@ -642,7 +782,7 @@ export const presentReleaseWorkset = (
         title: pullRequest.title,
         reference: pullRequest.displayKey,
         state,
-        tone: statusTone(state),
+        tone: pullRequestTone(pullRequest.details),
         href: href(pullRequest),
         linkedJiraKeys
       }
@@ -669,7 +809,7 @@ export const presentReleaseWorkset = (
         title: pipeline.title,
         reference: pipeline.displayKey,
         state,
-        tone: statusTone(state),
+        tone: pipelineTone(pipeline.details.status),
         href: href(pipeline),
         stages: presentPipelineExecutionStages(pipeline.details.stages)
       }
