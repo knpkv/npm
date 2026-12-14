@@ -27,6 +27,20 @@ export const pullRequestRouteCoordinates = (
   return route
 }
 
+/**
+ * Whether a notification names its pull request fully enough to open that pull request's page:
+ * account, id, repository and region. A notification missing any of them links to the
+ * notifications page instead.
+ */
+export const hasPullRequestCoordinates = (notification: {
+  readonly awsAccountId: string
+  readonly pullRequestId: string
+  readonly repositoryName: string
+  readonly accountRegion: string
+}): boolean =>
+  notification.awsAccountId !== "" && notification.pullRequestId !== "" &&
+  notification.repositoryName !== "" && notification.accountRegion !== ""
+
 /** Build a browser route that retains the provider coordinates selected by Relay. */
 export const codeCommitPullRequestHref = (
   accountId: string,
