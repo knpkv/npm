@@ -53,6 +53,35 @@ describe("jcf config show", () => {
     }))
 })
 
+describe("jcf config set", () => {
+  // Run bare, it lists the settings it takes; that list is read off the subcommands themselves.
+  it.effect("lists exactly the settings it has subcommands for", () =>
+    Effect.gen(function*() {
+      const setCommand = root.subcommands
+        .flatMap((group) => group.commands)
+        .find((command) => command.name === "config")
+        ?.subcommands.flatMap((group) => group.commands)
+        .find((command) => command.name === "set")
+      const registered = setCommand?.subcommands.flatMap((group) => group.commands.map((command) => command.name))
+      expect(registered).toEqual([
+        "project",
+        "billable",
+        "jql",
+        "session-root",
+        "session-ticket",
+        "idle-cap",
+        "dwell",
+        "ownership",
+        "mine",
+        "session-ignore"
+      ])
+      const { world } = yield* run(["config", "set"], {})
+      expect(world.stdout).toContain(`Config set: ${registered?.join(", ")}`)
+      const unset = yield* run(["config", "unset"], {})
+      expect(unset.world.stdout).toContain("Config unset: session-ignore")
+    }))
+})
+
 describe("jcf config reset", () => {
   it.effect("accepts a Windows absolute session root without interpreting it as a relative path", () =>
     Effect.gen(function*() {
@@ -147,6 +176,43 @@ describe("jcf config reset", () => {
 })
 
 describe("~/.jcf/config.json", () => {
+  // Typed as the whole JcfConfig, so a new setting must be added here too — and then fails this
+  // test if reading the file back drops it.
+  it("reads back every setting it can save", () => {
+    const everySetting: JcfConfig = {
+      sessionAgent: { provider: "codex", model: "chosen-model", effort: "high" },
+      defaultJql: "project = PROJ",
+      refreshInterval: 45,
+      projectMap: { PROJ: "clockify-project" },
+      workspaceId: "workspace",
+      defaultProjectId: "project",
+      defaultProjectName: "Project",
+      defaultBillable: false,
+      sessionRoots: ["~/dev/work"],
+      sessionTicketMap: { "~/dev/work/docs": "PROJ-42" },
+      sessionIdleCapSeconds: 600,
+      sessionConfidenceFloor: 0.55,
+      sessionDwellSeconds: 0,
+      sessionOwnership: "any",
+      sessionOwnershipOverrides: ["PROJ-7"],
+      sessionIgnoredTickets: ["ABC-1"]
+    }
+    expect(parseConfigPatch(JSON.stringify(everySetting))).toStrictEqual(everySetting)
+  })
+
+  it("leaves out only the invalid setting and keeps the rest of the file", () => {
+    expect(parseConfigPatch(JSON.stringify({ refreshInterval: "soon", defaultJql: "project = PROJ" })))
+      .toStrictEqual({ defaultJql: "project = PROJ" })
+    expect(parseConfigPatch(JSON.stringify({ sessionOwnership: "team", defaultBillable: false })))
+      .toStrictEqual({ defaultBillable: false })
+  })
+
+  it("reads a file that is not an object as no settings", () => {
+    for (const content of ["[]", "null", "42", "\"text\""]) {
+      expect(parseConfigPatch(content)).toStrictEqual({})
+    }
+  })
+
   it("validates complete provider settings and their provider-specific efforts", () => {
     for (const provider of ["claude", "codex"] satisfies ReadonlyArray<SessionAgentSettings["provider"]>) {
       for (const effort of [null, ...agentEfforts(provider)]) {

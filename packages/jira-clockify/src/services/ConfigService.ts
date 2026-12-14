@@ -16,9 +16,9 @@ import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
-import * as Predicate from "effect/Predicate"
 import * as EffectRecord from "effect/Record"
 import * as Schema from "effect/Schema"
+import * as SchemaTransformation from "effect/SchemaTransformation"
 import { defaultSessionAgentSettings, SessionAgentSettings } from "../agent/agentSettings.js"
 import { isTicketKey } from "../agent/sessions.js"
 import { HomeDirectory } from "./HomeDirectory.js"
@@ -75,7 +75,7 @@ export interface JcfConfig {
    * Withheld, never dropped: an unowned row is still reported, with its hours, and
    * {@link JcfConfig.sessionOwnershipOverrides} is how one becomes proposable for good.
    */
-  readonly sessionOwnership: "assigned" | "any"
+  readonly sessionOwnership: SessionOwnership
   /**
    * Issue Keys to treat as yours whatever Jira says — your work on somebody else's ticket.
    *
@@ -86,6 +86,10 @@ export interface JcfConfig {
   /** Globally excluded session tickets. Overlapping eligible sessions absorb their time; solo time is only reported. */
   readonly sessionIgnoredTickets: ReadonlyArray<string>
 }
+
+/** Whether a proposal may name only your own Issue Keys, or any; see {@link JcfConfig.sessionOwnership}. */
+export const SessionOwnership = Schema.Literals(["assigned", "any"])
+export type SessionOwnership = typeof SessionOwnership.Type
 
 /** The values every unset field falls back to, and what `jcf config reset` restores. */
 export const defaultJcfConfig: JcfConfig = {
@@ -136,27 +140,34 @@ export class ConfigService extends Context.Service<ConfigService, ConfigServiceC
 const CONFIG_DIR = ".jcf"
 const CONFIG_FILE = "config.json"
 
+/**
+ * One stored field, left out when the stored value is invalid: that field falls back to its
+ * default, and the rest of the file still applies.
+ */
+const lenient = <S extends Schema.Top>(schema: S) =>
+  Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)))
+
+/** Strings, keeping only the real Issue Keys. */
+const IssueKeys = Schema.Array(Schema.String).pipe(
+  Schema.decodeTo(
+    Schema.Array(Schema.String),
+    SchemaTransformation.transform({
+      decode: (keys: ReadonlyArray<string>): ReadonlyArray<string> => keys.filter(isTicketKey),
+      encode: (keys: ReadonlyArray<string>) => keys
+    })
+  )
+)
+
 /** A directory-prefix → Issue Key map, keeping only the entries whose value is a real Issue Key. */
-const ticketMap = <UnparsedInput>(value: UnparsedInput): Record<string, string> | undefined => {
-  const record = stringRecord(value)
-  if (record === undefined) return undefined
-  return EffectRecord.filter(record, (ticketKey) => isTicketKey(ticketKey))
-}
-
-const stringRecord = <UnparsedInput>(value: UnparsedInput): Record<string, string> | undefined => {
-  if (!Predicate.isObject(value)) return undefined
-  const result: Record<string, string> = {}
-  for (const [key, entry] of Object.entries(value)) {
-    if (!Predicate.isString(entry)) return undefined
-    result[key] = entry
-  }
-  return result
-}
-
-const stringArray = <UnparsedInput>(value: UnparsedInput): ReadonlyArray<string> | undefined => {
-  if (!Array.isArray(value)) return undefined
-  return value.every((entry) => Predicate.isString(entry)) ? value : undefined
-}
+const TicketMap = Schema.Record(Schema.String, Schema.String).pipe(
+  Schema.decodeTo(
+    Schema.Record(Schema.String, Schema.String),
+    SchemaTransformation.transform({
+      decode: (map: { readonly [prefix: string]: string }) => EffectRecord.filter(map, isTicketKey),
+      encode: (map: { readonly [prefix: string]: string }) => map
+    })
+  )
+)
 
 /**
  * A finite, positive number of seconds.
@@ -166,20 +177,46 @@ const stringArray = <UnparsedInput>(value: UnparsedInput): ReadonlyArray<string>
  * nothing on screen to explain it. `jcf config set idle-cap` already refuses it — this is the same
  * rule for the file, which is the other way in.
  */
-const positiveSeconds = <UnparsedInput>(value: UnparsedInput): number | undefined =>
-  Predicate.isNumber(value) && Number.isFinite(value) && value > 0 ? value : undefined
+const PositiveSeconds = Schema.Finite.check(Schema.isGreaterThan(0))
 
 /**
- * A confidence in `[0, 1]`, or nothing.
+ * A confidence in `[0, 1]`.
  *
- * Narrower than {@link nonNegativeNumber} because the value is compared against a confidence that is
- * itself clamped to `[0, 1]`. There is no `jcf config set` subcommand for this field, so hand-editing
- * the file is the only way to set it — which is exactly where `70` gets written for "70%". Accepting
- * it would withhold every Coding Agent attribution from then on, permanently and with nothing to
- * point at. Out of range falls back to the default instead.
+ * Narrower than a plain number because the value is compared against a confidence that is itself
+ * clamped to `[0, 1]`. There is no `jcf config set` subcommand for this field, so hand-editing the
+ * file is the only way to set it — which is exactly where `70` gets written for "70%". Accepting it
+ * would withhold every Coding Agent attribution from then on, permanently and with nothing to point
+ * at. Out of range falls back to the default instead.
  */
-const confidence = <UnparsedInput>(value: UnparsedInput): number | undefined =>
-  Predicate.isNumber(value) && Number.isFinite(value) && value >= 0 && value <= 1 ? value : undefined
+const Confidence = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))
+
+/**
+ * What `~/.jcf/config.json` may hold: one entry per {@link JcfConfig} field, which `satisfies`
+ * enforces, so a new setting cannot be saved and then silently dropped on the next read.
+ */
+const StoredConfig = Schema.Struct(
+  {
+    sessionAgent: lenient(SessionAgentSettings),
+    defaultJql: lenient(Schema.String),
+    refreshInterval: lenient(Schema.Number),
+    projectMap: lenient(Schema.Record(Schema.String, Schema.String)),
+    workspaceId: lenient(Schema.NullOr(Schema.String)),
+    defaultProjectId: lenient(Schema.NullOr(Schema.String)),
+    defaultProjectName: lenient(Schema.NullOr(Schema.String)),
+    defaultBillable: lenient(Schema.Boolean),
+    sessionRoots: lenient(Schema.Array(Schema.String)),
+    sessionTicketMap: lenient(TicketMap),
+    sessionIdleCapSeconds: lenient(PositiveSeconds),
+    sessionConfidenceFloor: lenient(Confidence),
+    // Zero is meaningful here, unlike an Idle Cap: it turns the Dwell Floor off.
+    sessionDwellSeconds: lenient(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
+    sessionOwnership: lenient(SessionOwnership),
+    sessionOwnershipOverrides: lenient(IssueKeys),
+    sessionIgnoredTickets: lenient(IssueKeys)
+  } satisfies { readonly [Field in keyof JcfConfig]: Schema.Top }
+)
+
+const decodeStoredConfig = Schema.decodeUnknownOption(StoredConfig)
 
 /**
  * The stored fields worth keeping, out of whatever `~/.jcf/config.json` happens to contain.
@@ -189,43 +226,8 @@ const confidence = <UnparsedInput>(value: UnparsedInput): number | undefined =>
  */
 export const parseConfigPatch = (content: string): Partial<JcfConfig> => {
   const parsed: unknown = JSON.parse(content)
-  if (!Predicate.isObject(parsed)) return {}
-  const sessionAgent = Option.getOrUndefined(Schema.decodeUnknownOption(SessionAgentSettings)(parsed.sessionAgent))
-  const projectMap = stringRecord(parsed.projectMap)
-  const sessionRoots = stringArray(parsed.sessionRoots)
-  const sessionTicketMap = ticketMap(parsed.sessionTicketMap)
-  const sessionIdleCapSeconds = positiveSeconds(parsed.sessionIdleCapSeconds)
-  // Zero is meaningful here, unlike an Idle Cap: it turns the Dwell Floor off.
-  const sessionDwellSeconds = Predicate.isNumber(parsed.sessionDwellSeconds) &&
-      Number.isFinite(parsed.sessionDwellSeconds) && parsed.sessionDwellSeconds >= 0
-    ? parsed.sessionDwellSeconds
-    : undefined
-  const sessionConfidenceFloor = confidence(parsed.sessionConfidenceFloor)
-  const sessionOwnership = parsed.sessionOwnership === "assigned" || parsed.sessionOwnership === "any"
-    ? parsed.sessionOwnership
-    : undefined
-  const sessionOwnershipOverrides = stringArray(parsed.sessionOwnershipOverrides)?.filter(isTicketKey)
-  const sessionIgnoredTickets = stringArray(parsed.sessionIgnoredTickets)?.filter(isTicketKey)
-  return {
-    ...((sessionAgent !== undefined) && { sessionAgent }),
-    ...((sessionOwnership !== undefined) && { sessionOwnership }),
-    ...((sessionOwnershipOverrides !== undefined) && { sessionOwnershipOverrides }),
-    ...((sessionIgnoredTickets !== undefined) && { sessionIgnoredTickets }),
-    ...((sessionRoots !== undefined) && { sessionRoots }),
-    ...((sessionTicketMap !== undefined) && { sessionTicketMap }),
-    ...((sessionIdleCapSeconds !== undefined) && { sessionIdleCapSeconds }),
-    ...((sessionDwellSeconds !== undefined) && { sessionDwellSeconds }),
-    ...((sessionConfidenceFloor !== undefined) && { sessionConfidenceFloor }),
-    ...((Predicate.isString(parsed.defaultJql)) && { defaultJql: parsed.defaultJql }),
-    ...((Predicate.isNumber(parsed.refreshInterval)) && { refreshInterval: parsed.refreshInterval }),
-    ...((projectMap !== undefined) && { projectMap }),
-    ...((Predicate.isString(parsed.workspaceId) || parsed.workspaceId === null) && { workspaceId: parsed.workspaceId }),
-    ...((Predicate.isString(parsed.defaultProjectId) || parsed.defaultProjectId === null) &&
-      { defaultProjectId: parsed.defaultProjectId }),
-    ...((Predicate.isString(parsed.defaultProjectName) || parsed.defaultProjectName === null) &&
-      { defaultProjectName: parsed.defaultProjectName }),
-    ...((Predicate.isBoolean(parsed.defaultBillable)) && { defaultBillable: parsed.defaultBillable })
-  }
+  const stored: Option.Option<Partial<JcfConfig>> = decodeStoredConfig(parsed)
+  return Option.getOrElse(stored, (): Partial<JcfConfig> => ({}))
 }
 
 export const layer = Layer.effect(

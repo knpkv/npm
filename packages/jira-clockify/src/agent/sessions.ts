@@ -1,4 +1,4 @@
-import { Data } from "effect"
+import { Data, Schema } from "effect"
 import { scheduleRuns } from "./schedule.js"
 import * as SourceConsumption from "./sourceConsumption.js"
 /**
@@ -40,24 +40,24 @@ import { localDay, nextLocalMidnight } from "../utils/time.js"
 // ---------------------------------------------------------------------------
 
 /**
- * Which evidence placed a session on an Issue Key. `none` means no signal did — the session is
- * an Unattributed Session and is reported with its hours rather than guessed at.
+ * Which evidence placed a session on an Issue Key, in precedence order — the first to yield an
+ * Issue Key wins. Also the trust order: a bucket built from several sessions reports its *weakest*
+ * signal, because a row is only as trustworthy as its least trustworthy evidence.
+ *
+ * `none` means no signal did — the session is an Unattributed Session and is reported with its
+ * hours rather than guessed at.
  */
-export type AttributionSignal = "branch" | "path" | "standing" | "agent" | "split" | "none"
+export const AttributionSignal = Schema.Literals(["branch", "path", "standing", "agent", "split", "none"])
+export type AttributionSignal = typeof AttributionSignal.Type
+
+/** {@link AttributionSignal}'s members in precedence order. */
+export const ATTRIBUTION_PRECEDENCE: ReadonlyArray<AttributionSignal> = AttributionSignal.literals
 
 /**
- * Attribution Signals in precedence order — the first to yield an Issue Key wins. Also the
- * trust order: a bucket built from several sessions reports its *weakest* signal, because a row
- * is only as trustworthy as its least trustworthy evidence.
+ * Coding Agents whose sessions jcf can read, for both `reconcile --agent` and `watch`. Codex
+ * records no git branch — see the spec.
  */
-export const ATTRIBUTION_PRECEDENCE: ReadonlyArray<AttributionSignal> = [
-  "branch",
-  "path",
-  "standing",
-  "agent",
-  "split",
-  "none"
-]
+export const SupportedAgent = Schema.Literals(["claude"])
 
 const signalRank = (signal: AttributionSignal): number => {
   const index = ATTRIBUTION_PRECEDENCE.indexOf(signal)

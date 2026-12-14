@@ -3,6 +3,7 @@ import {
   activeWindows,
   applyDwellFloor,
   attributeSession,
+  ATTRIBUTION_PRECEDENCE,
   buildSessionDigest,
   buildSessionProposals,
   deterministicAttribution,
@@ -29,6 +30,13 @@ const at = (year: number, month: number, day: number, hour: number, minute: numb
   new Date(year, month - 1, day, hour, minute, second, 0).getTime()
 
 const activity = (sessionId: string, atMs: number) => ({ sessionId, atMs })
+
+describe("ATTRIBUTION_PRECEDENCE", () => {
+  // Precedence is also the trust order a merged row reports, so its exact order is the contract.
+  it("orders the signals person-made first, model-chosen after, none last", () => {
+    expect(ATTRIBUTION_PRECEDENCE).toEqual(["branch", "path", "standing", "agent", "split", "none"])
+  })
+})
 
 describe("mineTicketKeys", () => {
   it("dedupes and preserves first-appearance order", () => {

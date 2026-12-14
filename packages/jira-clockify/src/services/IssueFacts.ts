@@ -30,6 +30,7 @@ import * as Path from "effect/Path"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import { isTicketKey } from "../agent/sessions.js"
+import type { SessionOwnership } from "./ConfigService.js"
 import { HomeDirectory } from "./HomeDirectory.js"
 import { JiraAccess } from "./JiraAccess.js"
 
@@ -66,7 +67,7 @@ export class IssueFacts extends Context.Service<IssueFacts, IssueFactsContract>(
 /** The configured rule and known Jira facts used to admit an attributed ticket. */
 export interface OwnershipPolicy {
   readonly facts: ReadonlyMap<string, IssueFact>
-  readonly mode: "assigned" | "any"
+  readonly mode: SessionOwnership
   readonly overrides: ReadonlyArray<string>
 }
 
