@@ -1,0 +1,15 @@
+id: no-inline-clipboard-commands
+valid:
+  - |
+    yield* Clipboard.copyText(link)
+  - |
+    const message = "Copied the link to the clipboard"
+  - |
+    const helper = "xclipboard-viewer"
+invalid:
+  - |
+    copyWith(ChildProcess.make("pbcopy", { stdin }))
+  - |
+    copyWith("xclip", ["-selection", "clipboard"])
+  - |
+    const helpers = ["wl-copy", "clip.exe"]

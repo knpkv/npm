@@ -11,7 +11,7 @@ import { Dialog } from "./Dialog.js"
  * The dialog is therefore informational: it names the missing executable, points
  * at the install, and shows the destination link so the attempt is not lost. The
  * link is rendered rather than only announced as copied, because the clipboard
- * copy is best-effort: a host without `pbcopy` or `xclip` reports that
+ * copy is best-effort: a host with no working clipboard helper reports that
  * separately and still reaches this dialog.
  */
 export function DialogAssumeRequired({ link, profile }: { readonly link: string; readonly profile: string }) {

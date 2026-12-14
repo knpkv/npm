@@ -88,9 +88,6 @@ export const controlCenterIdentityRequestInit: RequestInit = { redirect: "manual
 /** Browser launchers communicate ordinary failure through their exit status. */
 export const browserLauncherSucceeded = (exitCode: number): boolean => exitCode === 0
 
-/** Clipboard launchers also report ordinary failure through their exit status. */
-export const clipboardCommandSucceeded = (exitCode: number): boolean => exitCode === 0
-
 /** Keep the exact provider URL visible when no platform clipboard helper works. */
 export const manualReviewHandoffMessage = (pullRequestUrl: string, copied: boolean): string =>
   copied
