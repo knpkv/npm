@@ -238,6 +238,7 @@ const retryableExecutionStatuses: ReadonlySet<string> = new Set([
 
 /** Whether an execution has ended in a way that a retry may follow, checked at propose and again at execute. */
 export const isRetryableExecutionStatus = (status: string): boolean => retryableExecutionStatuses.has(status)
+
 const compareText = (left: string, right: string): number => left < right ? -1 : left > right ? 1 : 0
 
 const ReconciliationActionKind = Schema.Literals(["start", "stop", "approval", "retry"])

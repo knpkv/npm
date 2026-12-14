@@ -887,10 +887,11 @@ describe("recent cross-tab synchronization", () => {
     expect(covers(finished, { force: true })).toBe(false)
   })
 
-  it("covers a request made before it was recorded, even past the interval", () => {
+  it("covers a request made before or at the moment it was recorded, even past the interval", () => {
     const old = { ...finished, recordedAt: now - 60_000 }
     expect(covers(old)).toBe(false)
     expect(covers(old, { requestStartedAt: now - 120_000 })).toBe(true)
+    expect(covers(old, { requestStartedAt: old.recordedAt })).toBe(true)
   })
 
   it("covers a running synchronization until its fifteen-minute lease lapses, even when forced", () => {

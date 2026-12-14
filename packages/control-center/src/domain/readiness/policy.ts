@@ -26,7 +26,9 @@ export const sortedReadinessUnique = <Value extends string>(
 ): Array<Value> => Array.from(new Set(values)).sort(compareReadinessText)
 
 /** A check or execution that is queued or running: work in flight, not yet an answer. */
-const isInFlightStatus = (status: string): boolean => status === "queued" || status === "running"
+const isInFlightStatus = (
+  status: Extract<ReadinessFactObservation["state"], { readonly _tag: "check" | "execution" }>["status"]
+): boolean => status === "queued" || status === "running"
 
 /** A failed fact blocks readiness when it is required, and a failed deployment always does. */
 const failureBlocksReadiness = (definition: ReadinessFactDefinition): boolean =>
