@@ -117,7 +117,12 @@ const pluginFailureTagKeys = {
 
 const pluginFailureTags: ReadonlySet<string> = new Set(Object.keys(pluginFailureTagKeys))
 
-/** Whether an untyped failure carries one of the {@link PluginFailure} tags. */
+/**
+ * Whether an untyped failure carries one of the {@link PluginFailure} tags.
+ *
+ * Checks the `_tag` only and does not validate the other fields, so use it on failures
+ * that came out of a plugin's typed error channel, not on decoded external input.
+ */
 export const isPluginFailure = <UnparsedInput>(failure: UnparsedInput): failure is UnparsedInput & PluginFailure =>
   Predicate.hasProperty(failure, "_tag") &&
   Predicate.isString(failure._tag) &&

@@ -606,7 +606,7 @@ describe("environment readiness evaluation", () => {
 })
 
 describe("readiness stage of each fact kind", () => {
-  // One map decides staging for derivation, stage validation and the V1 contract check alike.
+  // Pins the map itself; its keys are checked against every fact kind at compile time.
   it("puts execution in build, deployment in production and the rest in verify", () => {
     assert.deepStrictEqual(readinessStageOfFactKind, {
       relationship: "verify",
