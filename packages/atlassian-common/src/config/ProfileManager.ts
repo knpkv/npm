@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema"
 import { OAuthError } from "../auth/OAuthErrors.js"
 import { refreshToken } from "../auth/OAuthOperations.js"
 import {
+  activeProfileFromStore,
   type AuthProfile,
   type AuthProfilesFile,
   findProfile,
@@ -194,8 +195,7 @@ export const inspectToolProfiles = (
   Effect.gen(function*() {
     const storeName = authStoreName(tool)
     const [store, config] = yield* Effect.all([loadProfiles(storeName), loadOAuthConfig(storeName)])
-    const activeProfile = store.profiles.find((profile) => profile.id === store.activeProfileId) ?? store.profiles[0] ??
-      null
+    const activeProfile = activeProfileFromStore(store)
     const nowMs = yield* Clock.currentTimeMillis
     return {
       tool,
@@ -304,8 +304,7 @@ export const refreshActiveProfiles = (
       Effect.gen(function*() {
         const storeName = authStoreName(tool)
         const store = yield* loadProfiles(storeName)
-        const active = store.profiles.find((profile) => profile.id === store.activeProfileId) ?? store.profiles[0] ??
-          null
+        const active = activeProfileFromStore(store)
         const nowMs = yield* Clock.currentTimeMillis
         if (!active || !isTokenExpiredAt(active.token, nowMs, 0)) return
         const config = yield* loadOAuthConfig(storeName)

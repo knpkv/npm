@@ -12,10 +12,12 @@ import {
   HomeDirectoryLive,
   type HomeDirectoryTag,
   inspectAllToolProfiles,
+  loadActiveProfile,
   migrateLegacyProfiles,
   MissingOAuthConfigError,
   missingScopes,
   type OAuthToken,
+  profileFromToken,
   ProfileNotFoundError,
   refreshActiveProfiles,
   saveOAuthConfig,
@@ -239,6 +241,25 @@ describe("ProfileManager", () => {
     )
 
     expect(JSON.stringify(mock.store)).toContain("rotated-refresh")
+  })
+
+  it("inspects the same active profile that auth loads when the active id is empty", async () => {
+    const mock = makeMockFS()
+    const layer = Layer.mergeAll(mock.layer, Path.layer, HomeDirectoryLive, ConfigProviderLive)
+    await Effect.runPromise(saveProfileToken("tool-a", makeToken(1)).pipe(Effect.provide(layer)))
+    const profilesPath = Object.keys(mock.store).find((path) => path.endsWith("profiles.json"))
+    expect(profilesPath).toBeDefined()
+    // A hand-edited store: no active id, and a profile whose id is also empty.
+    const first = profileFromToken(makeToken(1), new Date(0))
+    const blank = { ...profileFromToken(makeToken(2), new Date(0)), id: "" }
+    mock.store[profilesPath ?? ""] = JSON.stringify({ activeProfileId: "", profiles: [first, blank] })
+
+    const [status, authActive] = await Effect.runPromise(
+      Effect.all([inspectAllToolProfiles([tools[0]!]), loadActiveProfile("tool-a")]).pipe(Effect.provide(layer))
+    )
+
+    expect(authActive?.id).toBe(first.id)
+    expect(status[0]?.activeProfile?.id).toBe(authActive?.id)
   })
 
   it("fails expired-token refresh when OAuth config is missing", async () => {
