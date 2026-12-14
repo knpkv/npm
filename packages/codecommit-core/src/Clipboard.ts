@@ -9,6 +9,7 @@
  * On Linux, `wl-copy` and `xclip` exit 0 and leave a background child that serves the selection.
  * The spawner signals a finished helper's process group when its scope closes, which would take that
  * child, and the copied text, with it. A helper that exits 0 is therefore released (`unref`) first.
+ * A helper stopped for hanging gets half a second to exit on SIGTERM before it is killed.
  *
  * @example
  * ```typescript
@@ -43,6 +44,10 @@ export const clipboardCommands: ReadonlyArray<ClipboardCommand> = [
 /** How long one helper may take before it is stopped and the next one is tried. */
 export const helperTimeout: Duration.Duration = Duration.seconds(2)
 
+// How long a stopped helper gets to exit on SIGTERM before it is killed, so one that ignores the
+// signal cannot hold up the next helper.
+const helperKillGrace = Duration.millis(500)
+
 /** No clipboard helper copied the text. `attempts` says why each one failed, in the order tried. */
 export class ClipboardUnavailableError extends Schema.TaggedError<ClipboardUnavailableError>()(
   "ClipboardUnavailableError",
@@ -68,7 +73,8 @@ export const copyTextWith = Effect.fn("Clipboard.copyTextWith")(
             ChildProcess.make(command, args, {
               stdin: Stream.make(text).pipe(Stream.encodeText),
               stdout: "ignore",
-              stderr: "ignore"
+              stderr: "ignore",
+              forceKillAfter: helperKillGrace
             })
           )
           const exitCode = yield* handle.exitCode

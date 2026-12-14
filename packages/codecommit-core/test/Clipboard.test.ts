@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Exit, Fiber, Option, Sink, Stream } from "effect"
+import { Clock, Duration, Effect, Exit, Fiber, Option, Sink, Stream } from "effect"
 import * as FileSystem from "effect/FileSystem"
 import * as PlatformError from "effect/PlatformError"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
@@ -165,11 +165,25 @@ describe("Clipboard.copyTextWith on a real host", () => {
         yield* Clipboard.copyTextWith([leavesChildServing(pidFile)], "selection")
         const pid = (yield* fs.readFileString(pidFile)).trim()
         yield* Effect.addFinalizer(() => Effect.ignore(spawner.exitCode(ChildProcess.make("kill", [pid]))))
-        // Give a group signal sent at release time a moment to land before probing. A real `sleep`
-        // child, because the test clock does not advance on its own.
-        yield* spawner.exitCode(ChildProcess.make("sleep", ["0.2"]))
+        // Give a group signal sent at release time a moment to land before probing.
+        yield* TestClock.withLive(Effect.sleep("200 millis"))
 
         expect(yield* spawner.exitCode(ChildProcess.make("kill", ["-0", pid]))).toBe(0)
       }))
+
+    // A helper that hangs and ignores SIGTERM must not hold up the next one once it is stopped.
+    it.effect("kills a hung helper that ignores SIGTERM and moves on", () =>
+      Effect.gen(function*() {
+        const ignoresTerm: Clipboard.ClipboardCommand = {
+          command: "sh",
+          args: ["-c", "trap '' TERM; cat >/dev/null; exec sleep 60"]
+        }
+        const started = yield* TestClock.withLive(Clock.currentTimeMillis)
+
+        yield* TestClock.withLive(Clipboard.copyTextWith([ignoresTerm, { command: "true", args: [] }], "selection"))
+
+        const elapsed = (yield* TestClock.withLive(Clock.currentTimeMillis)) - started
+        expect(elapsed).toBeLessThan(Duration.toMillis(Clipboard.helperTimeout) + 3_000)
+      }), 15_000)
   })
 })
