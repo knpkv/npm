@@ -6,7 +6,7 @@ import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import {
   RelayReviewContinueStreamRequest,
-  type RelayReviewFinding,
+  RelayReviewFinding,
   RelayReviewResult,
   RelayReviewStreamRequest
 } from "../src/server/Api.js"
@@ -870,6 +870,57 @@ describe("CodeCommit web review boundary", () => {
 
     expect(explain).toContain("\"findings\":[],\"verdict\":\"updated short orientation\",\"explanation\"")
     expect(review).not.toContain("\"explanation\"")
+  })
+
+  // The model is told the reply's shape in prose; these are the exact lines every Relay prompt sends.
+  it("asks for the reply shapes the prompts have always sent", () => {
+    const scope = {
+      account: { profile: pullRequest.account.profile, region: pullRequest.account.region },
+      pullRequest,
+      revision
+    }
+    const contract = (prompt: string) => prompt.split("\n").filter((line) => line.startsWith("Return one JSON object"))
+    const conversation = (kind: "explain" | "review") =>
+      makeRelayConversationPrompt(scope, kind, "diff --git a/a b/a", "", currentReview(kind), [], "F1", "Re-review")
+    const currentReview = (kind: "explain" | "review") =>
+      kind === "explain"
+        ? { findings: [], verdict: "Architecture overview.", explanation: "Uses a service boundary." }
+        : { findings: [], verdict: "No findings." }
+
+    expect(contract(makeRelayReviewPrompt(scope, "explain", "diff --git a/a b/a"))).toStrictEqual([
+      "Return one JSON object and no prose or Markdown. Shape: {\"findings\":[],\"verdict\":\"short orientation\",\"explanation\":\"substantive architecture and risk explanation\"}."
+    ])
+    expect(contract(makeRelayReviewPrompt(scope, "review", "diff --git a/a b/a"))).toStrictEqual([
+      "Return one JSON object and no prose or Markdown. Shape: {\"findings\":[{\"id\":\"F1\",\"priority\":\"P0|P1|P2|P3|P4\",\"title\":\"short issue title\",\"summary\":\"one-line impact summary\",\"details\":\"evidence and failure mode\",\"recommendation\":\"specific fix\",\"verification\":\"evidence checked; say Static patch review only when no check ran\",\"publicationTarget\":\"pr-comment|line-comment\",\"location\":{\"scope\":\"general\"}|{\"scope\":\"file\",\"filePath\":\"path\"}|{\"scope\":\"line\",\"filePath\":\"path\",\"line\":1,\"side\":\"before|after\"}}],\"verdict\":\"short verdict\"}."
+    ])
+    expect(contract(conversation("explain"))).toStrictEqual([
+      "Return one JSON object and no prose or Markdown. Shape: {\"reply\":\"direct answer\",\"review\":{\"findings\":[],\"verdict\":\"updated short orientation\",\"explanation\":\"substantive updated architecture and risk explanation\"}}."
+    ])
+    expect(contract(conversation("review"))).toStrictEqual([
+      "Return one JSON object and no prose or Markdown. Shape: {\"reply\":\"direct answer\",\"review\":{\"findings\":[the complete reconciled finding set using the initial finding shape],\"verdict\":\"updated short verdict\"}}."
+    ])
+  })
+
+  // The reply is decoded with RelayReviewFinding, so the prompt must offer exactly the values it accepts.
+  it("offers every choice the finding schema accepts, and only those", () => {
+    const prompt = makeRelayReviewPrompt(
+      {
+        account: { profile: pullRequest.account.profile, region: pullRequest.account.region },
+        pullRequest,
+        revision
+      },
+      "review",
+      "diff --git a/a b/a"
+    )
+    const { location, priority, publicationTarget } = RelayReviewFinding.fields
+    const [, , lineLocation] = location.members
+
+    expect(prompt).toContain(`"priority":"${priority.literals.join("|")}"`)
+    expect(prompt).toContain(`"publicationTarget":"${publicationTarget.literals.join("|")}"`)
+    expect(prompt).toContain(`"side":"${lineLocation.fields.side.literals.join("|")}"`)
+    expect(Array.from(prompt.matchAll(/\{"scope":"([a-z]+)"/gu), (match) => match[1])).toStrictEqual(
+      location.members.map((member) => member.fields.scope.literal)
+    )
   })
 
   it.effect("builds a readable exact patch for renamed files", () =>

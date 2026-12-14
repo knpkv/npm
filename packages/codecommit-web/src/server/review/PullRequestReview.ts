@@ -22,13 +22,20 @@ import {
   type RelayReviewConversationTurn,
   type RelayReviewFinding,
   type RelayReviewKind,
-  RelayReviewMessage,
   type RelayReviewProfile,
   type RelayReviewProgressPhase,
   RelayReviewResult,
   type RelayReviewStreamEvent
 } from "../Api.js"
 import type { RelayFindingPublisherService } from "./RelayFindingPublisher.js"
+import {
+  relayConversationReply,
+  relayConversationReviewReply,
+  RelayExplainConversationResult,
+  relayExplainReply,
+  RelayReviewConversationResult,
+  relayReviewReply
+} from "./RelayReplyContract.js"
 import {
   MAXIMUM_RELAY_CLAUDE_OUTPUT_BYTES,
   MAXIMUM_RELAY_PATCH_BYTES,
@@ -639,12 +646,14 @@ export const makeRelayReviewPrompt = (
     ? [
       focusByKind.explain,
       "Produce a substantive explanation of the change architecture, control flow, important tradeoffs, and merge risks. Do not restrict the response to defects.",
-      "Return one JSON object and no prose or Markdown. Shape: {\"findings\":[],\"verdict\":\"short orientation\",\"explanation\":\"substantive architecture and risk explanation\"}."
+      `Return one JSON object and no prose or Markdown. Shape: ${
+        relayExplainReply("short orientation", "substantive architecture and risk explanation")
+      }.`
     ]
     : [
       focusByKind[kind],
       "Apply a broad PR review and a high-confidence diff review. Report only concrete, actionable defects introduced by the supplied patch and distinguish observed evidence from inference.",
-      "Return one JSON object and no prose or Markdown. Shape: {\"findings\":[{\"id\":\"F1\",\"priority\":\"P0|P1|P2|P3|P4\",\"title\":\"short issue title\",\"summary\":\"one-line impact summary\",\"details\":\"evidence and failure mode\",\"recommendation\":\"specific fix\",\"verification\":\"evidence checked; say Static patch review only when no check ran\",\"publicationTarget\":\"pr-comment|line-comment\",\"location\":{\"scope\":\"general\"}|{\"scope\":\"file\",\"filePath\":\"path\"}|{\"scope\":\"line\",\"filePath\":\"path\",\"line\":1,\"side\":\"before|after\"}}],\"verdict\":\"short verdict\"}.",
+      `Return one JSON object and no prose or Markdown. Shape: ${relayReviewReply}.`,
       "Assign stable unique IDs F1, F2, and so on. Use a line location only when the exact changed line is visible; otherwise use file or general. Return an empty findings array when there are no actionable defects."
     ]
   return [
@@ -683,16 +692,6 @@ const CodexProgressEvent = Schema.fromJsonString(Schema.Struct({
 const decodeCodexProgress = Schema.decodeUnknownOption(CodexProgressEvent)
 const decodeRelayResult = Schema.decodeUnknownOption(Schema.fromJsonString(RelayReviewResult))
 const decodeRelayExplainResult = Schema.decodeUnknownOption(Schema.fromJsonString(RelayExplainResult))
-
-const RelayReviewConversationResult = Schema.Struct({
-  reply: RelayReviewMessage,
-  review: RelayNativeReviewResult
-})
-
-const RelayExplainConversationResult = Schema.Struct({
-  reply: RelayReviewMessage,
-  review: RelayExplainResult
-})
 
 type RelayAgentOutputSchema =
   | typeof RelayExplainResult
@@ -936,8 +935,12 @@ export const makeRelayConversationPrompt = (
   const session = JSON.stringify({ currentReview, turns })
   const delimiter = untrustedDelimiter(`${patch}\n${session}`)
   const outputContract = kind === "explain"
-    ? "Return one JSON object and no prose or Markdown. Shape: {\"reply\":\"direct answer\",\"review\":{\"findings\":[],\"verdict\":\"updated short orientation\",\"explanation\":\"substantive updated architecture and risk explanation\"}}."
-    : "Return one JSON object and no prose or Markdown. Shape: {\"reply\":\"direct answer\",\"review\":{\"findings\":[the complete reconciled finding set using the initial finding shape],\"verdict\":\"updated short verdict\"}}."
+    ? `Return one JSON object and no prose or Markdown. Shape: ${
+      relayConversationReply(
+        relayExplainReply("updated short orientation", "substantive updated architecture and risk explanation")
+      )
+    }.`
+    : `Return one JSON object and no prose or Markdown. Shape: ${relayConversationReply(relayConversationReviewReply)}.`
   return [
     `Continue the review session for CodeCommit PR #${scope.revision.pullRequestId}.`,
     `Repository: ${scope.revision.repositoryName}`,
