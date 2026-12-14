@@ -470,12 +470,12 @@ describe("workspace settings browser acceptance", () => {
     expect(host.textContent).not.toContain("Loading pipeline catalogue")
   })
 
-  it("waits for a refreshing catalogue before judging changed targets", async () => {
-    const refresh = deferred<ReleaseTargetCatalog>()
+  // Edits a saved range, proves Save starts enabled, then holds a catalogue refresh open.
+  const editThenRefresh = async (refresh: Promise<ReleaseTargetCatalog>) => {
     const loadTargetCatalog = vi
       .fn<NonNullable<WorkspaceSettingsTransport["loadTargetCatalog"]>>()
       .mockResolvedValueOnce(catalogueWithTarget)
-      .mockReturnValueOnce(refresh.promise)
+      .mockReturnValueOnce(refresh)
     const host = await renderSettingsPage({
       ...unusedSettingsTransport(() => Promise.resolve(settingsWithTarget)),
       loadTargetCatalog
@@ -486,11 +486,18 @@ describe("workspace settings browser acceptance", () => {
     await changeInput(name, "First edited")
     const button = (label: string) =>
       Array.from(host.querySelectorAll("button")).find((candidate) => candidate.textContent === label)
+    expect(button("Save settings")?.disabled).toBe(false)
 
     await act(async () => button("Refresh pipeline catalogue")?.click())
 
     expect(host.textContent).not.toContain("Cannot save release targets")
     expect(button("Save settings")?.disabled).toBe(true)
+    return { button, host }
+  }
+
+  it("waits for a refreshing catalogue before judging changed targets", async () => {
+    const refresh = deferred<ReleaseTargetCatalog>()
+    const { host } = await editThenRefresh(refresh.promise)
 
     await act(async () => {
       refresh.reject(new Error("catalogue read failed"))
@@ -498,6 +505,19 @@ describe("workspace settings browser acceptance", () => {
     })
 
     expect(host.textContent).toContain("Cannot save release targets")
+  })
+
+  it("re-enables saving changed targets once the refreshed catalogue loads", async () => {
+    const refresh = deferred<ReleaseTargetCatalog>()
+    const { button, host } = await editThenRefresh(refresh.promise)
+
+    await act(async () => {
+      refresh.resolve(catalogueWithTarget)
+      await refresh.promise
+    })
+
+    expect(host.textContent).not.toContain("Cannot save release targets")
+    expect(button("Save settings")?.disabled).toBe(false)
   })
 
   it("associates coherent retention errors with each affected field", async () => {
