@@ -10,7 +10,15 @@
  *
  * @module
  */
-import { AwsClient, CacheService, ChildEnv, ConfigService, PRService, ReadClient } from "@knpkv/codecommit-core"
+import {
+  AwsClient,
+  CacheService,
+  ChildEnv,
+  Clipboard,
+  ConfigService,
+  PRService,
+  ReadClient
+} from "@knpkv/codecommit-core"
 import type { PullRequestRepoContract } from "@knpkv/codecommit-core/CacheService/repos/PullRequestRepo/index.js"
 import * as Domain from "@knpkv/codecommit-core/Domain.js"
 import { encodeCommentLocations } from "@knpkv/codecommit-core/Domain.js"
@@ -58,16 +66,6 @@ import {
   type ReviewSkillDefinition,
   selectedReviewSkillPrompt
 } from "../review/ReviewSkillCatalog.js"
-
-const copyToClipboard = (text: string) => {
-  const stdin = Stream.make(text).pipe(Stream.encodeText)
-  const copyWith = (cmd: ChildProcess.Command) =>
-    Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, (spawner) => spawner.exitCode(cmd))
-
-  return copyWith(ChildProcess.make("pbcopy", { stdin })).pipe(
-    Effect.catchIf(() => true, () => copyWith(ChildProcess.make("xclip", ["-selection", "clipboard"], { stdin })))
-  )
-}
 
 const extractAwsMessage = <Failure>(e: Failure): string => {
   if (!Predicate.isObjectKeyword(e)) return String(e)
@@ -536,7 +534,7 @@ export const PrsLive = HttpApiBuilder.group(CodeCommitApi, "prs", (handlers) =>
         )))
       .handle("open", ({ payload }) =>
         Effect.gen(function*() {
-          yield* copyToClipboard(payload.link).pipe(
+          yield* Clipboard.copyText(payload.link).pipe(
             // ast-grep-ignore: no-silent-catch-all -- follow-up: silent fallback; fail with a typed error, log it, or mark it best-effort
             Effect.catchIf(() => true, () => Effect.void)
           )

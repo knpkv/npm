@@ -198,12 +198,14 @@ The `EventsHub.batch` wrapper accumulates repo change events during refresh and 
 ### Cross-Platform Commands
 
 ```typescript
-const cmd = process.platform === "darwin" ? Command.make("pbcopy") : Command.make("xclip", "-selection", "clipboard")
+import { Clipboard } from "@knpkv/codecommit-core"
 
-yield * Command.exitCode(Command.stdin(cmd, Stream.make(text).pipe(Stream.encodeText)))
+yield * Clipboard.copyText(text)
 ```
 
-`@effect/platform` Command is type-safe, composable, and handles stdin/stdout as Streams.
+`Clipboard.copyText` tries `pbcopy`, `wl-copy`, `xclip` and `clip.exe` in turn, piping the text on stdin, and fails with
+`ClipboardUnavailableError` only when none of them exits 0. The TUI and the web server share it, so both reach the same
+platforms.
 
 ## Gotchas
 

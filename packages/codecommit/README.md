@@ -187,7 +187,7 @@ provider directly. The console hostname is selected from the region's AWS
 partition, so China and GovCloud accounts open their own console domain; regions
 in the isolated partitions have no known console host and the action reports them
 as unsupported rather than opening a link that cannot resolve. The link is copied to the clipboard when a clipboard tool
-(`pbcopy` or `xclip`) exists, and is then handed to
+(`pbcopy`, `wl-copy`, `xclip` or `clip.exe`) exists, and is then handed to
 Granted's `assume`, which exchanges the pull request's profile for a federated
 console session; the TUI yields the terminal for the duration so an expired SSO
 prompt is visible and answerable. While a child holds the terminal, Ctrl-C ends

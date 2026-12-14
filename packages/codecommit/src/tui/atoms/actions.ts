@@ -1,4 +1,12 @@
-import { AwsClient, CacheService, ChildEnv, type Domain, type Errors, PRService } from "@knpkv/codecommit-core"
+import {
+  AwsClient,
+  CacheService,
+  ChildEnv,
+  Clipboard,
+  type Domain,
+  type Errors,
+  PRService
+} from "@knpkv/codecommit-core"
 import { Effect, Predicate, Schema, Stream } from "effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
@@ -6,7 +14,6 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as ChildProcess from "effect/process/ChildProcess"
 import {
   browserLauncherSucceeded,
-  clipboardCommandSucceeded,
   controlCenterIdentityRequestInit,
   controlCenterOriginConfiguration,
   isControlCenterManagedReviewIdentity,
@@ -57,11 +64,6 @@ class BrowserLaunchExitError extends Schema.TaggedError<BrowserLaunchExitError>(
   { command: Schema.String, exitCode: Schema.Int }
 ) {}
 
-class ClipboardCopyExitError extends Schema.TaggedError<ClipboardCopyExitError>()(
-  "ClipboardCopyExitError",
-  { command: Schema.String, exitCode: Schema.Int }
-) {}
-
 const successfulBrowserExit = <Exit extends number, Error, Requirements>(
   command: string,
   effect: Effect.Effect<Exit, Error, Requirements>
@@ -76,22 +78,8 @@ const successfulBrowserExit = <Exit extends number, Error, Requirements>(
 
 export const copyToClipboard = Effect.fn("copyToClipboard")(
   function*(text: string) {
-    const copyWith = (command: string, args: ReadonlyArray<string> = []) =>
-      exitCode(ChildProcess.make(command, args, {
-        stdin: Stream.make(text).pipe(Stream.encodeText)
-      })).pipe(
-        Effect.flatMap((code) =>
-          clipboardCommandSucceeded(code)
-            ? Effect.succeed(true)
-            : Effect.fail(new ClipboardCopyExitError({ command, exitCode: code }))
-        )
-      )
-
-    return yield* copyWith("pbcopy").pipe(
-      Effect.catchIf(() => true, () => copyWith("wl-copy")),
-      Effect.catchIf(() => true, () => copyWith("xclip", ["-selection", "clipboard"])),
-      Effect.catchIf(() => true, () => copyWith("clip.exe"))
-    )
+    yield* Clipboard.copyText(text)
+    return true
   },
   Effect.catchIf(() => true, (error) =>
     Effect.gen(function*() {

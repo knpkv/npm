@@ -1,0 +1,23 @@
+id: no-inline-clipboard-commands
+snapshots:
+  ? |
+    const helpers = ["wl-copy", "clip.exe"]
+  : labels:
+      - source: wl-copy
+        style: primary
+        start: 18
+        end: 25
+  ? |
+    copyWith("xclip", ["-selection", "clipboard"])
+  : labels:
+      - source: xclip
+        style: primary
+        start: 10
+        end: 15
+  ? |
+    copyWith(ChildProcess.make("pbcopy", { stdin }))
+  : labels:
+      - source: pbcopy
+        style: primary
+        start: 28
+        end: 34

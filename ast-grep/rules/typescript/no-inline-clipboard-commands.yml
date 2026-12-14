@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/typescript_rule.json
+
+id: no-inline-clipboard-commands
+language: tsx
+severity: error
+message: "Copy with `Clipboard.copyText` from `@knpkv/codecommit-core`, not a local list of clipboard helpers."
+
+rule:
+  kind: string_fragment
+  regex: "^(pbcopy|wl-copy|xclip|xsel|clip\\.exe)$"
+
+files:
+  - "packages/codecommit/src/**/*.ts"
+  - "packages/codecommit/src/**/*.tsx"
+  - "packages/codecommit-web/src/**/*.ts"
+  - "packages/codecommit-web/src/**/*.tsx"
+  - "packages/codecommit-core/src/**/*.ts"
+
+ignores:
+  - "packages/codecommit-core/src/Clipboard.ts"
+
+note: |
+  The TUI and the web server each kept their own helper list, and they drifted: the web copy knew only `pbcopy` and
+  `xclip`, so link copy failed on Wayland-only and Windows hosts. `codecommit-core/src/Clipboard.ts` holds the one list.

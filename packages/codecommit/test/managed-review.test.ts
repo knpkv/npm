@@ -5,7 +5,6 @@ import * as Effect from "effect/Effect"
 
 import {
   browserLauncherSucceeded,
-  clipboardCommandSucceeded,
   controlCenterIdentityRequestInit,
   controlCenterOriginConfiguration,
   controlCenterOriginSupportsAutomaticHandoff,
@@ -71,11 +70,6 @@ describe("controlCenterReviewUrl", () => {
   it("falls through when a browser launcher exits nonzero", () => {
     expect(browserLauncherSucceeded(0)).toBe(true)
     expect(browserLauncherSucceeded(1)).toBe(false)
-  })
-
-  it("treats only zero clipboard exit status as a successful copy", () => {
-    expect(clipboardCommandSucceeded(0)).toBe(true)
-    expect(clipboardCommandSucceeded(1)).toBe(false)
   })
 
   it("automates handoff only when TLS authenticates the configured origin", () => {
