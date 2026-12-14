@@ -1,0 +1,15 @@
+id: no-inline-aws-throttle-tags
+valid:
+  - |
+    if (isThrottleCause(error.cause)) return rateLimited()
+  - |
+    if (hasTag(cause, ["AccessDenied", "AccessDeniedException"])) return denied()
+  - |
+    const label = "Throttled by the provider"
+invalid:
+  - |
+    if (hasTag(cause, ["Throttling", "ThrottlingException", "TooManyRequestsException"])) return throttled()
+  - |
+    const rateLimitTags = ["SlowDown", "RequestLimitExceeded"]
+  - |
+    if (cause._tag === "ThrottlingException") return throttled()

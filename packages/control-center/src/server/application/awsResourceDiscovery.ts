@@ -1,5 +1,6 @@
 import * as AwsClientConfig from "@knpkv/codecommit-core/AwsClientConfig.js"
 import { isCredentialInvalidCause } from "@knpkv/codecommit-core/AwsCredentialErrors.js"
+import { isThrottleCause } from "@knpkv/codecommit-core/AwsThrottleErrors.js"
 import * as CodeCommit from "@knpkv/codecommit-core/ReadClient.js"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -78,15 +79,6 @@ const isAuthenticationCause = (cause: unknown): boolean =>
 const isTimeoutCause = (cause: unknown): boolean =>
   hasAwsTag(cause, ["TimeoutError", "RequestTimeoutException", "RequestExpired"])
 
-const isRateLimitCause = (cause: unknown): boolean =>
-  hasAwsTag(cause, [
-    "RequestLimitExceeded",
-    "SlowDown",
-    "Throttling",
-    "ThrottlingException",
-    "TooManyRequestsException"
-  ])
-
 /** Expired or missing credentials ask for a fresh sign-in; a profile that can sign in but isn't allowed stays invalid. */
 const mapIdentityFailure = (
   profile: string,
@@ -97,7 +89,7 @@ const mapIdentityFailure = (
   if (Predicate.isTagged(failure, "AwsApiError")) {
     if (isAuthenticationCause(failure.cause)) return new ApplicationAwsSignInRequired({ profile })
     if (isAuthorizationCause(failure.cause)) return new ApplicationInvalidRequest()
-    if (isRateLimitCause(failure.cause)) return new ApplicationRateLimited({ retryAt: null })
+    if (isThrottleCause(failure.cause)) return new ApplicationRateLimited({ retryAt: null })
   }
   return new ApplicationServiceUnavailable({ retryAt: null })
 }
@@ -116,7 +108,7 @@ const codeCommitFailureClass = (
   if (Predicate.isTagged(failure, "AwsApiError")) {
     if (isAuthenticationCause(failure.cause)) return "authentication"
     if (isAuthorizationCause(failure.cause)) return "authorization"
-    if (isRateLimitCause(failure.cause)) return "rate-limit"
+    if (isThrottleCause(failure.cause)) return "rate-limit"
     if (isTimeoutCause(failure.cause)) return "timeout"
   }
   return "unavailable"

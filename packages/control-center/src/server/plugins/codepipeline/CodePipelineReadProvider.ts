@@ -18,6 +18,7 @@ import * as sts from "@distilled.cloud/aws/sts"
 import { collectBounded } from "@knpkv/bounded-io"
 import { credentialInvalidTags, isCredentialInvalidCause } from "@knpkv/codecommit-core/AwsCredentialErrors.js"
 import { makeProfileCredentialProvider } from "@knpkv/codecommit-core/AwsProfileCredentials.js"
+import { isThrottleCause } from "@knpkv/codecommit-core/AwsThrottleErrors.js"
 import * as Context from "effect/Context"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -377,7 +378,7 @@ export const mapCodePipelineAwsFailure = Effect.fn("CodePipelineReadProvider.map
       diagnosticCode: "codepipeline-provider-state-conflict"
     })
   }
-  if (hasTag(cause, ["SlowDown", "ThrottlingException", "TooManyRequestsException", "RequestLimitExceeded"])) {
+  if (isThrottleCause(cause)) {
     const retryAt = DateTime.add(yield* DateTime.now, { seconds: RETRY_DELAY_SECONDS })
     return yield* new PluginRateLimitFailure({ operation, retryAt })
   }

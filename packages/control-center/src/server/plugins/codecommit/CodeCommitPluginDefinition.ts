@@ -14,6 +14,7 @@
  * @internal
  */
 import { isCredentialInvalidCause } from "@knpkv/codecommit-core/AwsCredentialErrors.js"
+import { isThrottleCause } from "@knpkv/codecommit-core/AwsThrottleErrors.js"
 import * as Domain from "@knpkv/codecommit-core/Domain.js"
 import * as ReadClient from "@knpkv/codecommit-core/ReadClient.js"
 import * as ReviewClient from "@knpkv/codecommit-core/ReviewClient.js"
@@ -199,7 +200,7 @@ const failRead = Effect.fn("CodeCommitPlugin.failRead")(function*(
       if (causeHasTag(error.cause, ["AccessDeniedException", "EncryptionKeyAccessDeniedException"])) {
         return yield* new PluginAuthorizationFailure({ operation })
       }
-      if (causeHasTag(error.cause, ["ThrottlingException", "TooManyRequestsException"])) {
+      if (isThrottleCause(error.cause)) {
         const currentTimeMillis = yield* Clock.currentTimeMillis
         return yield* new PluginRateLimitFailure({
           operation,
@@ -268,7 +269,7 @@ const failReview = Effect.fn("CodeCommitPlugin.failReview")(function*(
       if (causeHasTag(error.cause, ["AccessDeniedException", "EncryptionKeyAccessDeniedException"])) {
         return yield* new PluginAuthorizationFailure({ operation })
       }
-      if (causeHasTag(error.cause, ["ThrottlingException", "TooManyRequestsException"])) {
+      if (isThrottleCause(error.cause)) {
         if (ambiguousOutcome !== null) {
           return yield* new PluginUnknownOutcomeFailure({
             operation,

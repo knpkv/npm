@@ -1333,6 +1333,47 @@ describe("CodeCommitPlugin", () => {
       if (Result.isFailure(result)) assert.instanceOf(result.failure, PluginAuthorizationFailure)
     }))
 
+  it.effect("maps every AWS throttle spelling to a rate limit", () =>
+    Effect.forEach(
+      [{ _tag: "SlowDown" }, { _tag: "Throttling" }, { _tag: "UnknownAwsError", errorTag: "Throttling" }],
+      (cause) =>
+        Effect.gen(function*() {
+          const client = baseReadClient({
+            getPullRequest: () =>
+              Effect.fail(
+                new Errors.AwsApiError({
+                  operation: "getPullRequest",
+                  profile: Schema.decodeUnknownSync(Domain.AwsProfileName)(configuration.profile),
+                  region: Schema.decodeUnknownSync(Domain.AwsRegion)(configuration.region),
+                  cause
+                })
+              )
+          })
+          const request = Schema.decodeUnknownSync(ReadPluginEntityRequestV1)({
+            entityType: "pull-request",
+            vendorImmutableId: "17"
+          })
+          // A rate limit is retried after 30 seconds, so the clock moves past every retry.
+          const fiber = yield* Effect.forkChild(
+            runWithClient(
+              client,
+              Effect.gen(function*() {
+                const connection = yield* PluginConnection
+                return yield* connection.readEntity(request)
+              })
+            ).pipe(Effect.result)
+          )
+          yield* TestClock.adjust("31 seconds")
+          yield* TestClock.adjust("31 seconds")
+          yield* TestClock.adjust("31 seconds")
+          const result = yield* Fiber.join(fiber)
+
+          assert.isTrue(Result.isFailure(result))
+          if (Result.isFailure(result)) assert.instanceOf(result.failure, PluginRateLimitFailure)
+        }),
+      { discard: true }
+    ))
+
   it.effect("offers request-review comments and native approval as distinct governed actions", () =>
     Effect.gen(function*() {
       const requestReview = Schema.decodeUnknownSync(ProposePluginActionRequestV1)({

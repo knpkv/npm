@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/typescript_rule.json
+
+id: no-inline-aws-throttle-tags
+language: tsx
+severity: error
+message: "Classify AWS throttles with `isThrottleCause` from `@knpkv/codecommit-core/AwsThrottleErrors.js`, not a local list of throttle tags."
+
+rule:
+  kind: string_fragment
+  regex: "^(Throttling|ThrottlingException|TooManyRequestsException|SlowDown|RequestLimitExceeded)$"
+
+files:
+  - "packages/control-center/src/server/**/*.ts"
+  - "packages/control-center/src/server/**/*.tsx"
+
+note: |
+  Each AWS protocol names its throttle differently, and local lists drifted: region discovery
+  missed `SlowDown` and `RequestLimitExceeded`, so a throttled call read as an outage. One shared
+  list keeps every adapter in step. Tests may still name the tags to build provider failures.
+  Scoped to Control Center's server, where the lists drifted: codecommit-core's own retry classifier also reads
+  error codes and messages, and sandbox-pool's Budgets reader matches the one tag that API sends.

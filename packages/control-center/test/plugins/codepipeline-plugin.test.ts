@@ -1148,6 +1148,14 @@ describe("CodePipelinePlugin", () => {
         "codepipeline-get-artifact",
         { _tag: "RequestLimitExceeded" }
       ).pipe(Effect.flip)
+      const queryThrottled = yield* mapCodePipelineAwsFailure(
+        "codepipeline-get-artifact",
+        { _tag: "Throttling" }
+      ).pipe(Effect.flip)
+      const unknownThrottled = yield* mapCodePipelineAwsFailure(
+        "codepipeline-get-artifact",
+        { _tag: "UnknownAwsError", errorTag: "Throttling" }
+      ).pipe(Effect.flip)
 
       assert.instanceOf(requestTimeout, PluginTimeoutFailure)
       assert.instanceOf(requestExpired, PluginTimeoutFailure)
@@ -1161,6 +1169,8 @@ describe("CodePipelinePlugin", () => {
       assert.instanceOf(slowedHead, PluginRateLimitFailure)
       assert.instanceOf(slowedGet, PluginRateLimitFailure)
       assert.instanceOf(requestLimited, PluginRateLimitFailure)
+      assert.instanceOf(queryThrottled, PluginRateLimitFailure)
+      assert.instanceOf(unknownThrottled, PluginRateLimitFailure)
     }))
 
   it.effect("structurally redacts decoded approval tokens in private pipeline state", () =>
