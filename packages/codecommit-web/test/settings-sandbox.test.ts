@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { describe, expect, it } from "@effect/vitest"
-import { defaultReviewConfig } from "@knpkv/codecommit-core/ConfigService.js"
+import { defaultReviewConfig, defaultSandboxConfig, defaultSandboxImage } from "@knpkv/codecommit-core/ConfigService.js"
 import * as Cause from "effect/Cause"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { act, createElement } from "react"
@@ -86,6 +86,46 @@ describe("SettingsSandbox", () => {
     expect(host.textContent).toContain("Open a fresh owner sign-in link.")
     expect(host.textContent).not.toContain("fixture-config.json")
     expect(host.querySelector("button")).toBeNull()
+  })
+
+  // A config response without sandbox settings starts the form from core's defaults, not a copy of them.
+  it("starts from core's default sandbox config when the config has no sandbox settings", async () => {
+    const saveConfig = vi.fn<Parameters<typeof SettingsSandboxView>[0]["saveConfig"]>()
+    const withoutSandbox = {
+      accounts: config.accounts,
+      autoDetect: config.autoDetect,
+      autoRefresh: config.autoRefresh,
+      refreshIntervalSeconds: config.refreshIntervalSeconds,
+      review: config.review
+    }
+    const host = document.createElement("div")
+    root = createRoot(host)
+    await act(async () =>
+      root?.render(createElement(SettingsSandboxView, {
+        config: AsyncResult.success(withoutSandbox),
+        renderConfigUnavailable: () => null,
+        saveConfig
+      }))
+    )
+
+    const imageInput = host.querySelector<HTMLInputElement>("input[placeholder=\"codercom/code-server@sha256:…\"]")
+    expect(imageInput?.value).toBe(defaultSandboxImage)
+
+    // Every other default reaches the saved payload too, not only the image.
+    const buttons = Array.from(host.querySelectorAll<HTMLButtonElement>("button"))
+    const depthOne = buttons.find((button) => button.textContent === "1")
+    const saveButton = buttons.find((button) => button.textContent === "Save")
+    expect(depthOne).toBeDefined()
+    expect(saveButton).toBeDefined()
+    await act(async () => depthOne?.click())
+    saveConfig.mockResolvedValueOnce("saved")
+    await act(async () => {
+      saveButton?.click()
+      await Promise.resolve()
+    })
+    expect(saveConfig).toHaveBeenCalledWith({
+      payload: expect.objectContaining({ sandbox: { ...defaultSandboxConfig, cloneDepth: 1 } })
+    })
   })
 
   it("keeps rejected settings dirty and only shows Saved after persistence succeeds", async () => {
