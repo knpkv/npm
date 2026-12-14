@@ -1,5 +1,5 @@
 import { ConfigService, PRService, SandboxService } from "@knpkv/codecommit-core"
-import { Cause, Duration, Effect, Layer } from "effect"
+import { Cause, Duration, Effect, Layer, Schema } from "effect"
 
 const continueAfterNonInterruptFailure = (
   message: string,
@@ -46,12 +46,14 @@ const reconcileSandbox = Effect.fn("BackgroundWorkers.reconcileSandbox")(functio
   }
 })
 
+/** An unreadable config refreshes on the config schema's own defaults. */
+const defaultRefreshConfig = Schema.decodeSync(ConfigService.TuiConfig)({ accounts: [] })
+
 /** Auto-refresh worker owned by the server layer scope. @internal */
 export const autoRefreshLayer = Layer.effectDiscard(
   Effect.gen(function*() {
     const prService = yield* PRService.PRService
     const configService = yield* ConfigService.ConfigService
-    const defaultRefreshConfig = { autoRefresh: true, refreshIntervalSeconds: 300 }
     const recoverRefreshFailure = continueAfterNonInterruptFailure(
       "Auto-refresh failed",
       Duration.seconds(10)

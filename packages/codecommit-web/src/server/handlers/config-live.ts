@@ -6,11 +6,8 @@ import { HttpApiBuilder } from "effect/http-api"
 import { ApiError, CodeCommitApi } from "../Api.js"
 import { discoverReviewSkills } from "../review/ReviewSkillCatalog.js"
 
-interface ConfigAccountFallback {
-  readonly profile: string
-  readonly regions: ReadonlyArray<string>
-  readonly enabled: boolean
-}
+/** Used when the config cannot be read: the config schema's own defaults, with no accounts. */
+const fallbackConfig = Schema.decodeSync(ConfigService.TuiConfig)({ accounts: [] })
 
 export const commitConfigMutation = Effect.fn("ConfigLive.commitConfigMutation")(function*<
   Value,
@@ -55,24 +52,7 @@ export const ConfigLive = HttpApiBuilder.group(CodeCommitApi, "config", (handler
         Effect.gen(function*() {
           const config = yield* configService.load.pipe(
             // ast-grep-ignore: no-silent-catch-all -- follow-up: silent fallback; fail with a typed error, log it, or mark it best-effort
-            Effect.catchIf(() => true, () =>
-              Effect.succeed(
-                {
-                  accounts: [],
-                  autoDetect: true,
-                  autoRefresh: true,
-                  refreshIntervalSeconds: 300,
-                  review: ConfigService.defaultReviewConfig,
-                  sandbox: ConfigService.defaultSandboxConfig
-                } satisfies {
-                  readonly accounts: ReadonlyArray<ConfigAccountFallback>
-                  readonly autoDetect: boolean
-                  readonly autoRefresh: boolean
-                  readonly refreshIntervalSeconds: number
-                  readonly review: typeof ConfigService.defaultReviewConfig
-                  readonly sandbox: typeof ConfigService.defaultSandboxConfig
-                }
-              ))
+            Effect.catchIf(() => true, () => Effect.succeed(fallbackConfig))
           )
           const state = yield* SubscriptionRef.get(prService.state)
           return {
@@ -146,11 +126,7 @@ export const ConfigLive = HttpApiBuilder.group(CodeCommitApi, "config", (handler
         Effect.gen(function*() {
           const existing = yield* configService.load.pipe(
             // ast-grep-ignore: no-silent-catch-all -- follow-up: silent fallback; fail with a typed error, log it, or mark it best-effort
-            Effect.catchIf(() => true, () =>
-              Effect.succeed({
-                review: ConfigService.defaultReviewConfig,
-                sandbox: ConfigService.defaultSandboxConfig
-              }))
+            Effect.catchIf(() => true, () => Effect.succeed(fallbackConfig))
           )
           const accounts = yield* Effect.forEach(payload.accounts, (a) =>
             Effect.all({

@@ -1,8 +1,7 @@
 import { NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { ConfigService, type Domain, PRService, SandboxService } from "@knpkv/codecommit-core"
-import type { Duration } from "effect"
-import { Deferred, Effect, Fiber, Layer, Ref, Schema, SubscriptionRef } from "effect"
+import { Clock, Deferred, Duration, Effect, Fiber, Layer, Ref, Schema, SubscriptionRef } from "effect"
 import * as TestClock from "effect/testing/TestClock"
 import { autoRefreshLayer, sandboxStartupLayer } from "../src/server/internal/BackgroundWorkers.js"
 
@@ -123,18 +122,19 @@ describe("background workers", () => {
       expect(yield* Ref.get(refreshAttempts)).toBe(2)
     }))
 
-  it.effect("uses the default refresh configuration when config loading fails", () =>
+  it.effect("uses the config schema's default refresh interval when config loading fails", () =>
     Effect.gen(function*() {
       const initialRefresh = yield* Deferred.make<void>()
       const defaultIntervalRefresh = yield* Deferred.make<void>()
-      const refreshAttempts = yield* Ref.make(0)
+      const refreshTimes = yield* Ref.make<ReadonlyArray<number>>([])
       const dependencies = Layer.mergeAll(
         Layer.mock(PRService.PRService, {
           state: yield* idleState,
-          refresh: Ref.getAndUpdate(refreshAttempts, (attempt) => attempt + 1).pipe(
-            Effect.flatMap((attempt) =>
+          refresh: Clock.currentTimeMillis.pipe(
+            Effect.flatMap((now) => Ref.getAndUpdate(refreshTimes, (times) => [...times, now])),
+            Effect.flatMap((earlier) =>
               Deferred.succeed(
-                attempt === 0 ? initialRefresh : defaultIntervalRefresh,
+                earlier.length === 0 ? initialRefresh : defaultIntervalRefresh,
                 undefined
               )
             )
@@ -144,11 +144,14 @@ describe("background workers", () => {
           load: Effect.fail("typed config load failure")
         })
       )
+      // The fallback interval is the config schema's own default, not a restated number.
+      const { refreshIntervalSeconds } = yield* Schema.decodeEffect(ConfigService.TuiConfig)({ accounts: [] })
+      const step = 10
 
       yield* Effect.scoped(
         Effect.gen(function*() {
           yield* Deferred.await(initialRefresh)
-          yield* advanceClockUntil(defaultIntervalRefresh, "1 minute", 7)
+          yield* advanceClockUntil(defaultIntervalRefresh, Duration.seconds(step), refreshIntervalSeconds / step + 2)
           yield* Deferred.await(defaultIntervalRefresh)
         }).pipe(
           // The scoped test case owns the worker layer lifetime.
@@ -157,7 +160,11 @@ describe("background workers", () => {
         )
       )
 
-      expect(yield* Ref.get(refreshAttempts)).toBe(2)
+      const [first, second] = yield* Ref.get(refreshTimes)
+      // The clock moves in steps, so the second refresh lands within one step after the interval.
+      const gapSeconds = ((second ?? 0) - (first ?? 0)) / 1000
+      expect(gapSeconds).toBeGreaterThanOrEqual(refreshIntervalSeconds)
+      expect(gapSeconds).toBeLessThanOrEqual(refreshIntervalSeconds + step)
     }))
 
   it.effect("waits for legacy sandbox reconciliation before reporting startup readiness", () =>

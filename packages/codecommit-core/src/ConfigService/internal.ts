@@ -101,13 +101,12 @@ export const accountsFromDetected = (detected: ReadonlyArray<DetectedProfile>): 
     enabled: false
   }))
 
+const defaultTuiConfig: TuiConfig = Schema.decodeSync(TuiConfig)({ accounts: [] })
+
+/** A fresh config: the schema's decoding defaults, with the detected profiles listed as disabled accounts. */
 export const makeDefaultConfig = (detected: ReadonlyArray<DetectedProfile> = []): TuiConfig => ({
-  accounts: accountsFromDetected(detected),
-  autoDetect: true,
-  autoRefresh: true,
-  refreshIntervalSeconds: 300,
-  review: defaultReviewConfig,
-  sandbox: defaultSandboxConfig
+  ...defaultTuiConfig,
+  accounts: accountsFromDetected(detected)
 })
 
 // ---------------------------------------------------------------------------

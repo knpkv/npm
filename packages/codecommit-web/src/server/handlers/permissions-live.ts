@@ -9,8 +9,6 @@ import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { ApiError, CodeCommitApi } from "../Api.js"
 
-const defaultPermissionState = "allow"
-
 export const PermissionsLive = HttpApiBuilder.group(
   CodeCommitApi,
   "permissions",
@@ -27,14 +25,16 @@ export const PermissionsLive = HttpApiBuilder.group(
           ))
         .handle("list", () =>
           Effect.gen(function*() {
-            const permissions = yield* permService.getAll()
             const ops = PermissionService.allOperations()
-            return ops.map(([name, meta]) => ({
-              operation: name,
-              state: permissions[name] ?? defaultPermissionState,
-              category: meta.category,
-              description: meta.description
-            }))
+            // `check` applies the service's own default to an operation with no saved state. Each call reads
+            // the saved state on its own, so a concurrent update can show half-applied until the next fetch.
+            return yield* Effect.forEach(ops, ([name, meta]) =>
+              permService.check(name).pipe(Effect.map((state) => ({
+                operation: name,
+                state,
+                category: meta.category,
+                description: meta.description
+              }))))
           }))
         .handle("update", ({ payload }) =>
           permService.set(payload.operation, payload.state).pipe(
