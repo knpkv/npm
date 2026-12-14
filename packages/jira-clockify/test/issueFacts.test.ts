@@ -13,9 +13,11 @@ import {
   factsFromIssues,
   isOwnedByMe,
   type IssueCache,
+  type IssueFact,
   IssueFacts,
   keyClause,
   mergeCache,
+  ownerPhrase,
   OWNERSHIP_TTL_MS,
   parseIssueCache,
   serializeIssueCache,
@@ -364,4 +366,30 @@ describe("IssueFacts.lookup", () => {
       const facts = yield* IssueFacts
       expect((yield* facts.lookup([])).facts.size).toBe(0)
     }).pipe(Effect.provide(makeFakeHeadless({}).layer)))
+})
+
+describe("ownerPhrase", () => {
+  const fact = (assignment: IssueFact["assignment"], assignee: string | null): IssueFact => ({
+    key: "PROJ-1",
+    title: null,
+    assignee,
+    assignment,
+    mine: null
+  })
+
+  it("names an unassigned ticket from its assignment, even with a stale display name", () => {
+    expect(ownerPhrase(fact("unassigned", "Former owner"))).toBe("unassigned")
+  })
+
+  it("names the assignee when Jira gives one", () => {
+    expect(ownerPhrase(fact("other-assignee", "Release lead"))).toBe("assigned to Release lead")
+  })
+
+  it("says somebody else when the site hides the assignee's name", () => {
+    expect(ownerPhrase(fact("other-assignee", null))).toBe("assigned to somebody else")
+  })
+
+  it("says somebody else when nothing is known about the ticket", () => {
+    expect(ownerPhrase(undefined)).toBe("assigned to somebody else")
+  })
 })

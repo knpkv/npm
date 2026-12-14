@@ -115,6 +115,12 @@ export interface ProviderScopes {
   readonly jira: string | null
 }
 
+/** Whether a ledger record belongs to the provider account this read was made under. */
+export const isInReadScope = (
+  record: { readonly provider: "clockify" | "jira"; readonly scope: string },
+  scopes: ProviderScopes
+): boolean => record.scope === scopes[record.provider]
+
 /** Server-private reason Jira cannot currently authorize source-backed writes. */
 export type JiraAvailability = "verified" | "not-logged-in" | "unverified"
 
@@ -2084,14 +2090,11 @@ export const layer = Layer.effect(
       ) {
         return yield* new ReconcileError({ message: "The provider account changed since this plan was read" })
       }
-      const scoped = stored.bindings.filter((binding) =>
-        binding.provider === "clockify" ? binding.scope === clockifyScope : binding.scope === jiraScope
-      )
+      const readScopes: ProviderScopes = { clockify: clockifyScope, jira: jiraScope }
+      const scoped = stored.bindings.filter((binding) => isInReadScope(binding, readScopes))
       if (
         previous.attributed.length > 0 &&
-        stored.pending.some((pending) =>
-          pending.provider === "clockify" ? pending.scope === clockifyScope : pending.scope === jiraScope
-        )
+        stored.pending.some((pending) => isInReadScope(pending, readScopes))
       ) {
         return yield* new ReconcileError({ message: "An unresolved source write needs manual reconciliation" })
       }
@@ -2234,7 +2237,7 @@ export const layer = Layer.effect(
       )
       if (previous.attributed.length > 0) {
         for (const entry of entries) {
-          const scope = entry.source === "clockify" ? clockifyScope : jiraScope
+          const scope = readScopes[entry.source]
           if (
             scope !== null && entry.description !== null &&
             SourceConsumption.markers(entry.description).length > 0 &&
@@ -2247,7 +2250,7 @@ export const layer = Layer.effect(
         }
       }
       const sourceEntries: ReadonlyArray<SourceConsumption.ResolvedEntry> = verifiedLedger.bindings.filter((binding) =>
-        binding.provider === "clockify" ? binding.scope === clockifyScope : binding.scope === jiraScope
+        isInReadScope(binding, readScopes)
       ).flatMap((binding) => {
         const entry = entries.find((candidate) =>
           candidate.source === binding.provider && candidate.id === binding.entryId

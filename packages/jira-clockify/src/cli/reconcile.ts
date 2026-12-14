@@ -15,7 +15,7 @@ import * as Terminal from "effect/Terminal"
 import { type AttributionSignal, type CreditedSpan, type SessionProposal, SupportedAgent } from "../agent/sessions.js"
 import { ClockifyAuth } from "../services/ClockifyAuth.js"
 import { ConfigService } from "../services/ConfigService.js"
-import { isOwnedByMe, type IssueFact, IssueFacts } from "../services/IssueFacts.js"
+import { isOwnedByMe, type IssueFact, IssueFacts, ownerPhrase } from "../services/IssueFacts.js"
 import { JiraAccess } from "../services/JiraAccess.js"
 import {
   type AttributionOutcome,
@@ -596,9 +596,7 @@ const runAgentMode = (options: {
     }
     for (const entry of notOwned) {
       const fact = ownership.facts.get(entry.ticketKey)
-      const owner = fact?.assignment === "unassigned"
-        ? "unassigned"
-        : `assigned to ${fact?.assignee ?? "somebody else"}`
+      const owner = ownerPhrase(fact)
       yield* say(
         `  ${entry.day}  ${entry.ticketKey.padEnd(12)} ${duration(entry.sessionSeconds)}` +
           `  not offered — ${owner}`
@@ -731,10 +729,7 @@ const runAgentMode = (options: {
 
           for (const [index, selected] of chosen.entries()) {
             if (!isOwnedByMe(selected.ticketKey, currentOwnership)) {
-              const fact = currentOwnership.facts.get(selected.ticketKey)
-              const owner = fact?.assignment === "unassigned"
-                ? "unassigned"
-                : `assigned to ${fact?.assignee ?? "somebody else"}`
+              const owner = ownerPhrase(currentOwnership.facts.get(selected.ticketKey))
               yield* say(`  ${selected.day}  ${selected.ticketKey}  skipped — ${owner}`)
               continue
             }

@@ -79,6 +79,14 @@ export const isOwnedByMe = (ticketKey: string, policy: OwnershipPolicy): boolean
 }
 
 /**
+ * Who a ticket that is not yours belongs to, for the line that says why it was not written. Jira can
+ * name an assignee by account alone, so "unassigned" comes from the assignment, never from a missing
+ * display name.
+ */
+export const ownerPhrase = (fact: IssueFact | undefined): string =>
+  fact?.assignment === "unassigned" ? "unassigned" : `assigned to ${fact?.assignee ?? "somebody else"}`
+
+/**
  * How long an ownership answer is trusted before it is asked again.
  *
  * Twelve hours, which is a working day: a ticket reassigned this morning is right by tomorrow, and

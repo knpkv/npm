@@ -4,6 +4,7 @@ import { deltaToApply, resolveAgentMode, resolvePeriod } from "../src/cli/reconc
 import {
   buildReconcileRows,
   combineDescriptions,
+  isInReadScope,
   localDay,
   parseTicketKey,
   stripTicketPrefix
@@ -308,5 +309,26 @@ describe("resolveAgentMode", () => {
     const both = resolveAgentMode({ agent: undefined, direction: undefined, json: true, calendar: true })
     expect(both._tag).toBe("UsageError")
     if (both._tag === "UsageError") expect(both.message).toContain("--json and --calendar")
+  })
+})
+
+describe("isInReadScope", () => {
+  const scopes = { clockify: "clockify-workspace", jira: "jira-site" }
+
+  it("keeps a record from the provider account this read was made under", () => {
+    expect(isInReadScope({ provider: "clockify", scope: "clockify-workspace" }, scopes)).toBe(true)
+    expect(isInReadScope({ provider: "jira", scope: "jira-site" }, scopes)).toBe(true)
+  })
+
+  it("drops a record from another account of the same provider", () => {
+    expect(isInReadScope({ provider: "clockify", scope: "other-workspace" }, scopes)).toBe(false)
+  })
+
+  it("compares each provider against its own scope, not the other provider's", () => {
+    expect(isInReadScope({ provider: "jira", scope: "clockify-workspace" }, scopes)).toBe(false)
+  })
+
+  it("drops every record of a provider that was not read", () => {
+    expect(isInReadScope({ provider: "jira", scope: "jira-site" }, { ...scopes, jira: null })).toBe(false)
   })
 })
