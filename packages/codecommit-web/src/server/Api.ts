@@ -27,6 +27,7 @@ import {
   SandboxId,
   SandboxStatus
 } from "@knpkv/codecommit-core/Domain.js"
+import { PermissionState } from "@knpkv/codecommit-core/PermissionService/index.js"
 import { ReviewKind, ReviewProfileConfig, reviewProfileSkillLimit } from "@knpkv/codecommit-core/ReviewProfile.js"
 import { WeeklyStats } from "@knpkv/codecommit-core/StatsService/WeeklyStats.js"
 import { BackendStatus, DecisionState, RelayBackendId, SessionInfo } from "@knpkv/relay"
@@ -914,11 +915,9 @@ export class StatsGroup extends HttpApiGroup.make("stats")
 {}
 
 // Permission endpoints
-const PermissionStateSchema = Schema.Literals(["always_allow", "allow", "deny"])
-
 const PermissionEntry = Schema.Struct({
   operation: Schema.String,
-  state: PermissionStateSchema,
+  state: PermissionState,
   category: Schema.Literals(["read", "write"]),
   description: Schema.String
 })
@@ -952,7 +951,7 @@ export class PermissionsGroup extends HttpApiGroup.make("permissions")
     HttpApiEndpoint.post("update", "/update", {
       payload: Schema.Struct({
         operation: Schema.String,
-        state: PermissionStateSchema
+        state: PermissionState
       }),
       success: Schema.String,
       error: ApiError
@@ -966,7 +965,7 @@ export class PermissionsGroup extends HttpApiGroup.make("permissions")
     HttpApiEndpoint.post("updateCategory", "/category", {
       payload: Schema.Struct({
         category: Schema.Literals(["read", "write"]),
-        state: PermissionStateSchema
+        state: PermissionState
       }),
       success: Schema.String,
       error: ApiError

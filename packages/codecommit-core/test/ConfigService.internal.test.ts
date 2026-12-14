@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
-import { parseAwsConfig } from "../src/ConfigService/internal.js"
+import { Schema } from "effect"
+import { DetectedProfile, makeDefaultConfig, parseAwsConfig, TuiConfig } from "../src/ConfigService/internal.js"
 
 describe("parseAwsConfig", () => {
   // Standard profile with region should be detected correctly
@@ -124,5 +125,20 @@ describe("parseAwsConfig SSO", () => {
     const result = parseAwsConfig(content)
     expect(result.map((profile) => profile.name)).toEqual(["sso-new", "sso-legacy", "static-keys"])
     expect(result.map((profile) => profile.sso === true)).toEqual([true, true, false])
+  })
+})
+
+describe("makeDefaultConfig", () => {
+  // A fresh config takes every default from the config schema, so the two cannot drift apart.
+  it("matches the config schema's decoding defaults", () => {
+    expect(makeDefaultConfig()).toEqual(Schema.decodeSync(TuiConfig)({ accounts: [] }))
+  })
+
+  // Detected profiles are listed but stay switched off until the user enables them.
+  it("lists detected profiles as disabled accounts", () => {
+    expect(makeDefaultConfig([Schema.decodeSync(DetectedProfile)({ name: "dev", region: "eu-west-1" })]).accounts)
+      .toEqual([
+        { profile: "dev", regions: ["eu-west-1"], enabled: false }
+      ])
   })
 })
