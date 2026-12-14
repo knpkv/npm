@@ -5,7 +5,8 @@ import {
   assessEnvironmentReadiness,
   EnvironmentReadinessAssessment,
   EnvironmentReadinessEvaluationInput,
-  READINESS_DERIVATION_VERSION_V1
+  READINESS_DERIVATION_VERSION_V1,
+  readinessStageOfFactKind
 } from "../../src/domain/readiness/index.js"
 
 const workspaceId = "01890f6f-6d6a-7cc0-98d2-000000000201"
@@ -601,5 +602,19 @@ describe("environment readiness evaluation", () => {
         boundedRawInput(true)
       )
     )
+  })
+})
+
+describe("readiness stage of each fact kind", () => {
+  // One map decides staging for derivation, stage validation and the V1 contract check alike.
+  it("puts execution in build, deployment in production and the rest in verify", () => {
+    assert.deepStrictEqual(readinessStageOfFactKind, {
+      relationship: "verify",
+      approval: "verify",
+      check: "verify",
+      execution: "build",
+      documentation: "verify",
+      deployment: "production"
+    })
   })
 })

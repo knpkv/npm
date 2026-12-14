@@ -30,7 +30,12 @@ import type {
 } from "../persistence/repositories/pluginRuntimeModels.js"
 import { PluginStreamKey } from "../persistence/repositories/pluginRuntimeModels.js"
 import type { PluginFailure } from "../plugins/failures.js"
-import { pluginFailureClass, pluginFailureSafeMessage, PluginMalformedResponseFailure } from "../plugins/failures.js"
+import {
+  isPluginFailure,
+  pluginFailureClass,
+  pluginFailureSafeMessage,
+  PluginMalformedResponseFailure
+} from "../plugins/failures.js"
 import { firstPartySyncStreamKey, supportsFirstPartySynchronization } from "../plugins/firstPartySynchronization.js"
 import { PluginConnection, type PluginConnectionV1 } from "../plugins/PluginConnection.js"
 import type { PluginConnectionMapV1 } from "../plugins/PluginConnectionMap.js"
@@ -107,25 +112,6 @@ const mapPersistenceRead = (
   failure: PersistenceOperationFailure
 ): ApplicationResourceNotFound | ApplicationServiceUnavailable =>
   failure._tag === "RecordNotFoundError" ? new ApplicationResourceNotFound() : unavailable()
-
-const pluginFailureTags = new Set([
-  "PluginAuthenticationFailure",
-  "PluginAuthorizationFailure",
-  "PluginRateLimitFailure",
-  "PluginTimeoutFailure",
-  "PluginMalformedResponseFailure",
-  "PluginOutageFailure",
-  "PluginCancellationFailure",
-  "PluginConflictFailure",
-  "PluginUnsupportedCapabilityFailure",
-  "PluginConfigurationFailure",
-  "PluginUnknownOutcomeFailure"
-])
-
-const isPluginFailure = <UnparsedInput>(failure: UnparsedInput): failure is UnparsedInput & PluginFailure =>
-  Predicate.hasProperty(failure, "_tag") &&
-  Predicate.isString(failure._tag) &&
-  pluginFailureTags.has(failure._tag)
 
 const sourceFailure = <UnparsedInput>(failure: UnparsedInput): PluginFailure | null => {
   if (isPluginFailure(failure)) return failure

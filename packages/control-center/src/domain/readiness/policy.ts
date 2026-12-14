@@ -6,6 +6,7 @@ import type {
   ReadinessEvidenceReference,
   ReadinessFactDefinition,
   ReadinessFactEvaluation,
+  ReadinessFactKind,
   ReadinessFactObservation,
   ReadinessFactResult,
   ReadinessFinding,
@@ -24,6 +25,19 @@ export const sortedReadinessUnique = <Value extends string>(
   values: ReadonlyArray<Value>
 ): Array<Value> => Array.from(new Set(values)).sort(compareReadinessText)
 
+/**
+ * The delivery stage each fact kind counts towards. Keyed by every {@link ReadinessFactKind}, so a new
+ * kind does not compile until it names its stage.
+ */
+export const readinessStageOfFactKind = {
+  relationship: "verify",
+  approval: "verify",
+  check: "verify",
+  execution: "build",
+  documentation: "verify",
+  deployment: "production"
+} satisfies { readonly [Kind in ReadinessFactKind]: keyof ReadinessStages }
+
 /** Whether definitions form the complete provider-neutral V1 delivery policy. */
 export const readinessDefinitionsContractIsV1 = (
   definitions: ReadonlyArray<ReadinessFactDefinition>
@@ -31,7 +45,7 @@ export const readinessDefinitionsContractIsV1 = (
   const deployments = definitions.filter(({ kind }) => kind === "deployment")
   return definitions.some(({ kind, requirement }) => kind === "execution" && requirement === "required") &&
     definitions.some(({ kind, requirement }) =>
-      requirement === "required" && ["relationship", "approval", "check", "documentation"].includes(kind)
+      requirement === "required" && readinessStageOfFactKind[kind] === "verify"
     ) &&
     deployments.length === 1 &&
     deployments[0]?.requirement === "advisory"
@@ -408,11 +422,9 @@ const stageEvidence = (facts: ReadonlyArray<ReadinessFactEvaluation>) =>
 export const deriveReadinessStages = (
   facts: ReadonlyArray<ReadinessFactEvaluation>
 ): ReadinessStages => {
-  const build = facts.filter(({ definition }) => definition.kind === "execution")
-  const verify = facts.filter(({ definition }) =>
-    ["relationship", "approval", "check", "documentation"].includes(definition.kind)
-  )
-  const production = facts.filter(({ definition }) => definition.kind === "deployment")
+  const build = facts.filter(({ definition }) => readinessStageOfFactKind[definition.kind] === "build")
+  const verify = facts.filter(({ definition }) => readinessStageOfFactKind[definition.kind] === "verify")
+  const production = facts.filter(({ definition }) => readinessStageOfFactKind[definition.kind] === "production")
   const deployment = production.find(({ observation }) => observation?.state._tag === "deployment")?.observation
   const requiredBuild = build.filter(({ definition }) => definition.requirement === "required")
   const requiredVerify = verify.filter(({ definition }) => definition.requirement === "required")

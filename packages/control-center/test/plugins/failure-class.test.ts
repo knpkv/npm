@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  isPluginFailure,
   PluginConfigurationFailure,
+  type PluginFailure,
   pluginFailureClass,
   pluginFailureSafeMessage
 } from "../../src/server/plugins/failures.js"
@@ -18,5 +20,42 @@ describe("plugin failure class", () => {
       .toBe(
         "This connection’s settings don’t match the provider. Check them, then edit the connection."
       )
+  })
+})
+
+describe("isPluginFailure", () => {
+  const everyTag = {
+    PluginAuthenticationFailure: true,
+    PluginAuthorizationFailure: true,
+    PluginRateLimitFailure: true,
+    PluginTimeoutFailure: true,
+    PluginMalformedResponseFailure: true,
+    PluginOutageFailure: true,
+    PluginCancellationFailure: true,
+    PluginConflictFailure: true,
+    PluginUnsupportedCapabilityFailure: true,
+    PluginConfigurationFailure: true,
+    PluginUnknownOutcomeFailure: true
+  } satisfies { readonly [Tag in PluginFailure["_tag"]]: true }
+
+  it("recognises every plugin failure tag", () => {
+    for (const tag of Object.keys(everyTag)) expect(isPluginFailure({ _tag: tag })).toBe(true)
+    expect(isPluginFailure(new PluginConfigurationFailure({ diagnosticCode: "clockify-user-ids-invalid" }))).toBe(true)
+  })
+
+  // Synchronization maps these other tags itself; an inherited key such as toString is no tag at all.
+  it("rejects other tags, inherited keys and untagged values", () => {
+    for (
+      const failure of [
+        { _tag: "NormalizedPluginPageMaterializationError" },
+        { _tag: "toString" },
+        { _tag: 1 },
+        {},
+        null,
+        "PluginOutageFailure"
+      ]
+    ) {
+      expect(isPluginFailure(failure)).toBe(false)
+    }
   })
 })

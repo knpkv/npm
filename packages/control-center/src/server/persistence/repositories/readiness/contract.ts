@@ -51,14 +51,26 @@ export const ReadinessLeaseToken = boundedText(200, "ReadinessLeaseToken").pipe(
 /** Decoded readiness lease fencing token. */
 export type ReadinessLeaseToken = typeof ReadinessLeaseToken.Type
 
-/** Closed machine-readable reason for reevaluating readiness. */
-export const ReadinessInvalidationReason = Schema.Literals([
+/** Why one environment's readiness is reevaluated. */
+export const EnvironmentReadinessInvalidationReason = Schema.Literals([
   "evidence-changed",
   "plugin-health-changed",
   "rule-changed",
   "candidate-changed",
-  "scheduled",
-  "environment-assessment-changed"
+  "scheduled"
+])
+
+/** Why a release's readiness rollup is reevaluated. */
+export const ReleaseReadinessInvalidationReason = Schema.Literals([
+  "environment-assessment-changed",
+  "rule-changed",
+  "candidate-changed"
+])
+
+/** Closed machine-readable reason for reevaluating readiness. */
+export const ReadinessInvalidationReason = Schema.Union([
+  EnvironmentReadinessInvalidationReason,
+  ReleaseReadinessInvalidationReason
 ])
 
 /** Decoded readiness-invalidation reason. */
@@ -359,19 +371,13 @@ export const EnqueueReadinessInvalidationRequest = Schema.TaggedUnion({
     workspaceId: WorkspaceId,
     releaseId: ReleaseId,
     environmentId: EnvironmentId,
-    reason: Schema.Literals([
-      "evidence-changed",
-      "plugin-health-changed",
-      "rule-changed",
-      "candidate-changed",
-      "scheduled"
-    ]),
+    reason: EnvironmentReadinessInvalidationReason,
     enqueuedAt: UtcTimestamp
   },
   release: {
     workspaceId: WorkspaceId,
     releaseId: ReleaseId,
-    reason: Schema.Literals(["environment-assessment-changed", "rule-changed", "candidate-changed"]),
+    reason: ReleaseReadinessInvalidationReason,
     enqueuedAt: UtcTimestamp
   }
 })

@@ -57,11 +57,11 @@ export const DeliveryEntityStatusGroup = Schema.Literals(["active", "done", "fai
 /** Decoded cross-provider lifecycle group. */
 export type DeliveryEntityStatusGroup = typeof DeliveryEntityStatusGroup.Type
 
+/** Endpoint kinds that are delivery scopes rather than provider entities. */
+const DeliveryScopeKind = Schema.Literals(["release", "environment"])
+
 /** Canonical semantic kind recorded for either endpoint of a relationship. */
-export const RelationshipEndpointKind = Schema.Union([
-  DeliveryEntityKind,
-  Schema.Literals(["release", "environment"])
-])
+export const RelationshipEndpointKind = Schema.Union([DeliveryEntityKind, DeliveryScopeKind])
 
 /** Decoded semantic relationship endpoint kind. */
 export type RelationshipEndpointKind = typeof RelationshipEndpointKind.Type
@@ -327,24 +327,11 @@ export const RelationshipKind = Schema.Literals([
 /** Decoded relationship kind. */
 export type RelationshipKind = typeof RelationshipKind.Type
 
-const ALL_RELATIONSHIP_ENDPOINT_KINDS: ReadonlyArray<RelationshipEndpointKind> = [
-  "issue",
-  "pull-request",
-  "page",
-  "pipeline-execution",
-  "deployment",
-  "time-entry",
-  "release",
-  "environment"
-]
+const ALL_ENTITY_ENDPOINT_KINDS: ReadonlyArray<RelationshipEndpointKind> = DeliveryEntityKind.literals
 
-const ALL_ENTITY_ENDPOINT_KINDS: ReadonlyArray<RelationshipEndpointKind> = [
-  "issue",
-  "pull-request",
-  "page",
-  "pipeline-execution",
-  "deployment",
-  "time-entry"
+const ALL_RELATIONSHIP_ENDPOINT_KINDS: ReadonlyArray<RelationshipEndpointKind> = [
+  ...DeliveryEntityKind.literals,
+  ...DeliveryScopeKind.literals
 ]
 
 type RelationshipEndpointRule = Readonly<{

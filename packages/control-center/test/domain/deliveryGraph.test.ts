@@ -2,13 +2,15 @@ import { assert, describe, it } from "@effect/vitest"
 import { Result, Schema } from "effect"
 
 import {
+  DeliveryEntityKind,
   DeliveryEntityProjection,
   DeliveryNode,
   DeliveryRelationship,
   EvidenceClaim,
   evidenceFreshnessAt,
   EvidenceItem,
-  evidenceRetentionEligibilityAt
+  evidenceRetentionEligibilityAt,
+  RELATIONSHIP_ENDPOINT_MATRIX_V1
 } from "../../src/domain/deliveryGraph.js"
 import { UtcTimestamp } from "../../src/domain/utcTimestamp.js"
 
@@ -535,5 +537,29 @@ describe("delivery graph domain", () => {
       }
     })
     assert.isTrue(Result.isFailure(invalid))
+  })
+})
+
+describe("relationship endpoint matrix", () => {
+  // The broad rules are read off the entity-kind schema, so a new entity kind joins them without a second edit.
+  it("lets contains reach every entity kind and depends-on join every endpoint kind", () => {
+    assert.deepStrictEqual(RELATIONSHIP_ENDPOINT_MATRIX_V1.contains.target, DeliveryEntityKind.literals)
+    assert.deepStrictEqual(RELATIONSHIP_ENDPOINT_MATRIX_V1["depends-on"].source, [
+      ...DeliveryEntityKind.literals,
+      "release",
+      "environment"
+    ])
+    assert.deepStrictEqual(
+      RELATIONSHIP_ENDPOINT_MATRIX_V1["depends-on"].target,
+      RELATIONSHIP_ENDPOINT_MATRIX_V1["depends-on"].source
+    )
+    assert.deepStrictEqual(DeliveryEntityKind.literals, [
+      "issue",
+      "pull-request",
+      "page",
+      "pipeline-execution",
+      "deployment",
+      "time-entry"
+    ])
   })
 })
