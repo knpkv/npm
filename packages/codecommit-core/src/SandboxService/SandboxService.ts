@@ -21,6 +21,7 @@ import {
   Ref,
   Result,
   Schedule,
+  Schema,
   Semaphore,
   Stream
 } from "effect"
@@ -35,7 +36,14 @@ import {
   type SandboxConfig,
   validateSandboxConfig
 } from "../ConfigService/index.js"
-import { PullRequestId, RepositoryName, SandboxId, type SandboxStatus } from "../Domain.js"
+import {
+  PullRequestId,
+  RepositoryName,
+  SandboxId,
+  SandboxProvisioningStatus,
+  type SandboxStatus,
+  SandboxTerminalStatus
+} from "../Domain.js"
 import { SandboxError } from "../Errors.js"
 import {
   type ContainerConfig,
@@ -78,10 +86,9 @@ export const sandboxRuntimeXdgDataHome = `${sandboxRuntimeHome}/.local/share`
 const isRegionlessSandbox = (row: Pick<SandboxRow, "region">): boolean =>
   row.region === undefined || row.region === null || row.region === ""
 
-const isPreContainerSandboxStatus = (status: string): boolean =>
-  status === "creating" || status === "cloning" || status === "starting"
+const isPreContainerSandboxStatus = Schema.is(SandboxProvisioningStatus)
 
-const isTerminalSandboxStatus = (status: string): boolean => status === "stopped" || status === "error"
+const isTerminalSandboxStatus = Schema.is(SandboxTerminalStatus)
 const isConfirmedStoppedContainer = (state: string): boolean => state === "exited" || state === "dead"
 
 const isCompletedLegacyRetirement = (
@@ -1132,7 +1139,7 @@ const makeSandboxService = Effect.gen(function*() {
         // Cleanup stopped sandboxes past delay
         const fs = yield* FileSystem.FileSystem
         yield* Effect.forEach(
-          all.filter((r) => r.status === "stopped" || r.status === "error"),
+          all.filter((r) => isTerminalSandboxStatus(r.status)),
           (row) => {
             const lastActivity = new Date(row.lastActivityAt).getTime()
             if (now - lastActivity > Duration.toMillis(cleanupDelay)) {

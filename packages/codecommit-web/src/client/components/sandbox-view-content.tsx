@@ -4,7 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { AppState } from "../atoms/app.js"
 import { codeCommitPullRequestHref } from "../codecommit-route.js"
 import { sandboxBrowserUrl } from "../sandbox-origin.js"
-import { isSandboxProvisioning, sandboxStatusLabel, sandboxStatusTone } from "../sandbox-status.js"
+import {
+  isSandboxActive,
+  isSandboxProvisioning,
+  isSandboxTerminal,
+  sandboxStatusLabel,
+  sandboxStatusTone
+} from "../sandbox-status.js"
 import styles from "./sandbox.module.css"
 
 const LogPanel = ({ logs }: { readonly logs: string }) => {
@@ -97,9 +103,9 @@ export function SandboxViewContent({
   const isRunning = sandbox.status === "running"
   const isProvisioning = isSandboxProvisioning(sandbox.status)
   const displaysLogs = showLogs || !isRunning
-  const canRestart = (sandbox.status === "stopped" || sandbox.status === "error") && sandbox.containerId !== null
-  const canDelete = sandbox.status === "stopped" || sandbox.status === "error"
-  const canStop = isRunning || isProvisioning
+  const canRestart = isSandboxTerminal(sandbox.status) && sandbox.containerId !== null
+  const canDelete = isSandboxTerminal(sandbox.status)
+  const canStop = isSandboxActive(sandbox.status)
   const backUrl =
     sandbox.region === null
       ? `/accounts/${sandbox.awsAccountId}/prs/${sandbox.pullRequestId}`

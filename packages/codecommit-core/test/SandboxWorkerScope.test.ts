@@ -14,6 +14,7 @@ import {
   Option,
   Predicate,
   Ref,
+  Schema,
   Scope,
   Sink,
   Stream
@@ -24,7 +25,7 @@ import { ChildProcessSpawner } from "effect/process"
 import { SandboxRepo, type SandboxRow } from "../src/CacheService/repos/SandboxRepo.js"
 import * as ChildEnv from "../src/ChildEnv.js"
 import { ConfigService, defaultReviewConfig, defaultSandboxConfig, type TuiConfig } from "../src/ConfigService/index.js"
-import { SandboxId } from "../src/Domain.js"
+import { SandboxActiveStatus, SandboxId, SandboxProvisioningStatus, SandboxTerminalStatus } from "../src/Domain.js"
 import { DockerError } from "../src/Errors.js"
 import { type ContainerInfo, DockerService } from "../src/SandboxService/DockerService.js"
 import { PluginService } from "../src/SandboxService/PluginService.js"
@@ -167,7 +168,7 @@ const makeFixture = Effect.fn("SandboxWorkerScopeTest.makeFixture")(function*(
             ? options?.profileByPr
             : options?.existingByPr
           const row = configured ?? current
-          const matches = row !== undefined && row.status !== "stopped" && row.status !== "error" &&
+          const matches = row !== undefined && !Schema.is(SandboxTerminalStatus)(row.status) &&
             row.awsAccountId === _awsAccountId && row.region === region
           return matches ? Option.some(row) : Option.none<SandboxRow>()
         })
@@ -182,9 +183,7 @@ const makeFixture = Effect.fn("SandboxWorkerScopeTest.makeFixture")(function*(
       ),
     findActive: () =>
       Ref.get(rowRef).pipe(
-        Effect.map((row) =>
-          row !== undefined && ["creating", "cloning", "starting", "running"].includes(row.status) ? [row] : []
-        )
+        Effect.map((row) => row !== undefined && Schema.is(SandboxActiveStatus)(row.status) ? [row] : [])
       ),
     findAll: () =>
       Ref.get(rowRef).pipe(
@@ -1704,8 +1703,7 @@ describe("SandboxWorkerScope", () => {
 
   it.effect("creates a replacement after exact-region worker loss", () =>
     Effect.gen(function*() {
-      const statuses: ReadonlyArray<"creating" | "cloning" | "starting"> = ["creating", "cloning", "starting"]
-      for (const status of statuses) {
+      for (const status of SandboxProvisioningStatus.literals) {
         const fixture = yield* makeFixture(() => Effect.void, {
           initialRow: {
             ...legacyRow,

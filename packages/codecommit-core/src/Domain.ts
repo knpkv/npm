@@ -130,18 +130,48 @@ export const AppStatus = Schema.Literals(["idle", "loading", "error"])
 export type AppStatus = typeof AppStatus.Type
 
 /**
- * Sandbox lifecycle status.
+ * Which notifications a list shows: system messages, or those about a pull request. No filter lists both.
+ *
+ * @category Domain
+ */
+export const NotificationFilter = Schema.Literals(["system", "prs"])
+export type NotificationFilter = typeof NotificationFilter.Type
+
+/**
+ * Sandbox statuses before a container serves it: it is being created, its repository cloned, or its
+ * container started.
+ *
+ * @category Domain
+ */
+export const SandboxProvisioningStatus = Schema.Literals(["creating", "cloning", "starting"])
+export type SandboxProvisioningStatus = typeof SandboxProvisioningStatus.Type
+
+/**
+ * Sandbox statuses of a sandbox that is provisioning or running.
+ *
+ * @category Domain
+ */
+export const SandboxActiveStatus = Schema.Literals([...SandboxProvisioningStatus.literals, "running"])
+export type SandboxActiveStatus = typeof SandboxActiveStatus.Type
+
+/**
+ * Sandbox statuses of a sandbox that is over: it stopped, or it failed.
+ *
+ * @category Domain
+ */
+export const SandboxTerminalStatus = Schema.Literals(["stopped", "error"])
+export type SandboxTerminalStatus = typeof SandboxTerminalStatus.Type
+
+/**
+ * Sandbox lifecycle status, in lifecycle order: the active statuses, `stopping`, then the terminal ones.
+ * `stopping` belongs to neither group.
  *
  * @category Domain
  */
 export const SandboxStatus = Schema.Literals([
-  "creating",
-  "cloning",
-  "starting",
-  "running",
+  ...SandboxActiveStatus.literals,
   "stopping",
-  "stopped",
-  "error"
+  ...SandboxTerminalStatus.literals
 ])
 export type SandboxStatus = typeof SandboxStatus.Type
 

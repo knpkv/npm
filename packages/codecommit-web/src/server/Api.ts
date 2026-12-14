@@ -23,6 +23,7 @@ import {
   Account,
   AwsProfileName,
   AwsRegion,
+  NotificationFilter,
   PRCommentLocationJson,
   PullRequest,
   PullRequestId,
@@ -782,7 +783,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
           Schema.NumberFromString.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 100 })))
         ),
         cursor: Schema.optional(Schema.NumberFromString),
-        filter: Schema.optional(Schema.Literals(["system", "prs"])),
+        filter: Schema.optional(NotificationFilter),
         unreadOnly: Schema.optional(Schema.NumberFromString)
       }),
       success: PaginatedNotifications

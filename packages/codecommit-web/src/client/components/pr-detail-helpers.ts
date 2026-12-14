@@ -2,6 +2,7 @@ import type * as Domain from "@knpkv/codecommit-core/Domain.js"
 import * as Predicate from "effect/Predicate"
 import { encodePullRequestCoordinates } from "../../pull-request-coordinates.js"
 import { type CodeCommitPullRequestRouteCoordinates, matchesCodeCommitPullRequestRoute } from "../codecommit-route.js"
+import { isSandboxActive, isSandboxTerminal } from "../sandbox-status.js"
 
 /** Use the discovered account as the durable sandbox key, with profile identity for undiscovered accounts. */
 export const sandboxAccountIdForPullRequest = (pullRequest: Pick<Domain.PullRequest, "account">): string =>
@@ -27,11 +28,7 @@ export const sandboxMatchesPullRequest = (
 export const isReusableSandbox = (
   sandbox: Parameters<typeof sandboxMatchesPullRequest>[0] & { readonly status: Domain.SandboxStatus },
   pullRequest: Pick<Domain.PullRequest, "account" | "id" | "repositoryName">
-): boolean =>
-  sandbox.status !== "stopped" &&
-  sandbox.status !== "stopping" &&
-  sandbox.status !== "error" &&
-  sandboxMatchesPullRequest(sandbox, pullRequest)
+): boolean => isSandboxActive(sandbox.status) && sandboxMatchesPullRequest(sandbox, pullRequest)
 
 /** Detect a matching sandbox whose stop is still in flight. */
 export const isStoppingSandbox = (
@@ -51,8 +48,7 @@ export const hasFallbackSandboxCollision = (
     (sandbox) =>
       /^\d{12}$/u.test(sandbox.awsAccountId) &&
       sandbox.awsAccountId !== pullRequest.account.profile &&
-      sandbox.status !== "stopped" &&
-      sandbox.status !== "error" &&
+      (sandbox.status === undefined || !isSandboxTerminal(sandbox.status)) &&
       sandbox.pullRequestId === String(pullRequest.id) &&
       sandbox.repositoryName === String(pullRequest.repositoryName) &&
       sandbox.region === String(pullRequest.account.region)

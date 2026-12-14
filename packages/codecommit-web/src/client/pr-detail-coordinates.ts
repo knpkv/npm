@@ -1,4 +1,5 @@
 import type * as Domain from "@knpkv/codecommit-core/Domain.js"
+import { isSandboxTerminal } from "./sandbox-status.js"
 
 export interface PullRequestRefreshCoordinates {
   readonly repositoryName: string
@@ -34,5 +35,4 @@ export const matchesPullRequestSandbox = (
   sandbox.awsAccountId === pullRequestSandboxAccountId(pullRequest.account) &&
   sandbox.repositoryName === String(pullRequest.repositoryName) &&
   sandbox.region === String(pullRequest.account.region) &&
-  sandbox.status !== "stopped" &&
-  sandbox.status !== "error"
+  !isSandboxTerminal(sandbox.status)

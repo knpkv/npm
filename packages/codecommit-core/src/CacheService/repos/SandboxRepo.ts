@@ -2,7 +2,7 @@ import { Clock, Context, Effect, Layer, Option, Schema } from "effect"
 import type { Success } from "effect/Effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import * as SqlSchema from "effect/sql/SqlSchema"
-import type { SandboxId, SandboxStatus } from "../../Domain.js"
+import { SandboxActiveStatus, type SandboxId, type SandboxStatus, SandboxTerminalStatus } from "../../Domain.js"
 import { CacheError } from "../CacheError.js"
 import { DatabaseLive } from "../Database.js"
 import { EventsHub, RepoChange } from "../EventsHub.js"
@@ -77,7 +77,7 @@ const makeSandboxRepo = Effect.gen(function*() {
               AND pull_request_id = ${req.pullRequestId}
               AND repository_name = ${req.repositoryName}
             AND region = ${req.region}
-            AND status NOT IN ('stopped', 'error')
+            AND status NOT IN ${sql.in(SandboxTerminalStatus.literals)}
             LIMIT 1`
   })
 
@@ -94,7 +94,7 @@ const makeSandboxRepo = Effect.gen(function*() {
               AND pull_request_id = ${req.pullRequestId}
               AND repository_name = ${req.repositoryName}
               AND (region IS NULL OR region = '')
-              AND status NOT IN ('stopped', 'error')
+              AND status NOT IN ${sql.in(SandboxTerminalStatus.literals)}
             ORDER BY created_at DESC
             LIMIT 1`
   })
@@ -120,7 +120,7 @@ const makeSandboxRepo = Effect.gen(function*() {
     Request: Schema.Void,
     execute: () =>
       sql`SELECT * FROM sandboxes
-            WHERE status IN ('creating', 'cloning', 'starting', 'running')
+            WHERE status IN ${sql.in(SandboxActiveStatus.literals)}
             ORDER BY created_at DESC`
   })
 

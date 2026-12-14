@@ -2,6 +2,8 @@ import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from "eff
 import type { Success } from "effect/Effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import * as SqlSchema from "effect/sql/SqlSchema"
+import type * as Statement from "effect/sql/Statement"
+import { NotificationFilter } from "../../Domain.js"
 import { CacheError } from "../CacheError.js"
 import { DatabaseLive } from "../Database.js"
 import type { NewNotification } from "../diff.js"
@@ -26,7 +28,8 @@ export type { NewNotification }
 
 const DEFAULT_LIMIT = 20
 
-type NotifFilter = "system" | "prs" | "all"
+/** The filter a query runs with: a caller's filter, or every notification. */
+const NotificationQueryFilter = Schema.Literals([...NotificationFilter.literals, "all"])
 
 export interface PaginatedNotifications {
   readonly items: ReadonlyArray<NotificationRow>
@@ -52,24 +55,25 @@ const makeNotificationRepo = Effect.gen(function*() {
   const sql = yield* SqlClient.SqlClient
   const hub = yield* EventsHub
 
+  // Keyed by the query filter, so a filter value core adds does not compile until it has a condition.
+  const filterConditions = {
+    all: [],
+    system: [sql`pull_request_id = ''`],
+    prs: [sql`pull_request_id != ''`]
+  } satisfies { readonly [Filter in typeof NotificationQueryFilter.Type]: ReadonlyArray<Statement.Fragment> }
+
+  const conditionsOf = (req: {
+    readonly unreadOnly: boolean
+    readonly filter: typeof NotificationQueryFilter.Type
+  }): ReadonlyArray<Statement.Fragment> => [
+    ...(req.unreadOnly ? [sql`read = 0`] : []),
+    ...filterConditions[req.filter]
+  ]
+
   const findAllUnpaginated = SqlSchema.findAll({
     Result: NotificationRow,
-    Request: Schema.Struct({ unreadOnly: Schema.Boolean, filter: Schema.Literals(["system", "prs", "all"]) }),
-    execute: (req) => {
-      const f = req.filter
-      if (req.unreadOnly) {
-        if (f === "system") {
-          return sql`SELECT * FROM notifications WHERE read = 0 AND pull_request_id = '' ORDER BY id DESC`
-        }
-        if (f === "prs") {
-          return sql`SELECT * FROM notifications WHERE read = 0 AND pull_request_id != '' ORDER BY id DESC`
-        }
-        return sql`SELECT * FROM notifications WHERE read = 0 ORDER BY id DESC`
-      }
-      if (f === "system") return sql`SELECT * FROM notifications WHERE pull_request_id = '' ORDER BY id DESC`
-      if (f === "prs") return sql`SELECT * FROM notifications WHERE pull_request_id != '' ORDER BY id DESC`
-      return sql`SELECT * FROM notifications ORDER BY id DESC`
-    }
+    Request: Schema.Struct({ unreadOnly: Schema.Boolean, filter: NotificationQueryFilter }),
+    execute: (req) => sql`SELECT * FROM notifications WHERE ${sql.and(conditionsOf(req))} ORDER BY id DESC`
   })
 
   const findPaginated_ = SqlSchema.findAll({
@@ -78,27 +82,12 @@ const makeNotificationRepo = Effect.gen(function*() {
       unreadOnly: Schema.Boolean,
       cursor: Schema.Number,
       limit: Schema.Number,
-      filter: Schema.Literals(["system", "prs", "all"])
+      filter: NotificationQueryFilter
     }),
-    execute: (req) => {
-      const f = req.filter
-      if (req.unreadOnly) {
-        if (f === "system") {
-          return sql`SELECT * FROM notifications WHERE read = 0 AND pull_request_id = '' AND id < ${req.cursor} ORDER BY id DESC LIMIT ${req.limit}`
-        }
-        if (f === "prs") {
-          return sql`SELECT * FROM notifications WHERE read = 0 AND pull_request_id != '' AND id < ${req.cursor} ORDER BY id DESC LIMIT ${req.limit}`
-        }
-        return sql`SELECT * FROM notifications WHERE read = 0 AND id < ${req.cursor} ORDER BY id DESC LIMIT ${req.limit}`
-      }
-      if (f === "system") {
-        return sql`SELECT * FROM notifications WHERE pull_request_id = '' AND id < ${req.cursor} ORDER BY id DESC LIMIT ${req.limit}`
-      }
-      if (f === "prs") {
-        return sql`SELECT * FROM notifications WHERE pull_request_id != '' AND id < ${req.cursor} ORDER BY id DESC LIMIT ${req.limit}`
-      }
-      return sql`SELECT * FROM notifications WHERE id < ${req.cursor} ORDER BY id DESC LIMIT ${req.limit}`
-    }
+    execute: (req) =>
+      sql`SELECT * FROM notifications WHERE ${
+        sql.and([...conditionsOf(req), sql`id < ${req.cursor}`])
+      } ORDER BY id DESC LIMIT ${req.limit}`
   })
 
   const add_ = (n: NewNotification) =>
@@ -128,12 +117,12 @@ const makeNotificationRepo = Effect.gen(function*() {
       readonly unreadOnly?: boolean
       readonly limit?: number
       readonly cursor?: number
-      readonly filter?: "system" | "prs"
+      readonly filter?: NotificationFilter
     }): Effect.Effect<PaginatedNotifications, CacheError> => {
       const limit = opts?.limit ?? DEFAULT_LIMIT
       const unreadOnly = opts?.unreadOnly ?? false
       const cursor = opts?.cursor
-      const filter: NotifFilter = opts?.filter ?? "all"
+      const filter: typeof NotificationQueryFilter.Type = opts?.filter ?? "all"
 
       if (cursor === undefined) {
         return findAllUnpaginated({ unreadOnly, filter }).pipe(
