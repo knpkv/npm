@@ -4,13 +4,16 @@ import { AwsClientGatedLive, InnerAwsClient } from "@knpkv/codecommit-core/AwsCl
 import { AwsClient } from "@knpkv/codecommit-core/AwsClient/index.js"
 import { AuditLogRepo } from "@knpkv/codecommit-core/PermissionService/AuditLog.js"
 import { PermissionService } from "@knpkv/codecommit-core/PermissionService/index.js"
-import { allOperations } from "@knpkv/codecommit-core/PermissionService/operations.js"
+import { allOperations, type BuiltinOperation } from "@knpkv/codecommit-core/PermissionService/operations.js"
 import { PermissionGate } from "@knpkv/codecommit-core/PermissionService/PermissionGate.js"
 import type * as ReadClient from "@knpkv/codecommit-core/ReadClient.js"
 import { CodeCommitReviewAction, CodeCommitReviewClient } from "@knpkv/codecommit-core/ReviewClient.js"
 import { Context, Effect, Layer, Ref, Schema, Stream } from "effect"
 import { makePermissionedReadClient } from "../src/server/internal/PermissionedReadClient.js"
-import { makeRelayFindingPublisher } from "../src/server/review/RelayFindingPublisher.js"
+import {
+  makeRelayFindingPublisher,
+  type RelayFindingPublisherService
+} from "../src/server/review/RelayFindingPublisher.js"
 
 const notCalled = (name: string) => Effect.die(`provider ${name} runs only after the gate`)
 
@@ -90,15 +93,116 @@ const reviewClient = CodeCommitReviewClient.of({
   reconcile: () => notCalled("reconcile")
 })
 
+/** What one client method must ask the permission service, and how to call it. */
+interface Probe<Client> {
+  readonly checks: ReadonlyArray<BuiltinOperation>
+  readonly call: (client: Client) => Effect.Effect<unknown, unknown>
+}
+
+const rule = { account, pullRequestId, approvalRuleName: "gate-fixture-rule" }
+const differences = { account, repositoryName, beforeCommitSpecifier: "main", afterCommitSpecifier: "feature" }
+const pullRequestPage: Parameters<ReadClient.CodeCommitReadClientService["listPullRequestsPage"]>[0] = {
+  account,
+  repositoryName,
+  status: "OPEN",
+  nextToken: null
+}
+
+/** Every `AwsClient` method: a new method does not compile until it says which operation it gates. */
+const awsClientProbes = {
+  getPullRequests: { checks: ["getPullRequests"], call: (c) => c.getPullRequests(account).pipe(Stream.runDrain) },
+  getCallerIdentity: { checks: ["getCallerIdentity"], call: (c) => c.getCallerIdentity(account) },
+  createPullRequest: {
+    checks: ["createPullRequest"],
+    call: (c) =>
+      c.createPullRequest({
+        account,
+        repositoryName,
+        title: "Gate fixture",
+        sourceReference: "feature",
+        destinationReference: "main"
+      })
+  },
+  listBranches: { checks: ["listBranches"], call: (c) => c.listBranches({ account, repositoryName }) },
+  getCommentsForPullRequest: {
+    checks: ["getCommentsForPullRequest"],
+    call: (c) => c.getCommentsForPullRequest({ account, pullRequestId, repositoryName })
+  },
+  updatePullRequestTitle: {
+    checks: ["updatePullRequestTitle"],
+    call: (c) => c.updatePullRequestTitle({ account, pullRequestId, title: "Gate fixture" })
+  },
+  updatePullRequestDescription: {
+    checks: ["updatePullRequestDescription"],
+    call: (c) => c.updatePullRequestDescription({ account, pullRequestId, description: "Gate fixture" })
+  },
+  getPullRequest: { checks: ["getPullRequest"], call: (c) => c.getPullRequest({ account, pullRequestId }) },
+  getDifferences: { checks: ["getDifferences"], call: (c) => c.getDifferences(differences) },
+  createApprovalRule: {
+    checks: ["createApprovalRule"],
+    call: (c) => c.createApprovalRule({ ...rule, approvalRuleContent: "{}" })
+  },
+  updateApprovalRule: {
+    checks: ["updateApprovalRule"],
+    call: (c) => c.updateApprovalRule({ ...rule, newApprovalRuleContent: "{}" })
+  },
+  deleteApprovalRule: { checks: ["deleteApprovalRule"], call: (c) => c.deleteApprovalRule(rule) }
+} satisfies { readonly [Method in keyof AwsClient.Service]: Probe<AwsClient.Service> }
+
+/** Every read-client method; composed pages and streams check the operation of the page they read. */
+const readClientProbes = {
+  discoverAccount: { checks: ["getCallerIdentity"], call: (c) => c.discoverAccount(account) },
+  listRepositoriesPage: {
+    checks: ["listRepositories"],
+    call: (c) => c.listRepositoriesPage({ account, nextToken: null })
+  },
+  getBlob: { checks: ["getBlob"], call: (c) => c.getBlob({ account, repositoryName, blobId: "c".repeat(40) }) },
+  getCommit: { checks: ["getCommit"], call: (c) => c.getCommit({ account, repositoryName, commitId: "d".repeat(40) }) },
+  listPullRequestsPage: { checks: ["listPullRequests"], call: (c) => c.listPullRequestsPage(pullRequestPage) },
+  listPullRequestIdsPage: { checks: ["listPullRequests"], call: (c) => c.listPullRequestIdsPage(pullRequestPage) },
+  streamPullRequests: {
+    checks: ["listPullRequests"],
+    call: (c) => c.streamPullRequests({ account, repositoryName, status: "OPEN" }).pipe(Stream.runDrain)
+  },
+  getPullRequest: { checks: ["getPullRequest"], call: (c) => c.getPullRequest({ account, pullRequestId }) },
+  getRepositoryIdentity: {
+    checks: ["getRepository"],
+    call: (c) => c.getRepositoryIdentity({ account, repositoryName })
+  },
+  getChangedFilesPage: {
+    checks: ["getDifferences"],
+    call: (c) => c.getChangedFilesPage({ ...differences, nextToken: null })
+  },
+  streamChangedFiles: {
+    checks: ["getDifferences"],
+    call: (c) => c.streamChangedFiles(differences).pipe(Stream.runDrain)
+  }
+} satisfies {
+  readonly [Method in keyof ReadClient.CodeCommitReadClientService]: Probe<ReadClient.CodeCommitReadClientService>
+}
+
+const publisherProbe: Probe<RelayFindingPublisherService> = {
+  checks: ["postPullRequestComment"],
+  call: (publisher) => publisher.post(findingAction)
+}
+
 describe("permission gates", () => {
   /**
-   * The permissions page lists every registry entry as a setting. An entry no gate asks about is a setting
-   * that changes nothing, so the set of operations the gates check must be exactly the registry.
+   * Each gated method asks about exactly its own operation, before the provider runs. The permissions page lists
+   * every registry entry as a setting, and an entry no gate asks about is a setting that changes nothing, so the
+   * operations the gates check, together, must be exactly the registry.
    */
-  it.effect("check every registered operation, and only registered ones", () =>
+  it.effect("check each method's own operation, and together every registered operation", () =>
     Effect.gen(function*() {
       const checked = yield* Ref.make<ReadonlyArray<string>>([])
       const permissions = recordingPermissions(checked)
+      const checksOf = <Client>(name: string, client: Client, probe: Probe<Client>) =>
+        Effect.gen(function*() {
+          yield* Ref.set(checked, [])
+          yield* Effect.exit(probe.call(client))
+          expect({ method: name, checks: yield* Ref.get(checked) }).toEqual({ method: name, checks: probe.checks })
+          return probe.checks
+        })
 
       const gated = yield* Layer.build(AwsClientGatedLive.pipe(Layer.provide(Layer.mergeAll(
         Layer.succeed(InnerAwsClient, inner),
@@ -106,60 +210,24 @@ describe("permission gates", () => {
         Layer.succeed(PermissionGate, gate),
         Layer.succeed(AuditLogRepo, auditLog)
       )))).pipe(Effect.map(Context.get(AwsClient)), Effect.scoped)
-      yield* Effect.exit(gated.getPullRequests(account).pipe(Stream.runDrain))
-      yield* Effect.exit(gated.getCallerIdentity(account))
-      yield* Effect.exit(gated.createPullRequest({
-        account,
-        repositoryName,
-        title: "Gate fixture",
-        sourceReference: "feature",
-        destinationReference: "main"
-      }))
-      yield* Effect.exit(gated.listBranches({ account, repositoryName }))
-      yield* Effect.exit(gated.getCommentsForPullRequest({ account, pullRequestId, repositoryName }))
-      yield* Effect.exit(gated.updatePullRequestTitle({ account, pullRequestId, title: "Gate fixture" }))
-      yield* Effect.exit(gated.updatePullRequestDescription({ account, pullRequestId, description: "Gate fixture" }))
-      yield* Effect.exit(gated.getPullRequest({ account, pullRequestId }))
-      yield* Effect.exit(gated.getDifferences({
-        account,
-        repositoryName,
-        beforeCommitSpecifier: "main",
-        afterCommitSpecifier: "feature"
-      }))
-      const rule = { account, pullRequestId, approvalRuleName: "gate-fixture-rule" }
-      yield* Effect.exit(gated.createApprovalRule({ ...rule, approvalRuleContent: "{}" }))
-      yield* Effect.exit(gated.updateApprovalRule({ ...rule, newApprovalRuleContent: "{}" }))
-      yield* Effect.exit(gated.deleteApprovalRule(rule))
-
       const reads = yield* makePermissionedReadClient(innerRead).pipe(
         Effect.provideService(PermissionService, permissions),
         Effect.provideService(PermissionGate, gate),
         Effect.provideService(AuditLogRepo, auditLog)
       )
-      yield* Effect.exit(reads.discoverAccount(account))
-      yield* Effect.exit(reads.listRepositoriesPage({ account, nextToken: null }))
-      yield* Effect.exit(reads.getBlob({ account, repositoryName, blobId: "c".repeat(40) }))
-      yield* Effect.exit(reads.getCommit({ account, repositoryName, commitId: "d".repeat(40) }))
-      yield* Effect.exit(reads.listPullRequestIdsPage({ account, repositoryName, status: "OPEN", nextToken: null }))
-      yield* Effect.exit(reads.getPullRequest({ account, pullRequestId }))
-      yield* Effect.exit(reads.getRepositoryIdentity({ account, repositoryName }))
-      yield* Effect.exit(reads.getChangedFilesPage({
-        account,
-        repositoryName,
-        beforeCommitSpecifier: "main",
-        afterCommitSpecifier: "feature",
-        nextToken: null
-      }))
-
       const publisher = yield* makeRelayFindingPublisher().pipe(
         Effect.provideService(PermissionService, permissions),
         Effect.provideService(PermissionGate, gate),
         Effect.provideService(AuditLogRepo, auditLog),
         Effect.provideService(CodeCommitReviewClient, reviewClient)
       )
-      yield* Effect.exit(publisher.post(findingAction))
 
-      const registered = new Set(allOperations().map(([name]) => name))
-      expect(new Set(yield* Ref.get(checked))).toEqual(registered)
+      const all = [
+        ...(yield* Effect.forEach(Object.entries(awsClientProbes), ([name, probe]) => checksOf(name, gated, probe))),
+        ...(yield* Effect.forEach(Object.entries(readClientProbes), ([name, probe]) => checksOf(name, reads, probe))),
+        yield* checksOf("post", publisher, publisherProbe)
+      ].flat()
+
+      expect(new Set(all)).toEqual(new Set(allOperations().map(([name]) => name)))
     }))
 })
