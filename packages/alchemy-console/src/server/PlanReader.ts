@@ -14,13 +14,12 @@ import {
   type Run
 } from "./plan/github.js"
 import {
-  decodeReceipt,
-  hashBytes,
-  type InfraStack,
-  PlanDigestMismatch,
-  type Receipt,
-  stageFor
-} from "./plan/receipt.js"
+  nativePlanSucceeded,
+  producingRunVouchesFor,
+  publicationJobRecorded,
+  receiptMatchesPublication
+} from "./plan/provenance.js"
+import { decodeReceipt, hashBytes, type InfraStack, PlanDigestMismatch, type Receipt } from "./plan/receipt.js"
 
 export class PlanProvenanceInvalid extends Schema.TaggedError<PlanProvenanceInvalid>()("PlanProvenanceInvalid", {}) {}
 
@@ -198,35 +197,13 @@ export const readerLayer = Layer.effect(
           const receipt = yield* decodeReceipt(yield* archiveText(bytes), stack)
           const producingRun = yield* github.run(receipt.producerRunId)
           const publicationJobs = yield* github.jobs(publisher.id)
-          const producingJobs = (yield* github.jobs(producingRun.id)).filter((job) => job.name === `${stack} / native`)
-          const producingJob = producingJobs[0]
-          const producingSteps = producingJob?.steps.filter((step) => step.name === "Native read-only plan") ?? []
-          const producingStep = producingSteps[0]
+          const producingJobs = yield* github.jobs(producingRun.id)
           if (
-            receipt.runId !== publisher.id || receipt.base !== publisher.head_sha || receipt.head !== head ||
-            receipt.native.stage !== stageFor(stack) ||
+            !receiptMatchesPublication({ receipt, publisher, head, stack }) ||
             !privateRunMatches(producingRun, producerWorkflow.id, "infra.yml", "pull_request") ||
-            producingRun.head_sha !== receipt.head || producingRun.status !== "completed" ||
-            producingRun.conclusion !== "success" ||
-            producingJobs.length !== 1 || producingJob === undefined ||
-            producingJob.run_attempt !== producingRun.run_attempt || producingJob.status !== "completed" ||
-            producingJob.conclusion !== "success" || producingSteps.length !== 1 || producingStep === undefined ||
-            producingStep.status !== "completed" || producingStep.conclusion !== "success" ||
-            producingStep.started_at === undefined || producingStep.started_at === null ||
-            producingRun.referenced_workflows?.some((workflow) =>
-                [
-                  "knpkv/infra/.github/workflows/_infra-plan.yml@main",
-                  "knpkv/infra/.github/workflows/_infra-plan.yml@refs/heads/main"
-                ].includes(workflow.path) && workflow.ref === "refs/heads/main" && workflow.sha === receipt.base
-              ) !== true ||
-            !producingRun.pull_requests.some((pr) =>
-              pr.number === receipt.pr && pr.head.sha === receipt.head && pr.base.sha === receipt.base
-            ) ||
-            !publicationJobs.some((job) =>
-              job.id === receipt.publisherJobId && job.name === `${stack} / publish` &&
-              job.run_attempt === publisher.run_attempt &&
-              job.status === "completed" && job.conclusion === "success"
-            )
+            !producingRunVouchesFor(producingRun, receipt) ||
+            !nativePlanSucceeded({ run: producingRun, jobs: producingJobs, stack }) ||
+            !publicationJobRecorded({ receipt, publisher, jobs: publicationJobs, stack })
           ) {
             return yield* new PlanProvenanceInvalid({})
           }
