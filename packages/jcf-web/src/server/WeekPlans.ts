@@ -28,7 +28,14 @@ import {
   savedEntryFailure,
   validateSavedUpdate
 } from "./SavedEntryOperations.js"
-import { type HeldPlan, reconcileConsumption, withProjectedConsumption } from "./WeekPlan.js"
+import {
+  boundScopesConflict,
+  type HeldPlan,
+  mergeBoundScopes,
+  reconcileConsumption,
+  sameSlot,
+  withProjectedConsumption
+} from "./WeekPlan.js"
 
 /** Weeks kept at once. Enough for stepping back through a month one week at a time. */
 const RETAINED_PLANS = 6
@@ -136,7 +143,7 @@ export const layer = Layer.effect(
       forWeek: (monday, scope, day) =>
         Ref.get(plans).pipe(
           Effect.map((held) =>
-            held.find(({ plan }) => plan.plan.monday === monday && plan.plan.scope === scope && plan.plan.day === day)
+            held.find(({ plan }) => sameSlot(plan.plan, { monday, scope, day }))
               ?.plan
           )
         ),
@@ -149,22 +156,14 @@ export const layer = Layer.effect(
         if (current !== expected || (yield* Ref.get(readGeneration)) !== generation) {
           return yield* new PlanExpiredError({ message: "Saved entries changed during refresh. Retry Refresh totals." })
         }
-        if (
-          (current.boundScopes.clockify !== null && replacement.boundScopes.clockify !== null &&
-            current.boundScopes.clockify !== replacement.boundScopes.clockify) ||
-          (current.boundScopes.jira !== null && replacement.boundScopes.jira !== null &&
-            current.boundScopes.jira !== replacement.boundScopes.jira)
-        ) {
+        if (boundScopesConflict(current.boundScopes, replacement.boundScopes)) {
           return yield* new PlanExpiredError({
             message: "The provider account changed during refresh. Reload this week before confirming."
           })
         }
         const retained = {
           ...replacement,
-          boundScopes: {
-            clockify: current.boundScopes.clockify ?? replacement.boundScopes.clockify,
-            jira: current.boundScopes.jira ?? replacement.boundScopes.jira
-          }
+          boundScopes: mergeBoundScopes(current.boundScopes, replacement.boundScopes)
         }
         yield* Ref.update(
           plans,
@@ -373,8 +372,7 @@ export const layer = Layer.effect(
         })
         return yield* Ref.modify(plans, (held) => {
           const scanned = held.find(({ plan: existing }) =>
-            existing.plan.monday === plan.plan.monday && existing.plan.scope === plan.plan.scope &&
-            existing.plan.day === plan.plan.day && existing.plan.sessionScanAvailable !== false
+            sameSlot(existing.plan, plan.plan) && existing.plan.sessionScanAvailable !== false
           )
           const consumptionOwner = held.find(({ plan: existing }) =>
             existing.plan.monday === plan.plan.monday && existing.plan.sessionScanAvailable !== false
@@ -387,10 +385,7 @@ export const layer = Layer.effect(
             ? plan
             : {
               ...withProjectedConsumption(plan, reconcileConsumption(plan.report, consumptionOwner.plan.consumption)),
-              boundScopes: {
-                clockify: plan.boundScopes.clockify ?? consumptionOwner.plan.boundScopes.clockify,
-                jira: plan.boundScopes.jira ?? consumptionOwner.plan.boundScopes.jira
-              },
+              boundScopes: mergeBoundScopes(plan.boundScopes, consumptionOwner.plan.boundScopes),
               jiraReceiptIssueKeys: consumptionOwner.plan.jiraReceiptIssueKeys
             }
           return [
