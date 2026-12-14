@@ -405,6 +405,121 @@ describe("workspace settings browser acceptance", () => {
     expect(host.textContent).not.toContain("Loading workspace settings")
   })
 
+  const savedTarget: PipelineReleaseTarget = {
+    pluginConnectionId: PluginConnectionId.make("01890f6f-6d6a-7cc0-98d2-000000000091"),
+    pipelineName: "fixture-pipeline",
+    topologyDigest: `sha256:${"a".repeat(64)}`,
+    environments: [{ key: "first", name: "First", firstStage: "Build", lastStage: "Deploy", requiresManualGate: true }]
+  }
+  const settingsWithTarget = {
+    ...settingsReadModel,
+    settings: {
+      ...settingsReadModel.settings,
+      pipeline: { ...settingsReadModel.settings.pipeline, releaseTargets: [savedTarget] }
+    }
+  }
+  const catalogueWithTarget = Schema.decodeUnknownSync(ReleaseTargetCatalog)({
+    complete: true,
+    pipelines: [
+      {
+        pluginConnectionId: "01890f6f-6d6a-7cc0-98d2-000000000091",
+        pipelineName: "fixture-pipeline",
+        displayName: "Fixture delivery",
+        topologyDigest: `sha256:${"a".repeat(64)}`,
+        state: "current",
+        observedAt: null,
+        stages: ["Build", "Deploy"].map((name) => ({ name, actions: [] }))
+      }
+    ]
+  })
+  const deferred = <A,>() => {
+    let reject: (reason: Error) => void = () => undefined
+    let resolve: (value: A) => void = () => undefined
+    const promise = new Promise<A>((onResolve, onReject) => {
+      resolve = onResolve
+      reject = onReject
+    })
+    return { promise, reject, resolve }
+  }
+  const signIn = async () => {
+    await act(async () => sessionControls?.establishSession(Schema.decodeSync(CsrfToken)("a".repeat(64)), session))
+    await act(async () => Promise.resolve())
+  }
+
+  it("tells a loading pipeline catalogue apart from one that failed to load, saved mappings included", async () => {
+    const catalogue = deferred<ReleaseTargetCatalog>()
+    const host = await renderSettingsPage({
+      ...unusedSettingsTransport(() => Promise.resolve(settingsWithTarget)),
+      loadTargetCatalog: () => catalogue.promise
+    })
+    await signIn()
+
+    const status = host.querySelector("#release-targets [role=status]")
+    expect(status?.textContent).toContain("Loading pipeline catalogue")
+    expect(host.textContent).not.toContain("Pipeline catalogue unavailable")
+    expect(host.textContent).not.toContain("Pipeline unavailable")
+
+    await act(async () => {
+      catalogue.reject(new Error("catalogue read failed"))
+      await catalogue.promise.catch(() => undefined)
+    })
+
+    expect(host.querySelector("#release-targets [role=status]")).toBe(status)
+    expect(status?.textContent).toContain("Pipeline catalogue unavailable")
+    expect(host.textContent).toContain("Pipeline unavailable")
+    expect(host.textContent).not.toContain("Loading pipeline catalogue")
+  })
+
+  // Edits a saved range, proves Save starts enabled, then holds a catalogue refresh open.
+  const editThenRefresh = async (refresh: Promise<ReleaseTargetCatalog>) => {
+    const loadTargetCatalog = vi
+      .fn<NonNullable<WorkspaceSettingsTransport["loadTargetCatalog"]>>()
+      .mockResolvedValueOnce(catalogueWithTarget)
+      .mockReturnValueOnce(refresh)
+    const host = await renderSettingsPage({
+      ...unusedSettingsTransport(() => Promise.resolve(settingsWithTarget)),
+      loadTargetCatalog
+    })
+    await signIn()
+    const name = host.querySelector<HTMLInputElement>('input[value="First"]')
+    if (name === null) throw new Error("Expected the saved environment range")
+    await changeInput(name, "First edited")
+    const button = (label: string) =>
+      Array.from(host.querySelectorAll("button")).find((candidate) => candidate.textContent === label)
+    expect(button("Save settings")?.disabled).toBe(false)
+
+    await act(async () => button("Refresh pipeline catalogue")?.click())
+
+    expect(host.textContent).not.toContain("Cannot save release targets")
+    expect(button("Save settings")?.disabled).toBe(true)
+    return { button, host }
+  }
+
+  it("waits for a refreshing catalogue before judging changed targets", async () => {
+    const refresh = deferred<ReleaseTargetCatalog>()
+    const { host } = await editThenRefresh(refresh.promise)
+
+    await act(async () => {
+      refresh.reject(new Error("catalogue read failed"))
+      await refresh.promise.catch(() => undefined)
+    })
+
+    expect(host.textContent).toContain("Cannot save release targets")
+  })
+
+  it("re-enables saving changed targets once the refreshed catalogue loads", async () => {
+    const refresh = deferred<ReleaseTargetCatalog>()
+    const { button, host } = await editThenRefresh(refresh.promise)
+
+    await act(async () => {
+      refresh.resolve(catalogueWithTarget)
+      await refresh.promise
+    })
+
+    expect(host.textContent).not.toContain("Cannot save release targets")
+    expect(button("Save settings")?.disabled).toBe(false)
+  })
+
   it("associates coherent retention errors with each affected field", async () => {
     const host = await mount(
       <SettingsForm

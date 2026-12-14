@@ -176,6 +176,8 @@ export interface SettingsFormProps {
   readonly draft: WorkspaceSettingsV1
   readonly onChange: (draft: WorkspaceSettingsV1) => void
   readonly targetCatalogue?: ReleaseTargetCatalog | null
+  /** Whether a null `targetCatalogue` is still loading rather than unavailable. Defaults to false. */
+  readonly targetCatalogueLoading?: boolean
   readonly targetError?: ReleaseTargetConfigurationError | null
   readonly onRefreshTargetCatalogue?: () => void
 }
@@ -187,6 +189,7 @@ export const SettingsForm = ({
   onChange,
   onRefreshTargetCatalogue = () => {},
   targetCatalogue = null,
+  targetCatalogueLoading = false,
   targetError = null
 }: SettingsFormProps): ReactElement => {
   const disabled = !canEdit
@@ -399,6 +402,7 @@ export const SettingsForm = ({
         />
         <ReleaseTargetsEditor
           catalogue={targetCatalogue}
+          catalogueLoading={targetCatalogueLoading}
           disabled={disabled}
           error={targetError}
           mappings={draft.pipeline.releaseTargets ?? []}
