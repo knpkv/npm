@@ -134,18 +134,12 @@ export const reconcilePrReviewSuggestions = (
   }
 
   const expected = new Map<PrReviewSuggestionId, PrReviewSuggestionReconciliationKind>()
+  // Still reported: present stays present, a dismissed or resolved one reopens. No longer reported:
+  // a present one is resolved, and an already closed one needs no transition.
   for (const [suggestionId, state] of previous) {
-    if (!current.has(suggestionId) && (state === "dismissed" || state === "resolved")) continue
-    expected.set(
-      suggestionId,
-      current.has(suggestionId)
-        ? state === "dismissed" || state === "resolved"
-          ? "reopened"
-          : "still-present"
-        : isPresentState(state)
-        ? "resolved"
-        : "resolved"
-    )
+    const present = isPresentState(state)
+    if (current.has(suggestionId)) expected.set(suggestionId, present ? "still-present" : "reopened")
+    else if (present) expected.set(suggestionId, "resolved")
   }
   for (const suggestionId of current) {
     if (!expected.has(suggestionId)) expected.set(suggestionId, "new")

@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
   type OpenConfluenceSynchronizationTransport,
+  recentSynchronizationCovers,
   useOpenConfluenceSynchronization
 } from "../../src/client/entities/useOpenConfluenceSynchronization.js"
 import type { PluginSynchronizationResult, PluginSynchronizationState } from "../../src/api/plugins.js"
@@ -857,5 +858,54 @@ describe("open Confluence page synchronization", () => {
     await act(async () => root?.render(<Harness onSynchronized={onSynchronized} transport={transport} />))
     await vi.waitFor(() => expect(host.textContent).toBe("failed"))
     expect(transport.synchronize).toHaveBeenCalledOnce()
+  })
+})
+
+describe("recent cross-tab synchronization", () => {
+  const now = 10_000_000
+  const finished = {
+    ownerKey: "this-tab",
+    recordedAt: now - 5_000,
+    sessionExpired: false,
+    state: "synchronized"
+  } satisfies Parameters<typeof recentSynchronizationCovers>[0]["recent"]
+  const covers = (
+    recent: Parameters<typeof recentSynchronizationCovers>[0]["recent"],
+    options: { readonly force?: boolean; readonly requestStartedAt?: number; readonly ownerKey?: string } = {}
+  ) =>
+    recentSynchronizationCovers({
+      recent,
+      recordedAt: now,
+      requestStartedAt: options.requestStartedAt ?? now - 1_000,
+      ownerKey: options.ownerKey ?? "this-tab",
+      force: options.force ?? false
+    })
+
+  it("covers an unforced request within the interval, but never a forced one", () => {
+    expect(covers({ ...finished, state: "synchronized" })).toBe(true)
+    expect(covers({ ...finished, state: "failed" })).toBe(true)
+    expect(covers(finished, { force: true })).toBe(false)
+  })
+
+  it("covers a request made before it was recorded, even past the interval", () => {
+    const old = { ...finished, recordedAt: now - 60_000 }
+    expect(covers(old)).toBe(false)
+    expect(covers(old, { requestStartedAt: now - 120_000 })).toBe(true)
+  })
+
+  it("covers a running synchronization until its fifteen-minute lease lapses, even when forced", () => {
+    expect(covers({ ...finished, state: "syncing", recordedAt: now - 14 * 60_000 }, { force: true })).toBe(true)
+    expect(covers({ ...finished, state: "syncing", recordedAt: now - 15 * 60_000 }, { force: true })).toBe(false)
+  })
+
+  it("ignores a record more than a second in the future", () => {
+    expect(covers({ ...finished, recordedAt: now + 1_000 })).toBe(true)
+    expect(covers({ ...finished, recordedAt: now + 1_001 })).toBe(false)
+  })
+
+  it("ignores an expired session's record unless this owner wrote it", () => {
+    const expired = { ...finished, ownerKey: "other-tab", sessionExpired: true }
+    expect(covers(expired)).toBe(false)
+    expect(covers(expired, { ownerKey: "other-tab" })).toBe(true)
   })
 })

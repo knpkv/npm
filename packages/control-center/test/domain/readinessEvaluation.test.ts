@@ -605,6 +605,21 @@ describe("environment readiness evaluation", () => {
   })
 })
 
+describe("readiness failure severity", () => {
+  // A failed fact blocks readiness when it is required; a failed deployment blocks even when advisory.
+  it("blocks on a failed deployment even though it is advisory", () => {
+    const assessment = assess({ deployment: "failed" })
+    assert.strictEqual(
+      assessment.facts.find(({ definition }) => definition.factId === "deploy.target")?.result,
+      "failed"
+    )
+    const blocksOnDeployment = (blockers: typeof assessment.blockers) =>
+      blockers.some(({ subject }) => subject._tag === "fact" && subject.factId === "deploy.target")
+    assert.isTrue(blocksOnDeployment(assessment.blockers))
+    assert.isFalse(blocksOnDeployment(assess({ deployment: "succeeded" }).blockers))
+  })
+})
+
 describe("readiness stage of each fact kind", () => {
   // Pins the map itself; its keys are checked against every fact kind at compile time.
   it("puts execution in build, deployment in production and the rest in verify", () => {
