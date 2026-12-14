@@ -1,9 +1,10 @@
 /**
  * SSE event stream handler — pushes full app state to the browser.
  *
- * Streams a serialized SsePayload (pull requests, accounts, notifications,
+ * Streams a serialized `SsePayload` (pull requests, accounts, notifications,
  * sandboxes, pending review count, permission prompts) on every state or
- * repo change.
+ * repo change. The payload schema lives in `../sse-payload.ts`, shared with the
+ * browser's `useSSE`.
  *
  * **Mental model**
  *
@@ -14,54 +15,14 @@
  * @module
  */
 import { CacheService, PRService } from "@knpkv/codecommit-core"
-import { AppStatus, CallerIdentities, PullRequest, UnevaluatedPullRequest } from "@knpkv/codecommit-core/Domain.js"
 import { PermissionGateLiveTag } from "@knpkv/codecommit-core/PermissionService/PermissionGateLive.js"
-import { Duration, Effect, Option, Ref, Schedule, Schema, Stream, SubscriptionRef } from "effect"
+import { Duration, Effect, Option, Ref, Schedule, Stream, SubscriptionRef } from "effect"
 import { HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
-import { CodeCommitApi, NotificationResponse, SandboxResponse } from "../Api.js"
+import type { NotificationResponse, SandboxResponse } from "../Api.js"
+import { CodeCommitApi } from "../Api.js"
+import { encodeSsePayload } from "../sse-payload.js"
 import { encodeSandbox } from "./sandbox-live.js"
-
-const AccountState = Schema.Struct({
-  profile: Schema.String,
-  region: Schema.String,
-  enabled: Schema.Boolean
-})
-
-const SsePayload = Schema.Struct({
-  pullRequests: Schema.Array(PullRequest),
-  accounts: Schema.Array(AccountState),
-  // Which accounts are switched on, from the persisted config. Absent means the
-  // config could not be read, and the browser then lists everything rather than
-  // blanking the queue. `accounts` above is a profile-detection snapshot and is
-  // not authoritative for this.
-  enabledProfiles: Schema.optional(Schema.Array(Schema.String)),
-  status: AppStatus,
-  statusDetail: Schema.optional(Schema.String),
-  error: Schema.optional(Schema.String),
-  lastUpdated: Schema.optional(Schema.Date),
-  currentUser: Schema.optional(Schema.String),
-  // Per-account caller identity, keyed by profile. Absent until the first refresh resolves.
-  callerIdentities: Schema.optional(CallerIdentities),
-  // Pull requests the last refresh kept from cache because their approval rules failed to evaluate.
-  unevaluatedPullRequests: Schema.optional(Schema.Array(UnevaluatedPullRequest)),
-  unreadNotificationCount: Schema.Number,
-  notifications: Schema.Struct({
-    items: Schema.Array(NotificationResponse),
-    nextCursor: Schema.optional(Schema.Number)
-  }),
-  sandboxes: Schema.Array(SandboxResponse),
-  permissionPrompt: Schema.optional(Schema.Struct({
-    id: Schema.String,
-    operation: Schema.String,
-    category: Schema.String,
-    context: Schema.String
-  })),
-  /** Reads waiting for an answer in this process, with the first three contexts, while one is shown. */
-  pendingReads: Schema.optional(Schema.Struct({ count: Schema.Number, contexts: Schema.Array(Schema.String) }))
-})
-
-const encode = Schema.encodeEffect(SsePayload)
 
 const encoder = new TextEncoder()
 
@@ -135,7 +96,7 @@ export const EventsLive = HttpApiBuilder.group(CodeCommitApi, "events", (handler
         const pendingPrompt = yield* permGate.getFirstPending()
         const pendingReads = pendingPrompt?.category === "read" ? yield* permGate.pendingOf("read", 3) : undefined
 
-        const payload = yield* encode({
+        const payload = yield* encodeSsePayload({
           accounts: prState.accounts,
           ...(Option.isSome(enabledProfiles) && { enabledProfiles: [...enabledProfiles.value] }),
           status: prState.status,
@@ -153,7 +114,7 @@ export const EventsLive = HttpApiBuilder.group(CodeCommitApi, "events", (handler
           pendingReads
         })
 
-        return encoder.encode(`data: ${JSON.stringify(payload)}\n\n`)
+        return encoder.encode(`data: ${payload}\n\n`)
       }).pipe(
         Effect.catch((cause) =>
           Effect.logWarning("SSE payload failed", cause).pipe(

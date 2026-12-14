@@ -1,9 +1,10 @@
 import { describe, expect, it } from "@effect/vitest"
 import { approvalOf, PullRequest } from "@knpkv/codecommit-core/Domain.js"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { decodeSseState } from "../src/client/hooks/useSSE.js"
 import { queuePullRequests } from "../src/client/utils/queuePullRequests.js"
 import { CachedPullRequestResponse } from "../src/server/Api.js"
+import { encodeSsePayload, SsePayload } from "../src/server/sse-payload.js"
 
 describe("SSE sandbox coordinates", () => {
   it("preserves the sandbox region from the wire snapshot", () => {
@@ -196,4 +197,91 @@ describe("SSE unevaluated pull requests", () => {
 
     expect(state.unevaluatedPullRequests).toEqual(unevaluatedPullRequests)
   })
+})
+
+describe("SSE payload contract", () => {
+  // Every key the server's schema declares, so a field added there fails to compile here until set.
+  const everyField = {
+    pullRequests: [{
+      id: "44",
+      title: "Everything set",
+      author: "reviewer",
+      repositoryName: "payments",
+      creationDate: new Date("2026-08-01T00:00:00.000Z"),
+      lastModifiedDate: new Date("2026-08-02T00:00:00.000Z"),
+      link: "https://example.invalid/pr/44",
+      account: { profile: "alpha", region: "eu-west-1" },
+      status: "OPEN",
+      sourceBranch: "feature",
+      destinationBranch: "main",
+      isMergeable: true,
+      isApproved: false,
+      approvedBy: [],
+      commentedBy: []
+    }],
+    accounts: [{ profile: "alpha", region: "eu-west-1", enabled: true }],
+    enabledProfiles: ["alpha"],
+    status: "loading",
+    statusDetail: "Refreshing alpha",
+    error: "Last refresh failed",
+    lastUpdated: new Date("2026-08-03T00:00:00.000Z"),
+    currentUser: "reviewer",
+    callerIdentities: { beta: { _tag: "Unresolved", reason: { _tag: "CredentialsUnavailable" } } },
+    unevaluatedPullRequests: [{
+      profile: "alpha",
+      region: "eu-west-1",
+      pullRequestId: "8",
+      repositoryName: "payments",
+      message: "EvaluatePullRequestApprovalRules failed for pull request 8: not authorized"
+    }],
+    unreadNotificationCount: 1,
+    notifications: {
+      items: [{
+        id: 5,
+        pullRequestId: "44",
+        awsAccountId: "123456789012",
+        type: "new_pr",
+        title: "New pull request",
+        profile: "alpha",
+        repositoryName: "payments",
+        accountRegion: "eu-west-1",
+        message: "Everything set",
+        createdAt: "2026-08-03T00:00:00.000Z",
+        read: 0
+      }],
+      nextCursor: 5
+    },
+    sandboxes: [{
+      id: "sandbox-1",
+      pullRequestId: "44",
+      awsAccountId: "123456789012",
+      region: "eu-west-1",
+      repositoryName: "payments",
+      sourceBranch: "feature",
+      containerId: null,
+      port: null,
+      status: "running",
+      statusDetail: null,
+      logs: null,
+      error: null,
+      createdAt: "2026-08-03T00:00:00.000Z",
+      lastActivityAt: "2026-08-03T00:00:00.000Z"
+    }],
+    permissionPrompt: { id: "prompt-1", operation: "GetPullRequest", category: "read", context: "payments #44" },
+    pendingReads: { count: 1, contexts: ["payments #44"] }
+  } satisfies { readonly [K in keyof typeof SsePayload.Encoded]-?: (typeof SsePayload.Encoded)[K] }
+
+  it.effect("brings every field the server writes into the browser's app state", () =>
+    Effect.gen(function*() {
+      const sent = yield* Schema.decodeEffect(SsePayload)(everyField)
+      const state = decodeSseState(yield* encodeSsePayload(sent))
+
+      expect(Object.keys(state).sort()).toEqual(Object.keys(SsePayload.fields).sort())
+      expect(state).toEqual(sent)
+      expect(state.lastUpdated).toEqual(sent.lastUpdated)
+      expect(state.pullRequests[0]).toBeInstanceOf(PullRequest)
+      expect(state.pullRequests[0]?.creationDate).toEqual(sent.pullRequests[0]?.creationDate)
+      expect(state.notifications).toEqual(sent.notifications)
+      expect(state.sandboxes).toEqual(sent.sandboxes)
+    }))
 })

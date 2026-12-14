@@ -579,9 +579,10 @@ When writing Effect code:
   failure path, or those views dead-end. Enablement is always the persisted
   config, never `AppState.accounts`, which is a profile-detection snapshot and
   is empty without a readable `~/.aws/config`; the browser gets it as the SSE
-  payload's `enabledProfiles`, which the client's own wire schema in `useSSE.ts`
-  must decode — it is a separate schema from the server's, and a field missing
-  there is silently dropped. Distinguish "not known" from "none enabled":
+  payload's `enabledProfiles`. Server and browser share one payload schema in
+  `codecommit-web/src/server/sse-payload.ts`; `useSSE.ts` still copies each
+  optional field into app state by hand, and `test/useSSE.test.ts` checks that
+  none is left behind. Distinguish "not known" from "none enabled":
   absent or `undefined` lists everything rather than blanking the queue, an
   empty set hides everything. At publication time the config is re-read after
   the cache read, so long-running work does not filter with the set it opened
