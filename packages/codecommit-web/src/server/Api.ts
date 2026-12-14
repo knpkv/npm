@@ -16,9 +16,9 @@
  *
  * @module
  */
+import { CachedPullRequest } from "@knpkv/codecommit-core/CacheService/repos/PullRequestRepo/internal.js"
 import {
   Account,
-  ApprovalUnknownTag,
   AwsProfileName,
   AwsRegion,
   PRCommentLocationJson,
@@ -32,7 +32,7 @@ import { ReviewKind, ReviewProfileConfig, reviewProfileSkillLimit } from "@knpkv
 import { WeeklyStats } from "@knpkv/codecommit-core/StatsService/WeeklyStats.js"
 import { BackendStatus, DecisionState, RelayBackendId, SessionInfo } from "@knpkv/relay"
 import { ReviewHistoryFailureReason, ReviewSeverity } from "@knpkv/review"
-import { Schema } from "effect"
+import { Schema, Struct } from "effect"
 import {
   HttpApi,
   HttpApiEndpoint,
@@ -93,29 +93,32 @@ export class OwnerSessionAuth extends HttpApiMiddleware.Service<OwnerSessionAuth
   }
 ) {}
 
-// Cached PR schema (flat row from SQLite)
-export const CachedPullRequestResponse = Schema.Struct({
-  id: Schema.String,
-  awsAccountId: Schema.String,
-  accountProfile: Schema.String,
-  accountRegion: Schema.String,
-  title: Schema.String,
-  description: Schema.NullOr(Schema.String),
-  author: Schema.String,
-  repositoryName: Schema.String,
-  creationDate: Schema.String,
-  lastModifiedDate: Schema.String,
-  status: Schema.String,
-  sourceBranch: Schema.String,
-  destinationBranch: Schema.String,
-  isMergeable: Schema.Number,
-  isApproved: Schema.Number,
-  /** Set when the last evaluation failed: `isApproved` is then only the last known value. */
-  approvalUnknownReason: Schema.optionalKey(Schema.NullOr(ApprovalUnknownTag)),
-  commentCount: Schema.NullOr(Schema.Number),
-  link: Schema.String,
-  fetchedAt: Schema.String
-})
+/**
+ * A cached pull request as the search endpoint sends it: core's cache row in its stored form, trimmed
+ * to the fields this endpoint returns. Deriving it keeps the two from drifting apart. When
+ * `approvalUnknownReason` is set, the last evaluation failed and `isApproved` is only the last known value.
+ */
+export const CachedPullRequestResponse = CachedPullRequest.mapFields(Struct.pick([
+  "id",
+  "awsAccountId",
+  "accountProfile",
+  "accountRegion",
+  "title",
+  "description",
+  "author",
+  "repositoryName",
+  "creationDate",
+  "lastModifiedDate",
+  "status",
+  "sourceBranch",
+  "destinationBranch",
+  "isMergeable",
+  "isApproved",
+  "approvalUnknownReason",
+  "commentCount",
+  "link",
+  "fetchedAt"
+])).mapFields(Struct.map(Schema.toEncoded))
 
 const PullRequestDiffFileResponse = Schema.Struct({
   index: Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
