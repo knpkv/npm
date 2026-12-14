@@ -1,5 +1,6 @@
 /** @effect-diagnostics strictEffectProvide:skip-file */
 
+import * as codecommit from "@distilled.cloud/aws/codecommit"
 import * as AwsErrors from "@distilled.cloud/aws/Errors"
 import { describe, expect, it } from "@effect/vitest"
 import { Cause, Effect, Exit, Layer, Option, Ref, Schema, Stream, SubscriptionRef } from "effect"
@@ -74,6 +75,15 @@ const staleOpen = (row: CachedPullRequest): StaleOpen => ({
   approvalObservationSeq: row.approvalObservationSeq
 })
 type StaleOpen = Effect.Success<ReturnType<PullRequestRepoContract["findStaleOpen"]>>[number]
+
+// A listing that failed with this provider error.
+const listingFailure = (cause: unknown): AwsApiError =>
+  new AwsApiError({
+    operation: "getPullRequests",
+    profile: AwsProfileName.make("test-profile"),
+    region: AwsRegion.make("us-east-1"),
+    cause
+  })
 
 describe("fetchAndUpsertPRs", () => {
   it.effect("keeps an identity's earlier lookup failure when its refresh then fails authentication", () =>
@@ -290,6 +300,102 @@ describe("fetchAndUpsertPRs", () => {
       expect((yield* SubscriptionRef.get(state)).callerIdentities?.["test-profile"])
         .toEqual(expected === "resolved" ? resolved : expected)
     }))
+
+  // Whether a failed listing signs the account out is decided by the error's type, never by words in its
+  // text: a repository named after credentials, or an unknown error code outside the credential tags, keeps
+  // the identity; credentials the provider rejects, by type or by wire tag, sign it out.
+  it.effect.each<[string, AwsApiError | AwsCredentialError, "signed out" | "kept"]>([
+    [
+      "credentials the provider could not load",
+      new AwsCredentialError({
+        profile: AwsProfileName.make("test-profile"),
+        region: AwsRegion.make("us-east-1"),
+        cause: new Error("Token is expired. To refresh this SSO session run aws sso login")
+      }),
+      "signed out"
+    ],
+    [
+      "an expired session",
+      listingFailure(
+        new AwsErrors.ExpiredTokenException({ message: "The security token included in the request is expired" })
+      ),
+      "signed out"
+    ],
+    [
+      "a rejected session the provider client does not know",
+      listingFailure(
+        new AwsErrors.UnknownAwsError({
+          errorTag: "InvalidClientTokenId",
+          errorData: undefined,
+          message: "The security token included in the request is invalid."
+        })
+      ),
+      "signed out"
+    ],
+    [
+      "a missing grant",
+      listingFailure(new AwsErrors.AccessDeniedException({ message: "User is not authorized to perform this action" })),
+      "kept"
+    ],
+    [
+      "a missing repository whose name mentions credentials",
+      listingFailure(
+        new codecommit.RepositoryDoesNotExistException({ message: "credentials-rotation does not exist" })
+      ),
+      "kept"
+    ],
+    [
+      "an unknown error code naming an unauthorized call",
+      listingFailure(
+        new AwsErrors.UnknownAwsError({
+          errorTag: "UnauthorizedOperation",
+          errorData: undefined,
+          message: "UnauthorizedOperation"
+        })
+      ),
+      "kept"
+    ]
+  ])(
+    "decides from the error's type whether a listing that fails with %s signs the account out",
+    ([, failure, expected]) =>
+      Effect.gen(function*() {
+        const resolved: CallerIdentityState = {
+          _tag: "Resolved",
+          accountId: "123456789012",
+          arn: "arn:aws:sts::123456789012:assumed-role/R/alice",
+          username: "alice"
+        }
+        const state = yield* SubscriptionRef.make<AppState>(seeded({ "test-profile": resolved }))
+        const account = Schema.decodeSync(AccountConfig)({
+          profile: "test-profile",
+          regions: ["us-east-1"],
+          enabled: true
+        })
+        const dependencies = Layer.mergeAll(
+          Layer.mock(AwsClient, { getPullRequests: () => Stream.fail(failure) }),
+          Layer.mock(PullRequestRepo, {
+            observe: () => Effect.succeed(1),
+            findStaleOpen: () => Effect.succeed([]),
+            findClosedWithUnknownApprovers: () => Effect.succeed([]),
+            propagateRepoAccountId: () => Effect.void
+          }),
+          Layer.mock(NotificationRepo, { addSystem: () => Effect.void }),
+          Layer.mock(SubscriptionRepo, {})
+        )
+        yield* fetchAndUpsertPRs({
+          state,
+          enabledAccounts: [account],
+          accountIdMap: new Map([["test-profile", "123456789012"]]),
+          subscribedRef: yield* Ref.make(new Set<string>()),
+          currentUser: "alice",
+          identityGeneration: 1,
+          staleThreshold: "2026-08-03T00:00:00Z"
+        }).pipe(Effect.provide(dependencies))
+        expect((yield* SubscriptionRef.get(state)).callerIdentities?.["test-profile"]).toEqual(
+          expected === "kept" ? resolved : { _tag: "Unresolved", reason: { _tag: "RefreshAuthFailed" } }
+        )
+      })
+  )
 
   it.effect.each([
     ["a credential failure", "credential"],

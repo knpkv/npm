@@ -125,8 +125,6 @@ export const fetchAndUpsertPRs = (params: {
                     region,
                     cause: causeStr
                   })
-                  const isAuthError = isAuthFailure(error) ||
-                    /ExpiredToken|Unauthorized|AuthFailure|credentials/i.test(causeStr)
                   return Stream.fromEffectDrain(
                     Effect.gen(function*() {
                       yield* Ref.update(successfullyFetchedScopes, (scopes) => {
@@ -142,8 +140,7 @@ export const fetchAndUpsertPRs = (params: {
                         deduplicate: true
                         // ast-grep-ignore: no-silent-catch-all -- follow-up: silent fallback; fail with a typed error, log it, or mark it best-effort
                       }).pipe(Effect.catch(() => Effect.void))
-                      // Typed first (credential failure, or a provider auth error), with the older text match as fallback.
-                      if (isAuthError) yield* markAuthFailed(account.profile)
+                      if (isAuthFailure(error)) yield* markAuthFailed(account.profile)
                     })
                   )
                 })
