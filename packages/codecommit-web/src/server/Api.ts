@@ -17,6 +17,8 @@
  * @module
  */
 import { CachedPullRequest } from "@knpkv/codecommit-core/CacheService/repos/PullRequestRepo/internal.js"
+// The ConfigService index pulls server-only modules; this file is also bundled for the browser.
+import { SandboxConfig } from "@knpkv/codecommit-core/ConfigService/internal.js"
 import {
   Account,
   AwsProfileName,
@@ -601,20 +603,12 @@ export class EventsGroup extends HttpApiGroup.make("events")
 {}
 
 // Config endpoints
-const VolumeMount = Schema.Struct({
-  hostPath: Schema.String,
-  containerPath: Schema.String,
-  readonly: Schema.Boolean
-})
-
-const SandboxSettingsResponse = Schema.Struct({
-  image: Schema.String,
-  extensions: Schema.Array(Schema.String),
-  setupCommands: Schema.Array(Schema.String),
-  env: Schema.Record(Schema.String, Schema.String),
-  volumeMounts: Schema.Array(VolumeMount),
-  cloneDepth: Schema.Number
-})
+/**
+ * Sandbox settings exactly as core stores them: every field required, with core's checks (such as a
+ * non-negative integer clone depth). The save payload uses it too, so a value core could not load back
+ * is refused before anything is written.
+ */
+const SandboxSettingsResponse = Schema.toType(SandboxConfig)
 
 const ReviewProfileResponse = RelayReviewProfile
 
@@ -678,7 +672,8 @@ const ConfigSavePayload = Schema.Struct({
   ),
   autoDetect: Schema.Boolean,
   autoRefresh: Schema.Boolean,
-  refreshIntervalSeconds: Schema.Number,
+  /** Finite: JSON writes NaN and Infinity as null, which core cannot load back. */
+  refreshIntervalSeconds: Schema.Finite,
   review: Schema.optional(ReviewSettingsResponse),
   sandbox: Schema.optional(SandboxSettingsResponse)
 })
