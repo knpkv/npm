@@ -12,6 +12,11 @@
  * Builtin operations cover reads (getPullRequests, listBranches, etc.)
  * and writes (createPullRequest, updatePullRequestTitle, and approval
  * rule CRUD: createApprovalRule, updateApprovalRule, deleteApprovalRule).
+ * Each entry is one decision a gate asks for. The provider calls a listing
+ * makes for every pull request (approval evaluation, approver states,
+ * merge conflicts) are steps of `getPullRequests` and follow its setting.
+ * Gates take {@link BuiltinOperation}, so a call site cannot name an
+ * operation the registry lacks.
  *
  * **Common tasks**
  *
@@ -34,11 +39,8 @@ const BuiltinOperations = {
   listRepositories: op("read", "List all repositories"),
   getRepository: op("read", "Get repository identity"),
   listPullRequests: op("read", "List PR IDs for a repo"),
-  getPullRequests: op("read", "Fetch PR details"),
+  getPullRequests: op("read", "List PRs with approval, approvers and merge status"),
   getPullRequest: op("read", "Single PR detail"),
-  evaluatePullRequestApprovalRules: op("read", "Check approval status"),
-  getPullRequestApprovalStates: op("read", "Get who approved"),
-  getMergeConflicts: op("read", "Check merge conflicts"),
   getCommentsForPullRequest: op("read", "Fetch PR comments"),
   listBranches: op("read", "List branches"),
   getDifferences: op("read", "Diff stats"),

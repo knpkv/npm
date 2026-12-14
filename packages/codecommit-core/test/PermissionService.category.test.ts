@@ -49,7 +49,7 @@ describe("PermissionService.setCategory", () => {
         yield* permissions.setCategory("read", "always_allow")
 
         expect(yield* permissions.check("getCallerIdentity")).toBe("always_allow")
-        expect(yield* permissions.check("evaluatePullRequestApprovalRules")).toBe("always_allow")
+        expect(yield* permissions.check("getBlob")).toBe("always_allow")
         expect(yield* permissions.check("createPullRequest")).toBe("allow")
         const saved = JSON.parse(yield* fs.readFileString(path.join(home, ".codecommit", "permissions.json")))
         expect(saved.permissions.getPullRequests).toBe("always_allow")

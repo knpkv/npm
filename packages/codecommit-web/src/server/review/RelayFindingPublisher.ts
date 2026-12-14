@@ -2,7 +2,7 @@
 import { AwsApiError, PermissionDeniedError } from "@knpkv/codecommit-core/Errors.js"
 import { AuditLogRepo, type NewAuditLogEntry } from "@knpkv/codecommit-core/PermissionService/AuditLog.js"
 import { PermissionService } from "@knpkv/codecommit-core/PermissionService/index.js"
-import { getOperationMeta } from "@knpkv/codecommit-core/PermissionService/operations.js"
+import { type BuiltinOperation, getOperationMeta } from "@knpkv/codecommit-core/PermissionService/operations.js"
 import { PermissionGate, PermissionPrompt } from "@knpkv/codecommit-core/PermissionService/PermissionGate.js"
 import * as ReviewClient from "@knpkv/codecommit-core/ReviewClient.js"
 import { Clock, Context, Effect, Exit, Random } from "effect"
@@ -22,7 +22,7 @@ export class RelayFindingPublisher extends Context.Service<
   RelayFindingPublisherService
 >()("@knpkv/codecommit-web/RelayFindingPublisher") {}
 
-const operation = "postPullRequestComment"
+const operation: BuiltinOperation = "postPullRequestComment"
 
 const publicationContext = (action: FindingCommentAction): string =>
   `Post Relay finding to ${action.target.account.profile}/${action.target.account.region}/${action.target.repositoryName} PR #${action.target.pullRequestId}`
