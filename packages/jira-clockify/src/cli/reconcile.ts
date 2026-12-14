@@ -9,10 +9,10 @@
  *
  * @module
  */
-import { Console, Data, Effect, Option, Runtime } from "effect"
+import { Console, Data, Effect, Option, Runtime, Schema } from "effect"
 import { Argument as Args, Command, Flag as Options, Prompt } from "effect/cli"
 import * as Terminal from "effect/Terminal"
-import type { AttributionSignal, CreditedSpan, SessionProposal } from "../agent/sessions.js"
+import { type AttributionSignal, type CreditedSpan, type SessionProposal, SupportedAgent } from "../agent/sessions.js"
 import { ClockifyAuth } from "../services/ClockifyAuth.js"
 import { ConfigService } from "../services/ConfigService.js"
 import { isOwnedByMe, type IssueFact, IssueFacts } from "../services/IssueFacts.js"
@@ -88,9 +88,6 @@ const sign = (n: number): string => (n > 0 ? `+${formatDuration(n)}` : n < 0 ? `
 // Agent mode
 // ---------------------------------------------------------------------------
 
-/** Coding Agents whose sessions jcf can read. Codex records no git branch — see the spec. */
-const SUPPORTED_AGENTS: ReadonlyArray<string> = ["claude"]
-
 /** Wrong arguments, not a failed operation. Fails the command so a script sees a non-zero exit. */
 export class ReconcileUsageError extends Data.TaggedError("ReconcileUsageError")<{
   readonly message: string
@@ -146,10 +143,10 @@ export const resolveAgentMode = (options: AgentModeInput): AgentModeResolution =
         "as evidence for both sides at once. Use: jcf sync reconcile --agent claude"
     }
   }
-  if (!SUPPORTED_AGENTS.includes(options.agent)) {
+  if (!Schema.is(SupportedAgent)(options.agent)) {
     return {
       _tag: "UsageError",
-      message: `Unsupported agent "${options.agent}". Supported: ${SUPPORTED_AGENTS.join(", ")}.`
+      message: `Unsupported agent "${options.agent}". Supported: ${SupportedAgent.literals.join(", ")}.`
     }
   }
   return { _tag: "Agent", agent: options.agent }

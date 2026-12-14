@@ -26,11 +26,11 @@
  *
  * @module
  */
-import { Console, Data, Effect, Option, Runtime, Schedule } from "effect"
+import { Console, Data, Effect, Option, Runtime, Schedule, Schema } from "effect"
 import { Argument as Args, Command, Flag as Options } from "effect/cli"
 import * as Clock from "effect/Clock"
 import * as Duration from "effect/Duration"
-import type { SessionProposal } from "../agent/sessions.js"
+import { type SessionProposal, SupportedAgent } from "../agent/sessions.js"
 import { decideWatchWrites, type HeldProposal, SETTLE_GRACE_SECONDS } from "../agent/watch.js"
 import { ConfigService } from "../services/ConfigService.js"
 import { isOwnedByMe, type IssueFact, IssueFacts } from "../services/IssueFacts.js"
@@ -49,9 +49,6 @@ import {
 import { fetchTicketByKey } from "./fetchTicket.js"
 import * as WatchLease from "./watchLease.js"
 import * as WriterGuard from "./writerGuard.js"
-
-/** Coding Agents whose sessions jcf can watch. Matches `reconcile --agent`. */
-const SUPPORTED_AGENTS: ReadonlyArray<string> = ["claude"]
 
 /**
  * How often to look, in seconds.
@@ -514,8 +511,8 @@ export const watch = Command.make(
   ({ agent, dryRun, interval }) =>
     Effect.gen(function*() {
       const name = Option.isSome(agent) ? agent.value : "claude"
-      if (!SUPPORTED_AGENTS.includes(name)) {
-        const message = `Unsupported agent "${name}". Supported: ${SUPPORTED_AGENTS.join(", ")}.`
+      if (!Schema.is(SupportedAgent)(name)) {
+        const message = `Unsupported agent "${name}". Supported: ${SupportedAgent.literals.join(", ")}.`
         yield* Console.error(message)
         return yield* new WatchUsageError({ message })
       }

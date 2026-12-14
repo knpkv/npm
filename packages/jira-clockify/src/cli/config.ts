@@ -4,11 +4,11 @@
  * @module
  */
 import { ClockifyApiClient } from "@knpkv/clockify-api-client"
-import { Console, Effect, Path, Record as EffectRecord } from "effect"
+import { Console, Effect, Path, Record as EffectRecord, Schema } from "effect"
 import { Argument as Args, Command, Flag as Options, Prompt } from "effect/cli"
 import { isTicketKey } from "../agent/sessions.js"
 import { ClockifyAuth } from "../services/ClockifyAuth.js"
-import { ConfigService, defaultJcfConfig, type JcfConfig } from "../services/ConfigService.js"
+import { ConfigService, defaultJcfConfig, type JcfConfig, SessionOwnership } from "../services/ConfigService.js"
 import { CommandFailed } from "./CommandFailed.js"
 
 // ---------------------------------------------------------------------------
@@ -274,11 +274,11 @@ const configSetDwell = Command.make(
 
 const configSetOwnership = Command.make(
   "ownership",
-  { mode: Args.String("assigned|any") },
+  { mode: Args.String(SessionOwnership.literals.join("|")) },
   ({ mode }) =>
     Effect.gen(function*() {
       const cfg = yield* ConfigService
-      if (mode !== "assigned" && mode !== "any") {
+      if (!Schema.is(SessionOwnership)(mode)) {
         yield* Console.log("Provide `assigned` (only your own tickets) or `any`.")
         return
       }
@@ -365,32 +365,33 @@ const configReset = Command.make(
     })
 )
 
-const configSet = Command.make(
-  "set",
-  {},
-  () =>
-    Console.log(
-      "Config set: project, billable, jql, session-root, session-ticket, idle-cap, dwell, ownership, mine, session-ignore"
-    )
-).pipe(
+/** What `jcf config set` or `unset` prints when run bare: the names of the settings it takes. */
+const listSettings = (verb: string, subcommands: ReadonlyArray<{ readonly name: string }>) =>
+  Console.log(`Config ${verb}: ${subcommands.map((subcommand) => subcommand.name).join(", ")}`)
+
+const configSetSubcommands = [
+  configSetProject.pipe(Command.withDescription("Choose the default Clockify project")),
+  configSetBillable.pipe(Command.withDescription("Choose whether new entries are billable by default")),
+  configSetJql.pipe(Command.withDescription("Set the Jira query that lists your issues")),
+  configSetSessionRoot,
+  configSetSessionTicket,
+  configSetIdleCap,
+  configSetDwell,
+  configSetOwnership,
+  configSetMine,
+  configSetSessionIgnore
+]
+
+const configSet = Command.make("set", {}, () => listSettings("set", configSetSubcommands)).pipe(
   Command.withDescription("Change one setting"),
-  Command.withSubcommands([
-    configSetProject.pipe(Command.withDescription("Choose the default Clockify project")),
-    configSetBillable.pipe(Command.withDescription("Choose whether new entries are billable by default")),
-    configSetJql.pipe(Command.withDescription("Set the Jira query that lists your issues")),
-    configSetSessionRoot,
-    configSetSessionTicket,
-    configSetIdleCap,
-    configSetDwell,
-    configSetOwnership,
-    configSetMine,
-    configSetSessionIgnore
-  ])
+  Command.withSubcommands(configSetSubcommands)
 )
 
-const configUnset = Command.make("unset", {}, () => Console.log("Config unset: session-ignore")).pipe(
+const configUnsetSubcommands = [configUnsetSessionIgnore]
+
+const configUnset = Command.make("unset", {}, () => listSettings("unset", configUnsetSubcommands)).pipe(
   Command.withDescription("Clear one setting"),
-  Command.withSubcommands([configUnsetSessionIgnore])
+  Command.withSubcommands(configUnsetSubcommands)
 )
 
 // ---------------------------------------------------------------------------
