@@ -207,6 +207,18 @@ describe("~/.jcf/config.json", () => {
       .toStrictEqual({ defaultBillable: false })
   })
 
+  // JSON may name a key "__proto__". It stays an ordinary entry of the map it is in, and no shared prototype changes.
+  it("keeps a \"__proto__\" key as an own entry without touching Object.prototype", () => {
+    const parsed = parseConfigPatch(
+      "{\"projectMap\":{\"__proto__\":\"clockify-project\"},\"sessionTicketMap\":{\"__proto__\":\"PROJ-1\"}}"
+    )
+    expect(Object.entries(parsed.projectMap ?? {})).toEqual([["__proto__", "clockify-project"]])
+    expect(Object.entries(parsed.sessionTicketMap ?? {})).toEqual([["__proto__", "PROJ-1"]])
+    expect(Object.getPrototypeOf(parsed.sessionTicketMap)).toBe(Object.prototype)
+    expect(Object.getOwnPropertyNames(Object.prototype)).not.toContain("PROJ-1")
+    expect(Object.getOwnPropertyNames(Object.prototype)).not.toContain("clockify-project")
+  })
+
   it("reads a file that is not an object as no settings", () => {
     for (const content of ["[]", "null", "42", "\"text\""]) {
       expect(parseConfigPatch(content)).toStrictEqual({})

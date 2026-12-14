@@ -213,7 +213,7 @@ const StoredConfig = Schema.Struct(
     sessionOwnership: lenient(SessionOwnership),
     sessionOwnershipOverrides: lenient(IssueKeys),
     sessionIgnoredTickets: lenient(IssueKeys)
-  } satisfies { readonly [Field in keyof JcfConfig]: Schema.Top }
+  } satisfies { readonly [Field in keyof JcfConfig]-?: Schema.Top }
 )
 
 const decodeStoredConfig = Schema.decodeUnknownOption(StoredConfig)
