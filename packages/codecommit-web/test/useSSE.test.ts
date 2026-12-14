@@ -6,31 +6,39 @@ import { queuePullRequests } from "../src/client/utils/queuePullRequests.js"
 import { CachedPullRequestResponse } from "../src/server/Api.js"
 import { encodeSsePayload, SsePayload } from "../src/server/sse-payload.js"
 
+const sandboxSnapshot = (status: string): string =>
+  JSON.stringify({
+    pullRequests: [],
+    accounts: [],
+    status: "idle",
+    sandboxes: [{
+      id: "sandbox-1",
+      pullRequestId: "42",
+      awsAccountId: "123456789012",
+      region: "eu-west-1",
+      repositoryName: "payments",
+      sourceBranch: "feature",
+      containerId: null,
+      port: null,
+      status,
+      statusDetail: null,
+      logs: null,
+      error: null,
+      createdAt: "2026-08-01T00:00:00.000Z",
+      lastActivityAt: "2026-08-01T00:00:00.000Z"
+    }]
+  })
+
 describe("SSE sandbox coordinates", () => {
   it("preserves the sandbox region from the wire snapshot", () => {
-    const state = decodeSseState(JSON.stringify({
-      pullRequests: [],
-      accounts: [],
-      status: "idle",
-      sandboxes: [{
-        id: "sandbox-1",
-        pullRequestId: "42",
-        awsAccountId: "123456789012",
-        region: "eu-west-1",
-        repositoryName: "payments",
-        sourceBranch: "feature",
-        containerId: null,
-        port: null,
-        status: "running",
-        statusDetail: null,
-        logs: null,
-        error: null,
-        createdAt: "2026-08-01T00:00:00.000Z",
-        lastActivityAt: "2026-08-01T00:00:00.000Z"
-      }]
-    }))
+    const state = decodeSseState(sandboxSnapshot("running"))
 
     expect(state.sandboxes?.[0]?.region).toBe("eu-west-1")
+  })
+
+  // The views take core's sandbox status without a runtime guard, so a status outside it must stop at decoding.
+  it("rejects a sandbox status core does not define", () => {
+    expect(() => decodeSseState(sandboxSnapshot("paused"))).toThrow()
   })
 })
 

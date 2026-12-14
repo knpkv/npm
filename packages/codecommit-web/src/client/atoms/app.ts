@@ -14,7 +14,7 @@ import type * as Domain from "@knpkv/codecommit-core/Domain.js"
 import * as Effect from "effect/Effect"
 import type { HttpApiClient } from "effect/http-api"
 import * as Atom from "effect/reactivity/Atom"
-import type { CodeCommitApi } from "../../server/Api.js"
+import type { CodeCommitApi, SandboxResponse } from "../../server/Api.js"
 import { ApiClient } from "./runtime.js"
 
 /**
@@ -34,22 +34,8 @@ export interface NotificationItem {
   readonly read: number
 }
 
-export interface SandboxItem {
-  readonly id: string
-  readonly pullRequestId: string
-  readonly awsAccountId: string
-  readonly repositoryName: string
-  readonly region: string | null
-  readonly sourceBranch: string
-  readonly containerId: string | null
-  readonly port: number | null
-  readonly status: string
-  readonly statusDetail: string | null
-  readonly logs: string | null
-  readonly error: string | null
-  readonly createdAt: string
-  readonly lastActivityAt: string
-}
+/** A sandbox as the event stream decodes it: the server's sandbox response, status included. */
+export type SandboxItem = typeof SandboxResponse.Type
 
 export interface AppState {
   readonly pullRequests: ReadonlyArray<Domain.PullRequest>
