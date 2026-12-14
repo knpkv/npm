@@ -13,7 +13,14 @@
  *
  * @module
  */
-import { type Agent, failureCovers, type LimitReading, type LimitSnapshot, type UnknownReason } from "../core/Model.js"
+import {
+  type Agent,
+  failureCovers,
+  isWholeAgentFailure,
+  type LimitReading,
+  type LimitSnapshot,
+  type UnknownReason
+} from "../core/Model.js"
 import type { LimitSeries } from "../shared/contracts.js"
 import { describeReason, formatInstant, formatProjectedTime } from "./format.js"
 import { type Projection, projectWindow } from "./projection.js"
@@ -68,7 +75,7 @@ export const windowName = (window: {
   readonly label: string
   readonly windowMinutes: number | null
 }): string | null => {
-  if (window.label === "*") return null
+  if (isWholeAgentFailure(window)) return null
   if (window.agent === "claude") {
     if (window.label === "five_hour") return "5-hour"
     if (window.label === "seven_day") return "Weekly"
@@ -91,7 +98,7 @@ export const fullWindowName = (window: {
   readonly label: string
   readonly windowMinutes: number | null
 }): string => {
-  if (window.label === "*") return `${agentName(window.agent)} limits`
+  if (isWholeAgentFailure(window)) return `${agentName(window.agent)} limits`
   return `${agentName(window.agent)} ${windowName(window) ?? `allowance ${window.label}`}`
 }
 
@@ -224,11 +231,11 @@ export const summarizeLimits = (
   const groups = agents.flatMap((agent): ReadonlyArray<AgentLimits> => {
     const own = latest.filter((snapshot) => snapshot.agent === agent)
     if (own.length === 0) return []
-    const failure = own.find((snapshot) => snapshot.label === "*")
+    const failure = own.find(isWholeAgentFailure)
     const failedAt = failure?.observedAt ?? Number.NEGATIVE_INFINITY
     const live = own.filter(
       (snapshot) =>
-        snapshot.label !== "*" &&
+        !isWholeAgentFailure(snapshot) &&
         // A failed poll hides the windows it reads; a window it never reads (Spend) stays.
         (snapshot.observedAt > failedAt || !failureCovers(agent, snapshot.label)) &&
         !(snapshot.reading._tag === "Known" && snapshot.reading.resetsAt !== null && snapshot.reading.resetsAt <= now)
@@ -244,7 +251,8 @@ export const summarizeLimits = (
         failure.reading._tag === "Unknown" &&
         // Only a reading the poll itself covers shows it recovered; a newer Spend sample does not.
         own.every((snapshot) =>
-          snapshot.label === "*" || !failureCovers(agent, snapshot.label) || snapshot.observedAt < failure.observedAt
+          isWholeAgentFailure(snapshot) || !failureCovers(agent, snapshot.label) ||
+          snapshot.observedAt < failure.observedAt
         )
       ? { reason: describeUnknown(failure.reading), observedAt: failure.observedAt }
       : null
@@ -316,7 +324,7 @@ export const limitRows = (series: ReadonlyArray<LimitSeries>): ReadonlyArray<Lim
     const name = windowName(window)
     if (name === null) return []
     const failures = series
-      .filter((other) => other.agent === window.agent && other.label === "*")
+      .filter((other) => other.agent === window.agent && isWholeAgentFailure(other))
       .flatMap((other) => other.points)
     return [
       {

@@ -1,0 +1,16 @@
+import { describe, expect, it } from "@effect/vitest"
+import { isWholeAgentFailure, WHOLE_AGENT_LABEL } from "../src/core/Model.js"
+
+describe("isWholeAgentFailure", () => {
+  it("stores a source-wide failure under the label *", () => {
+    expect(WHOLE_AGENT_LABEL).toBe("*")
+  })
+
+  it("recognises a source-wide failure", () => {
+    expect(isWholeAgentFailure({ label: "*" })).toBe(true)
+  })
+
+  it.each(["five_hour", "seven_day", "spend", "primary", ""])("does not treat window %j as source-wide", (label) => {
+    expect(isWholeAgentFailure({ label })).toBe(false)
+  })
+})

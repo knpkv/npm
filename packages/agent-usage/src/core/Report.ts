@@ -27,7 +27,7 @@ import type {
 } from "../shared/contracts.js"
 import { attribute, bookingId, projectOf } from "./Attribution.js"
 import type { Agent, LimitSnapshot, TicketTitleValue, Tokens } from "./Model.js"
-import { failureCovers, totalTokens } from "./Model.js"
+import { failureCovers, isWholeAgentFailure, totalTokens } from "./Model.js"
 import { groupCost } from "./Pricing.js"
 import { BUCKET_MILLIS, type Range, type UsageGroup } from "./Store.js"
 
@@ -322,7 +322,7 @@ export const buildLimitsReport = (
         points: []
       }
     // A window first seen after a failed poll still carries that failure: the poll did not read it.
-    if (known === undefined && snapshot.label !== "*" && failureCovers(snapshot.agent, snapshot.label)) {
+    if (known === undefined && !isWholeAgentFailure(snapshot) && failureCovers(snapshot.agent, snapshot.label)) {
       for (const failure of failures.get(snapshot.agent) ?? []) append(entry, failure.at, failure.reading)
     }
     entry.label = snapshot.label
@@ -333,7 +333,7 @@ export const buildLimitsReport = (
     // carried across the outage; the next reading from any source restores it. Claude's windows are
     // observed by polls and claude-statusline alike, so the source a series was first seen by
     // cannot decide which failures it shows.
-    if (snapshot.label === "*") {
+    if (isWholeAgentFailure(snapshot)) {
       failures.set(snapshot.agent, [
         ...(failures.get(snapshot.agent) ?? []),
         { at: snapshot.observedAt, reading: snapshot.reading }

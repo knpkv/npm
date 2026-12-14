@@ -13,7 +13,7 @@
  *
  * @module
  */
-import type { Agent, LimitReading } from "../core/Model.js"
+import { type Agent, isWholeAgentFailure, type LimitReading } from "../core/Model.js"
 import { seriesIdentity } from "../limits/series.js"
 import type { UsageReport } from "../shared/contracts.js"
 
@@ -136,7 +136,7 @@ const agentName = (agent: Agent): string => (agent === "claude" ? "Claude" : "Co
 
 /** A limit's name: by window length when known, else by the provider's own key. */
 export const limitLabel = (agent: Agent, label: string, windowMinutes: number | null): string => {
-  if (label === "*") return `${agentName(agent)} limits`
+  if (isWholeAgentFailure({ label })) return `${agentName(agent)} limits`
   // Claude names its windows, and seven_day_opus is a different allowance from seven_day.
   if (agent === "claude" && label !== "five_hour" && label !== "seven_day") return `Claude ${label}`
   if (windowMinutes === 300) return `${agentName(agent)} 5h`
