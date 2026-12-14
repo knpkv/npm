@@ -104,9 +104,18 @@ export const LimitReading = Schema.Union([
 export type LimitReading = typeof LimitReading.Type
 
 /**
- * One observation of a Limit Window. `label` is the provider's own key (`five_hour`, `seven_day`,
- * Codex's `primary`/`secondary`); an Unknown reading for a whole source uses label `*`.
+ * The label of an Unknown reading for a whole source rather than one of its windows. The store's
+ * SQL matches it literally, so it cannot change without a migration.
  */
+export const WHOLE_AGENT_LABEL = "*"
+
+/**
+ * Whether a snapshot is a source-wide failure: the whole poll failed, so it names no window of its
+ * own. {@link failureCovers} says which windows it leaves unknown.
+ */
+export const isWholeAgentFailure = (snapshot: { readonly label: string }): boolean =>
+  snapshot.label === WHOLE_AGENT_LABEL
+
 /**
  * Whether a source-wide failure (label `*`) leaves a window's level unknown. A failed Claude poll
  * covers every window the poll reads, which is all of them but the apps gateway's `spend`: only
@@ -114,6 +123,10 @@ export type LimitReading = typeof LimitReading.Type
  */
 export const failureCovers = (agent: Agent, label: string): boolean => !(agent === "claude" && label === "spend")
 
+/**
+ * One observation of a Limit Window. `label` is the provider's own key (`five_hour`, `seven_day`,
+ * Codex's `primary`/`secondary`); an Unknown reading for a whole source uses label `*`.
+ */
 export const LimitSnapshot = Schema.Struct({
   agent: Agent,
   machine: Schema.NonEmptyString,

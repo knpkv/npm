@@ -7,7 +7,7 @@
  * @module
  */
 import { useId, useRef, useState } from "react"
-import type { LimitReading, UnknownReason } from "../core/Model.js"
+import { isWholeAgentFailure, type LimitReading, type UnknownReason } from "../core/Model.js"
 import type { LimitSeries } from "../shared/contracts.js"
 import { PLOT, timeAxis, timeTicks } from "./axis.js"
 import { readingAt } from "./chartModel.js"
@@ -194,7 +194,7 @@ export const LimitChart = (props: {
   const rows = limitRows(props.series)
   // A range may run on past now (today ends at midnight); nothing after now has been read yet.
   const end = Math.min(props.range.to, props.now)
-  const tabled = props.series.filter((series) => series.label !== "*")
+  const tabled = props.series.filter((series) => !isWholeAgentFailure(series))
   // An open failure is looked up in the current series on every render, so a live update that
   // ends or extends it changes what its explanation says; one that is gone closes.
   const resolveGap = (id: GapId | null): Gap | null => {

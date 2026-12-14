@@ -20,7 +20,13 @@
  */
 import { Clock, Data, Effect, Option, Predicate, Schema } from "effect"
 import { classifyExtraUsage, ExtraUsage } from "./Balances.js"
-import type { BalanceReading, LimitSnapshot, UnknownReason, WindowMinutes } from "./Model.js"
+import {
+  type BalanceReading,
+  type LimitSnapshot,
+  type UnknownReason,
+  WHOLE_AGENT_LABEL,
+  type WindowMinutes
+} from "./Model.js"
 
 /**
  * No usable credentials. `where` names the last place looked: `file`, `keychain:<service>` (the item
@@ -102,7 +108,7 @@ const unknownObservations = (
     agent: "claude",
     machine,
     source: "claude-oauth-usage",
-    label: "*",
+    label: WHOLE_AGENT_LABEL,
     windowMinutes: null,
     observedAt,
     reading: { _tag: "Unknown", reason, detail }
