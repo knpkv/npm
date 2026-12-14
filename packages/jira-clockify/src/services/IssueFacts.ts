@@ -85,6 +85,14 @@ export const isOwnedByMe = (ticketKey: string, policy: OwnershipPolicy): boolean
  * nothing here is load-bearing enough to justify a request per page load. A title is cached under
  * the same clock only because it travels in the same response.
  */
+/**
+ * Who a ticket that is not yours belongs to, for the line that says why it was not written. Jira can
+ * name an assignee by account alone, so "unassigned" comes from the assignment, never from a missing
+ * display name.
+ */
+export const ownerPhrase = (fact: IssueFact | undefined): string =>
+  fact?.assignment === "unassigned" ? "unassigned" : `assigned to ${fact?.assignee ?? "somebody else"}`
+
 export const OWNERSHIP_TTL_MS = 12 * 60 * 60 * 1000
 
 /** Keys per search. JQL goes in a query string, so a hundred keys at once is a 414 waiting to happen. */

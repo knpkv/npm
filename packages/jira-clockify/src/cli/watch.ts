@@ -33,7 +33,7 @@ import * as Duration from "effect/Duration"
 import { type SessionProposal, SupportedAgent } from "../agent/sessions.js"
 import { decideWatchWrites, type HeldProposal, SETTLE_GRACE_SECONDS } from "../agent/watch.js"
 import { ConfigService } from "../services/ConfigService.js"
-import { isOwnedByMe, type IssueFact, IssueFacts } from "../services/IssueFacts.js"
+import { isOwnedByMe, IssueFacts, ownerPhrase } from "../services/IssueFacts.js"
 import { ReconcileService } from "../services/ReconcileService.js"
 import { formatClock, formatDuration } from "../utils/time.js"
 import {
@@ -96,14 +96,6 @@ const heldLine = (held: HeldProposal): string => {
     : "needs review — run jcf sync reconcile --agent claude"
   return `  ${held.proposal.ticketKey.padEnd(12)} ${proposalTargets(held.proposal).padEnd(17)} ${when}`
 }
-
-/**
- * Who a ticket that is not yours belongs to, for the line that says why it was not written. Jira can
- * name an assignee by account alone, so "unassigned" comes from the assignment, never from a missing
- * display name.
- */
-const ownerPhrase = (fact: IssueFact | undefined): string =>
-  fact?.assignment === "unassigned" ? "unassigned" : `assigned to ${fact?.assignee ?? "somebody else"}`
 
 /** The bucket a held or reported row belongs to, for saying a thing once rather than every tick. */
 const rowKey = (row: { readonly ticketKey: string; readonly day: string }): string => `${row.ticketKey}\u0000${row.day}`
