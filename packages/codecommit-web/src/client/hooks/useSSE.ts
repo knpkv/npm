@@ -10,7 +10,8 @@
  *
  * **Gotchas**
  *
- * - SSE payloads are decoded before they enter app state.
+ * - SSE payloads are decoded with the server's own schema (`server/sse-payload.ts`)
+ *   before they enter app state.
  *
  * **Common tasks**
  *
@@ -20,19 +21,9 @@
  * @module
  */
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
-import {
-  ApprovalUnknownReason,
-  AppStatus,
-  AwsProfileName,
-  AwsRegion,
-  CallerIdentities,
-  PullRequest,
-  PullRequestStatus,
-  UnevaluatedPullRequest
-} from "@knpkv/codecommit-core/Domain.js"
-import { Effect, Schema } from "effect"
 import { useEffect, useRef } from "react"
 import { toast } from "sonner"
+import { decodeSsePayload, type SsePayloadRead } from "../../server/sse-payload.js"
 import type { AppState } from "../atoms/app.js"
 import { codeCommitPullRequestHref } from "../codecommit-route.js"
 import {
@@ -45,156 +36,39 @@ import {
 } from "../connection.js"
 import { ownerSessionReady } from "../ownerSession.js"
 
-const PullRequestWire = Schema.Struct({
-  id: Schema.String,
-  title: Schema.String,
-  description: Schema.optional(Schema.String),
-  author: Schema.String,
-  repositoryName: Schema.String,
-  creationDate: Schema.DateFromString,
-  lastModifiedDate: Schema.DateFromString,
-  link: Schema.String,
-  account: Schema.Struct({
-    profile: Schema.String,
-    region: Schema.String,
-    awsAccountId: Schema.optional(Schema.String),
-    repoAccountId: Schema.optional(Schema.String)
-  }),
-  status: PullRequestStatus,
-  sourceBranch: Schema.String,
-  destinationBranch: Schema.String,
-  isMergeable: Schema.Boolean,
-  isApproved: Schema.Boolean,
-  approvalUnknown: Schema.optionalKey(ApprovalUnknownReason),
-  commentCount: Schema.optional(Schema.Number),
-  healthScore: Schema.optional(Schema.Number),
-  fetchedAt: Schema.optional(Schema.DateFromString),
-  approvedBy: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultType(Effect.succeed([]))),
-  approvedByArns: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultType(Effect.succeed([]))),
-  approversUnknown: Schema.optionalKey(Schema.Literal(true)),
-  commentedBy: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultType(Effect.succeed([]))),
-  filesChanged: Schema.optional(Schema.Number),
-  approvalRules: Schema.Array(
-    Schema.Struct({
-      ruleName: Schema.String,
-      requiredApprovals: Schema.Number,
-      poolMembers: Schema.Array(Schema.String),
-      poolMemberArns: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultType(Effect.succeed([]))),
-      satisfied: Schema.Boolean,
-      fromTemplate: Schema.optional(Schema.String)
-    })
-  ).pipe(Schema.withDecodingDefaultType(Effect.succeed([])))
-})
-
-const NotificationWire = Schema.Struct({
-  id: Schema.Number,
-  pullRequestId: Schema.String,
-  awsAccountId: Schema.String,
-  type: Schema.String,
-  title: Schema.String,
-  profile: Schema.String,
-  repositoryName: Schema.String,
-  accountRegion: Schema.String,
-  message: Schema.String,
-  createdAt: Schema.String,
-  read: Schema.Number
-})
-
-const SandboxWire = Schema.Struct({
-  id: Schema.String,
-  pullRequestId: Schema.String,
-  awsAccountId: Schema.String,
-  region: Schema.NullOr(Schema.String),
-  repositoryName: Schema.String,
-  sourceBranch: Schema.String,
-  containerId: Schema.NullOr(Schema.String),
-  port: Schema.NullOr(Schema.Number),
-  status: Schema.String,
-  statusDetail: Schema.NullOr(Schema.String),
-  logs: Schema.NullOr(Schema.String),
-  error: Schema.NullOr(Schema.String),
-  createdAt: Schema.String,
-  lastActivityAt: Schema.String
-})
-
-const SsePayload = Schema.Struct({
-  pullRequests: Schema.Array(PullRequestWire),
-  accounts: Schema.Array(Schema.Struct({
-    profile: Schema.String,
-    region: Schema.String,
-    enabled: Schema.Boolean
-  })),
-  // Absent when the server could not read the persisted config. `accounts`
-  // above is a profile-detection snapshot and is not authoritative for which
-  // accounts the queue may list.
-  enabledProfiles: Schema.optional(Schema.Array(Schema.String)),
-  status: AppStatus,
-  statusDetail: Schema.optional(Schema.String),
-  error: Schema.optional(Schema.String),
-  lastUpdated: Schema.optional(Schema.DateFromString),
-  currentUser: Schema.optional(Schema.String),
-  // Declared here too: a field missing from this client schema is silently dropped.
-  callerIdentities: Schema.optional(CallerIdentities),
-  unevaluatedPullRequests: Schema.optional(Schema.Array(UnevaluatedPullRequest)),
-  unreadNotificationCount: Schema.optional(Schema.Number),
-  notifications: Schema.optional(Schema.Struct({
-    items: Schema.Array(NotificationWire),
-    nextCursor: Schema.optional(Schema.Number)
-  })),
-  sandboxes: Schema.optional(Schema.Array(SandboxWire)),
-  permissionPrompt: Schema.optional(Schema.Struct({
-    id: Schema.String,
-    operation: Schema.String,
-    category: Schema.String,
-    context: Schema.String
-  })),
-  pendingReads: Schema.optional(Schema.Struct({ count: Schema.Number, contexts: Schema.Array(Schema.String) }))
-})
-
-const decode = Schema.decodeUnknownSync(Schema.fromJsonString(SsePayload))
-const decodeAwsProfileName = Schema.decodeUnknownSync(AwsProfileName)
-const decodeAwsRegion = Schema.decodeUnknownSync(AwsRegion)
-const decodePullRequest = Schema.decodeUnknownSync(PullRequest)
-
 const normalizeNotifications = (
-  notifications: NonNullable<typeof SsePayload.Type["notifications"]>
+  notifications: NonNullable<typeof SsePayloadRead.Type["notifications"]>
 ): NonNullable<AppState["notifications"]> => ({
   items: notifications.items,
   ...((notifications.nextCursor !== undefined) && { nextCursor: notifications.nextCursor })
 })
 
-const toAppState = (payload: typeof SsePayload.Type): AppState => {
-  const notifications = payload.notifications === undefined
-    ? undefined
-    : normalizeNotifications(payload.notifications)
-
-  return {
-    pullRequests: payload.pullRequests.map((pr) => decodePullRequest(pr)),
-    accounts: payload.accounts.map((account) => ({
-      profile: decodeAwsProfileName(account.profile),
-      region: decodeAwsRegion(account.region),
-      enabled: account.enabled
-    })),
-    status: payload.status,
-    ...((payload.enabledProfiles !== undefined) && { enabledProfiles: payload.enabledProfiles }),
-    ...((payload.statusDetail !== undefined) && { statusDetail: payload.statusDetail }),
-    ...((payload.error !== undefined) && { error: payload.error }),
-    ...((payload.lastUpdated !== undefined) && { lastUpdated: payload.lastUpdated }),
-    ...((payload.currentUser !== undefined) && { currentUser: payload.currentUser }),
-    ...((payload.callerIdentities !== undefined) && { callerIdentities: payload.callerIdentities }),
-    ...((payload.unevaluatedPullRequests !== undefined) &&
-      { unevaluatedPullRequests: payload.unevaluatedPullRequests }),
-    ...((payload.unreadNotificationCount !== undefined) &&
-      { unreadNotificationCount: payload.unreadNotificationCount }),
-    ...((notifications !== undefined) && { notifications }),
-    ...((payload.sandboxes !== undefined) && { sandboxes: payload.sandboxes }),
-    ...((payload.permissionPrompt !== undefined) && { permissionPrompt: payload.permissionPrompt }),
-    ...((payload.pendingReads !== undefined) && { pendingReads: payload.pendingReads })
-  }
-}
+/**
+ * Moves a decoded snapshot into app state. Optional fields are copied only when present, because
+ * app state keeps them as absent keys; `test/useSSE.test.ts` checks every payload field arrives.
+ */
+const toAppState = (payload: typeof SsePayloadRead.Type): AppState => ({
+  pullRequests: payload.pullRequests,
+  accounts: payload.accounts,
+  status: payload.status,
+  ...((payload.enabledProfiles !== undefined) && { enabledProfiles: payload.enabledProfiles }),
+  ...((payload.statusDetail !== undefined) && { statusDetail: payload.statusDetail }),
+  ...((payload.error !== undefined) && { error: payload.error }),
+  ...((payload.lastUpdated !== undefined) && { lastUpdated: payload.lastUpdated }),
+  ...((payload.currentUser !== undefined) && { currentUser: payload.currentUser }),
+  ...((payload.callerIdentities !== undefined) && { callerIdentities: payload.callerIdentities }),
+  ...((payload.unevaluatedPullRequests !== undefined) &&
+    { unevaluatedPullRequests: payload.unevaluatedPullRequests }),
+  ...((payload.unreadNotificationCount !== undefined) &&
+    { unreadNotificationCount: payload.unreadNotificationCount }),
+  ...((payload.notifications !== undefined) && { notifications: normalizeNotifications(payload.notifications) }),
+  ...((payload.sandboxes !== undefined) && { sandboxes: payload.sandboxes }),
+  ...((payload.permissionPrompt !== undefined) && { permissionPrompt: payload.permissionPrompt }),
+  ...((payload.pendingReads !== undefined) && { pendingReads: payload.pendingReads })
+})
 
 /** Decode one server-sent snapshot, retaining nullable sandbox coordinates. */
-export const decodeSseState = (json: string): AppState => toAppState(decode(json))
+export const decodeSseState = (json: string): AppState => toAppState(decodeSsePayload(json))
 
 /** Tries before the stream gives up and waits for "Retry now". */
 const MAX_RETRIES = 50
@@ -265,7 +139,7 @@ export function useSSE(
 
       es.onmessage = (event) => {
         try {
-          const state = toAppState(decode(event.data))
+          const state = decodeSseState(event.data)
 
           // Toast for genuinely new notifications
           const notifications = state.notifications?.items ?? []
