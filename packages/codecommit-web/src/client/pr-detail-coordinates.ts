@@ -10,7 +10,7 @@ export interface PullRequestSandboxIdentity {
   readonly awsAccountId: string
   readonly repositoryName: string
   readonly region: string
-  readonly status: string
+  readonly status: Domain.SandboxStatus
 }
 
 /** Keep a recovery request distinct when navigation changes only provider coordinates. */

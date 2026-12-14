@@ -25,7 +25,7 @@ export const sandboxMatchesPullRequest = (
 
 /** A sandbox is reusable only while it can still serve this pull request. */
 export const isReusableSandbox = (
-  sandbox: Parameters<typeof sandboxMatchesPullRequest>[0] & { readonly status: string },
+  sandbox: Parameters<typeof sandboxMatchesPullRequest>[0] & { readonly status: Domain.SandboxStatus },
   pullRequest: Pick<Domain.PullRequest, "account" | "id" | "repositoryName">
 ): boolean =>
   sandbox.status !== "stopped" &&
@@ -35,13 +35,15 @@ export const isReusableSandbox = (
 
 /** Detect a matching sandbox whose stop is still in flight. */
 export const isStoppingSandbox = (
-  sandbox: Parameters<typeof sandboxMatchesPullRequest>[0] & { readonly status: string },
+  sandbox: Parameters<typeof sandboxMatchesPullRequest>[0] & { readonly status: Domain.SandboxStatus },
   pullRequest: Pick<Domain.PullRequest, "account" | "id" | "repositoryName">
 ): boolean => sandbox.status === "stopping" && sandboxMatchesPullRequest(sandbox, pullRequest)
 
 /** Block fallback-account creation when an active numeric sandbox cannot be attributed safely. */
 export const hasFallbackSandboxCollision = (
-  sandboxes: ReadonlyArray<Parameters<typeof sandboxMatchesPullRequest>[0] & { readonly status?: string }>,
+  sandboxes: ReadonlyArray<
+    Parameters<typeof sandboxMatchesPullRequest>[0] & { readonly status?: Domain.SandboxStatus }
+  >,
   pullRequest: Pick<Domain.PullRequest, "account" | "id" | "repositoryName">
 ): boolean =>
   (pullRequest.account.awsAccountId === undefined || pullRequest.account.awsAccountId.length === 0) &&

@@ -32,6 +32,7 @@ const pullRequest = new Domain.PullRequest({
   title: "Review"
 })
 
+const running: Domain.SandboxStatus = "running"
 const sandbox = {
   awsAccountId: "credential-account",
   id: "sandbox-payments",
@@ -39,7 +40,7 @@ const sandbox = {
   pullRequestId: "42",
   region: "eu-west-1",
   repositoryName: "payments",
-  status: "running"
+  status: running
 }
 
 describe("PR detail provider coordinates", () => {

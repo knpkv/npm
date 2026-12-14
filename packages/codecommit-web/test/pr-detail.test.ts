@@ -119,12 +119,13 @@ describe("PR detail coordinates", () => {
   })
 
   it("does not reuse a sandbox while its legacy retirement is stopping", () => {
+    const stopping: Domain.SandboxStatus = "stopping"
     const stoppingSandbox = {
       awsAccountId: "111122223333",
       pullRequestId: "42",
       repositoryName: "payments",
       region: "eu-west-1",
-      status: "stopping"
+      status: stopping
     }
 
     expect(isReusableSandbox(stoppingSandbox, pullRequest)).toBe(false)
