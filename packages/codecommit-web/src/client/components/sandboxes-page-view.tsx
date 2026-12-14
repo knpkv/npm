@@ -1,7 +1,13 @@
 import { SandboxId } from "@knpkv/codecommit-core/Domain.js"
 import { Button, StateLabel, StatePanel, Text } from "@knpkv/rly/primitives"
 import type { AppState } from "../atoms/app.js"
-import { isSandboxProvisioning, sandboxStatusLabel, sandboxStatusTone } from "../sandbox-status.js"
+import {
+  isSandboxActive,
+  isSandboxProvisioning,
+  isSandboxTerminal,
+  sandboxStatusLabel,
+  sandboxStatusTone
+} from "../sandbox-status.js"
 import styles from "./sandbox.module.css"
 
 const formatTime = (timestamp: string): string => {
@@ -76,12 +82,10 @@ export function SandboxesPageView({
 
           <div className={styles.sandboxList}>
             {sandboxes.map((sandbox) => {
-              const canStop = sandbox.status === "running" || isSandboxProvisioning(sandbox.status)
+              const canStop = isSandboxActive(sandbox.status)
               const canRestart =
-                (sandbox.status === "stopped" || sandbox.status === "error") &&
-                sandbox.containerId !== null &&
-                sandbox.containerId !== ""
-              const canDelete = sandbox.status === "stopped" || sandbox.status === "error"
+                isSandboxTerminal(sandbox.status) && sandbox.containerId !== null && sandbox.containerId !== ""
+              const canDelete = isSandboxTerminal(sandbox.status)
 
               return (
                 <article className={styles.sandboxRow} key={sandbox.id}>

@@ -1,7 +1,18 @@
 import { describe, expect, expectTypeOf, it } from "@effect/vitest"
-import { SandboxStatus } from "@knpkv/codecommit-core/Domain.js"
+import {
+  SandboxActiveStatus,
+  SandboxProvisioningStatus,
+  SandboxStatus,
+  SandboxTerminalStatus
+} from "@knpkv/codecommit-core/Domain.js"
 import type { SandboxItem } from "../src/client/atoms/app.js"
-import { isSandboxProvisioning, sandboxStatusLabel, sandboxStatusTone } from "../src/client/sandbox-status.js"
+import {
+  isSandboxActive,
+  isSandboxProvisioning,
+  isSandboxTerminal,
+  sandboxStatusLabel,
+  sandboxStatusTone
+} from "../src/client/sandbox-status.js"
 import type { SandboxResponse } from "../src/server/Api.js"
 
 describe("sandbox status presentation", () => {
@@ -36,6 +47,16 @@ describe("sandbox status presentation", () => {
   // Only the steps before the container runs count as provisioning; stopping is not.
   it("counts creating, cloning and starting as provisioning", () => {
     expect(SandboxStatus.literals.filter(isSandboxProvisioning)).toEqual(["creating", "cloning", "starting"])
+  })
+
+  // The browser reads core's status groups rather than its own copies, so a status core adds to a group
+  // changes what the sandbox views offer (stop, delete, restart, reuse) with it.
+  it.each<[string, (status: SandboxStatus) => boolean, ReadonlyArray<SandboxStatus>]>([
+    ["provisioning", isSandboxProvisioning, SandboxProvisioningStatus.literals],
+    ["active", isSandboxActive, SandboxActiveStatus.literals],
+    ["terminal", isSandboxTerminal, SandboxTerminalStatus.literals]
+  ])("treats a status as %s exactly when core's group holds it", (_, holds, group) => {
+    expect(SandboxStatus.literals.filter(holds)).toStrictEqual([...group])
   })
 
   it("capitalizes the label", () => {

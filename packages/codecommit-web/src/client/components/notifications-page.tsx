@@ -1,5 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
-import { AwsProfileName } from "@knpkv/codecommit-core/Domain.js"
+import { AwsProfileName, NotificationFilter } from "@knpkv/codecommit-core/Domain.js"
 import { Option, Schema } from "effect"
 import {
   AlertCircleIcon,
@@ -35,7 +35,7 @@ import { failedOperationText } from "../notification-copy.js"
 const isAuthError = (message: string) =>
   /ExpiredToken|Unauthorized|AuthFailure|SSO|token|credentials|expired/i.test(message)
 
-const isNotificationFilter = (value: string): value is "system" | "prs" => value === "system" || value === "prs"
+const isNotificationFilter = Schema.is(NotificationFilter)
 
 const typeIcon = (type: string) => {
   switch (type) {
@@ -88,7 +88,7 @@ const formatTime = (ts: string) => {
 }
 
 export function NotificationsPage() {
-  const [filter, setFilter] = useState<"system" | "prs" | undefined>(undefined)
+  const [filter, setFilter] = useState<NotificationFilter | undefined>(undefined)
   const [unreadOnly, setUnreadOnly] = useState(true)
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<number>>(new Set())
   const toggleExpand = (id: number) =>

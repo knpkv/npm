@@ -6,6 +6,7 @@ import { ConfigProvider, Effect, FileSystem, Layer } from "effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import { DatabaseLive } from "../src/CacheService/Database.js"
 import { NotificationRepo } from "../src/CacheService/repos/NotificationRepo.js"
+import type { NotificationFilter } from "../src/Domain.js"
 
 const unreadSystemNotifications = Effect.gen(function*() {
   const sql = yield* SqlClient.SqlClient
@@ -141,4 +142,38 @@ describe("NotificationRepo.add", () => {
       const rows = yield* sql<{ id: number }>`SELECT id FROM notifications WHERE pull_request_id = '45'`
       expect(rows.length).toBe(1)
     })))
+})
+
+// One read and one unread notification of each kind, newest last.
+const seed = Effect.gen(function*() {
+  const repo = yield* NotificationRepo
+  const sql = yield* SqlClient.SqlClient
+  yield* repo.addSystem({ type: "error", profile: "alpha", title: "system read", message: "system read" })
+  yield* repo.add({ pullRequestId: "7", awsAccountId: "123", type: "comment", message: "pr read" })
+  yield* repo.addSystem({ type: "error", profile: "alpha", title: "system unread", message: "system unread" })
+  yield* repo.add({ pullRequestId: "8", awsAccountId: "123", type: "comment", message: "pr unread" })
+  yield* sql`UPDATE notifications SET read = 1 WHERE message LIKE '% read'`
+})
+
+describe("NotificationRepo.findAll filters", () => {
+  it.effect.each<[NotificationFilter | undefined, boolean, ReadonlyArray<string>]>([
+    [undefined, false, ["pr unread", "system unread", "pr read", "system read"]],
+    [undefined, true, ["pr unread", "system unread"]],
+    ["system", false, ["system unread", "system read"]],
+    ["system", true, ["system unread"]],
+    ["prs", false, ["pr unread", "pr read"]],
+    ["prs", true, ["pr unread"]]
+  ])(
+    "lists filter %s, unread only %s, newest first, with and without a cursor",
+    ([filter, unreadOnly, expected]) =>
+      withRepo(Effect.gen(function*() {
+        const repo = yield* NotificationRepo
+        yield* seed
+        const options = filter === undefined ? { unreadOnly } : { filter, unreadOnly }
+        const first = yield* repo.findAll(options)
+        const paged = yield* repo.findAll({ ...options, cursor: Number.MAX_SAFE_INTEGER })
+        expect(first.items.map(({ message }) => message)).toStrictEqual(expected)
+        expect(paged.items.map(({ message }) => message)).toStrictEqual(expected)
+      }))
+  )
 })

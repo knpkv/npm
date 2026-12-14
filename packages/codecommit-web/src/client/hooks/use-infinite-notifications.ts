@@ -1,4 +1,5 @@
 import { useAtom, useAtomValue } from "@effect/atom-react"
+import type { NotificationFilter } from "@knpkv/codecommit-core/Domain.js"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { NotificationItem } from "../atoms/app.js"
 import { appStateAtom, loadMoreNotificationsAtom } from "../atoms/app.js"
@@ -9,7 +10,7 @@ interface Page {
 }
 
 export interface NotificationFilters {
-  readonly filter?: "system" | "prs" | undefined
+  readonly filter?: NotificationFilter | undefined
   readonly unreadOnly?: boolean | undefined
 }
 
