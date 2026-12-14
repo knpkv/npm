@@ -27,16 +27,18 @@ export const sortedReadinessUnique = <Value extends string>(
 
 /**
  * The delivery stage each fact kind counts towards. Keyed by every {@link ReadinessFactKind}, so a new
- * kind does not compile until it names its stage.
+ * kind does not compile until it names its stage. Frozen, because it decides staging for every caller.
  */
-export const readinessStageOfFactKind = {
-  relationship: "verify",
-  approval: "verify",
-  check: "verify",
-  execution: "build",
-  documentation: "verify",
-  deployment: "production"
-} satisfies { readonly [Kind in ReadinessFactKind]: keyof ReadinessStages }
+export const readinessStageOfFactKind = Object.freeze(
+  {
+    relationship: "verify",
+    approval: "verify",
+    check: "verify",
+    execution: "build",
+    documentation: "verify",
+    deployment: "production"
+  } satisfies { readonly [Kind in ReadinessFactKind]: keyof ReadinessStages }
+)
 
 /** Whether definitions form the complete provider-neutral V1 delivery policy. */
 export const readinessDefinitionsContractIsV1 = (

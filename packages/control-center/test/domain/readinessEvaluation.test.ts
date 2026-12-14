@@ -617,4 +617,8 @@ describe("readiness stage of each fact kind", () => {
       deployment: "production"
     })
   })
+
+  it("cannot be changed at runtime", () => {
+    assert.isTrue(Object.isFrozen(readinessStageOfFactKind))
+  })
 })
