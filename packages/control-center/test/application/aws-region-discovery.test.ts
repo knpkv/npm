@@ -82,6 +82,8 @@ describe("AWS region discovery", () => {
     assert.strictEqual(classifyRegionReadCause({ _tag: "AccessDeniedException", message: "x" }).reason, "denied")
     assert.strictEqual(classifyRegionReadCause({ name: "UnauthorizedException" }).reason, "denied")
     assert.strictEqual(classifyRegionReadCause({ _tag: "ThrottlingException" }).reason, "throttled")
+    assert.strictEqual(classifyRegionReadCause({ _tag: "SlowDown" }).reason, "throttled")
+    assert.strictEqual(classifyRegionReadCause({ name: "RequestLimitExceeded" }).reason, "throttled")
     assert.strictEqual(classifyRegionReadCause({ _tag: "CredentialsProviderError" }).reason, "sign-in")
     assert.strictEqual(classifyRegionReadCause({ _tag: "InternalFailure" }).reason, "unavailable")
   })

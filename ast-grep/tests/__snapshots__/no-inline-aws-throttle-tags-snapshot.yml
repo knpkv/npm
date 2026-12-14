@@ -1,0 +1,23 @@
+id: no-inline-aws-throttle-tags
+snapshots:
+  ? |
+    const rateLimitTags = ["SlowDown", "RequestLimitExceeded"]
+  : labels:
+      - source: SlowDown
+        style: primary
+        start: 24
+        end: 32
+  ? |
+    if (cause._tag === "ThrottlingException") return throttled()
+  : labels:
+      - source: ThrottlingException
+        style: primary
+        start: 20
+        end: 39
+  ? |
+    if (hasTag(cause, ["Throttling", "ThrottlingException", "TooManyRequestsException"])) return throttled()
+  : labels:
+      - source: Throttling
+        style: primary
+        start: 20
+        end: 30

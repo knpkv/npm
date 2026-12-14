@@ -10,6 +10,7 @@ import * as DistilledCredentials from "@distilled.cloud/aws/Credentials"
 import * as DistilledRegion from "@distilled.cloud/aws/Region"
 import { credentialInvalidTags, isCredentialInvalidCause } from "@knpkv/codecommit-core/AwsCredentialErrors.js"
 import { makeProfileCredentialProvider } from "@knpkv/codecommit-core/AwsProfileCredentials.js"
+import { isThrottleCause } from "@knpkv/codecommit-core/AwsThrottleErrors.js"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as HttpClient from "effect/http/HttpClient"
@@ -105,7 +106,7 @@ export const classifyRegionReadCause = (cause: unknown): AwsRegionReadFailure =>
       ? "sign-in"
       : hasTag(cause, ["AccessDenied", "AccessDeniedException", "UnauthorizedException"])
       ? "denied"
-      : hasTag(cause, ["Throttling", "ThrottlingException", "TooManyRequestsException"])
+      : isThrottleCause(cause)
       ? "throttled"
       : "unavailable"
   })
