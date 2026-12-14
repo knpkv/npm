@@ -13,6 +13,7 @@ import { Etag, HttpPlatform } from "effect/http"
 import { HttpApiTest } from "effect/http-api"
 import * as TestClock from "effect/testing/TestClock"
 import { CodeCommitApi, OwnerSessionAuth, type RelayRef, RelayUnavailableError } from "../src/server/Api.js"
+import { ConfigPayloadErrorsLive } from "../src/server/handlers/config-live.js"
 import { RelayLive } from "../src/server/handlers/relay-live.js"
 import { RelayMount } from "../src/server/relay/RelayMount.js"
 
@@ -22,7 +23,8 @@ const transport = Layer.mergeAll(
   Path.layer,
   Etag.layerWeak,
   HttpPlatform.layer,
-  Layer.succeed(OwnerSessionAuth, { ownerCookie: (httpEffect) => httpEffect })
+  Layer.succeed(OwnerSessionAuth, { ownerCookie: (httpEffect) => httpEffect }),
+  ConfigPayloadErrorsLive
 ).pipe(Layer.provideMerge(FileSystem.layerNoop({})))
 
 const snapshot: RelayEvent = { _tag: "Snapshot", session: "s-1", seq: 0, messages: [], runIds: [], queued: [] }

@@ -1,3 +1,4 @@
+import { defaultReviewConfig } from "@knpkv/codecommit-core/ReviewProfile.js"
 import { expect, type Page, test } from "@playwright/test"
 
 const pullRequest = {
@@ -30,7 +31,7 @@ const stubSession = async (page: Page) => {
         autoDetect: false,
         autoRefresh: false,
         refreshIntervalSeconds: 300,
-        review: { defaultProfileId: "synthetic", profiles: [] }
+        review: defaultReviewConfig
       }
     }))
   await page.route("**/api/subscriptions", (route) => route.fulfill({ json: [] }))

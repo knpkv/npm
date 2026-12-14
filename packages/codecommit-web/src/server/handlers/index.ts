@@ -1,6 +1,6 @@
 export { AccountsLive } from "./accounts-live.js"
 export { AuditLive } from "./audit-live.js"
-export { ConfigLive } from "./config-live.js"
+export { ConfigLive, ConfigPayloadErrorsLive } from "./config-live.js"
 export { EventsLive } from "./events-live.js"
 export { NotificationsLive } from "./notifications-live.js"
 export { PermissionsLive } from "./permissions-live.js"

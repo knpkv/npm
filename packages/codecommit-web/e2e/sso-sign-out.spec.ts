@@ -1,3 +1,4 @@
+import { defaultReviewConfig } from "@knpkv/codecommit-core/ReviewProfile.js"
 import { expect, test } from "@playwright/test"
 
 // `aws sso logout` ends every SSO session on the machine, so signing out must state that scope and
@@ -12,7 +13,7 @@ test("asks before signing out of AWS SSO, and only confirming sends the request"
         autoDetect: false,
         autoRefresh: false,
         refreshIntervalSeconds: 300,
-        review: { defaultProfileId: "synthetic", profiles: [] }
+        review: defaultReviewConfig
       }
     }))
   await page.route("**/api/subscriptions", (route) => route.fulfill({ json: [] }))

@@ -1,3 +1,4 @@
+import { defaultReviewConfig } from "@knpkv/codecommit-core/ReviewProfile.js"
 import { expect, test } from "@playwright/test"
 
 const pullRequest = (profile: string, id: string) => ({
@@ -33,7 +34,7 @@ test("filters queues and facets without losing disabled-account detail routes", 
         autoDetect: false,
         autoRefresh: false,
         refreshIntervalSeconds: 300,
-        review: { defaultProfileId: "synthetic", profiles: [] }
+        review: defaultReviewConfig
       }
     }))
   await page.route("**/api/subscriptions", (route) => route.fulfill({ json: [] }))

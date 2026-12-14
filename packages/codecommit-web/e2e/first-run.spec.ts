@@ -1,3 +1,4 @@
+import { defaultReviewConfig } from "@knpkv/codecommit-core/ReviewProfile.js"
 import { expect, type Page, test } from "@playwright/test"
 
 // First run, as a new user meets it: every state names its cause and its one action, and no count
@@ -17,7 +18,7 @@ const config = {
   autoDetect: true,
   autoRefresh: false,
   refreshIntervalSeconds: 300,
-  review: { defaultProfileId: "synthetic", profiles: [] }
+  review: defaultReviewConfig
 }
 
 const routeCommon = async (page: Page) => {

@@ -1,4 +1,5 @@
 import type { PullRequest } from "@knpkv/codecommit-core/Domain.js"
+import { defaultReviewConfig } from "@knpkv/codecommit-core/ReviewProfile.js"
 import { expect, test } from "@playwright/test"
 
 const pullRequest = (id: string, title: string, approval: Pick<PullRequest, "approvalUnknown" | "isApproved">) => ({
@@ -32,7 +33,7 @@ test("labels an unknown approval and keeps it out of the approved filter", async
         autoDetect: false,
         autoRefresh: false,
         refreshIntervalSeconds: 300,
-        review: { defaultProfileId: "synthetic", profiles: [] }
+        review: defaultReviewConfig
       }
     }))
   await page.route("**/api/subscriptions", (route) => route.fulfill({ json: [] }))

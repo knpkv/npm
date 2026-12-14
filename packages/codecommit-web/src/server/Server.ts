@@ -32,6 +32,7 @@ import {
   AccountsLive,
   AuditLive,
   ConfigLive,
+  ConfigPayloadErrorsLive,
   EventsLive,
   NotificationsLive,
   PermissionsLive,
@@ -234,7 +235,7 @@ const ApiLive = Layer.mergeAll(
   AuditPrune,
   sandboxStartupLayer
 ).pipe(
-  Layer.provide(ownerSessionAuthLayer),
+  Layer.provide(Layer.mergeAll(ownerSessionAuthLayer, ConfigPayloadErrorsLive)),
   Layer.provide(AllServicesLive),
   Layer.provide(FetchHttpClient.layer)
 )

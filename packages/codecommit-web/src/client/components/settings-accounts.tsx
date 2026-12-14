@@ -14,6 +14,7 @@ import {
   notificationsSsoLoginAtom
 } from "../atoms/app.js"
 import type { AppState } from "../atoms/app.js"
+import type { ConfigSaveBody, ConfigSettings } from "../../server/Api.js"
 import { ConfigUnavailable } from "./load-failed.js"
 import { Button, ButtonGroup } from "./ui/button.js"
 import { Input } from "./ui/input.js"
@@ -24,24 +25,12 @@ type StatusFilter = "all" | "on" | "off"
 
 const STATUS_FILTERS: ReadonlyArray<StatusFilter> = ["all", "on", "off"]
 
-interface ConfigData {
-  readonly accounts: ReadonlyArray<{
-    readonly profile: string
-    readonly regions: ReadonlyArray<string>
-    readonly enabled: boolean
-  }>
-  readonly autoDetect: boolean
-  readonly autoRefresh: boolean
-  readonly refreshIntervalSeconds: number
-  readonly currentUser?: string | undefined
-}
+type ConfigData = Pick<
+  ConfigSettings,
+  "accounts" | "autoDetect" | "autoRefresh" | "currentUser" | "refreshIntervalSeconds"
+>
 
-interface SavePayload {
-  readonly accounts: Array<{ profile: string; regions: Array<string>; enabled: boolean }>
-  readonly autoDetect: boolean
-  readonly autoRefresh: boolean
-  readonly refreshIntervalSeconds: number
-}
+type SavePayload = Pick<ConfigSaveBody, "accounts" | "autoDetect" | "autoRefresh" | "refreshIntervalSeconds">
 
 type Registry = ContextType<typeof RegistryContext>
 

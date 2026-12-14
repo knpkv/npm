@@ -1,3 +1,4 @@
+import { defaultReviewConfig } from "@knpkv/codecommit-core/ReviewProfile.js"
 import { expect, test } from "@playwright/test"
 import { FONT_SWAP_LAUNCH_OPTIONS, measureFontSwapShift } from "../../../playwright-font-swap.ts"
 
@@ -41,7 +42,7 @@ for (const viewport of [{ height: 1000, width: 1440 }, { height: 844, width: 390
           autoDetect: false,
           autoRefresh: false,
           refreshIntervalSeconds: 300,
-          review: { defaultProfileId: "synthetic", profiles: [] }
+          review: defaultReviewConfig
         }
       }))
     await page.route("**/api/subscriptions", (route) => route.fulfill({ json: [] }))
