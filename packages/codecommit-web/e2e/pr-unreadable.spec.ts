@@ -1,3 +1,4 @@
+import { defaultReviewConfig } from "@knpkv/codecommit-core/ReviewProfile.js"
 import { expect, type Page, test } from "@playwright/test"
 
 /** A signed-in session whose queue holds nothing: the route's pull request is not cached. */
@@ -10,7 +11,7 @@ const emptySession = async (page: Page) => {
         autoDetect: false,
         autoRefresh: false,
         refreshIntervalSeconds: 300,
-        review: { defaultProfileId: "synthetic", profiles: [] }
+        review: defaultReviewConfig
       }
     }))
   await page.route("**/api/subscriptions", (route) => route.fulfill({ json: [] }))

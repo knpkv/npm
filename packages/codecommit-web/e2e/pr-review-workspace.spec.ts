@@ -2,6 +2,9 @@ import { expect, type Page, test } from "@playwright/test"
 import { Schema } from "effect"
 import { type PullRequestRelayReviewResponse, RelayReviewProfile, RelayReviewResult } from "../src/server/Api.js"
 
+/** A Relay profile as core stores it: fields a fixture leaves out take core's defaults. */
+const reviewProfile = Schema.decodeUnknownSync(RelayReviewProfile)
+
 /** Relay's panel, opened from the app header or a finding's Discuss action: an overlay, or full screen on a phone. */
 const relayPanel = (page: Page) =>
   page
@@ -69,12 +72,12 @@ test.beforeEach(async ({ page }) => {
         review: {
           defaultProfileId: "thorough",
           profiles: [
-            {
+            reviewProfile({
               id: "thorough",
               name: "Thorough review",
               kind: "review",
               skillIds: ["builtin:pr-review", "builtin:pr-review-diff"]
-            }
+            })
           ]
         }
       }),
@@ -1950,7 +1953,7 @@ test("reloads after a completed manual refresh without refetching for ordinary S
         refreshIntervalSeconds: 300,
         review: {
           defaultProfileId: "thorough",
-          profiles: [{ id: "thorough", name: "Thorough review", kind: "review", skillIds: [] }]
+          profiles: [reviewProfile({ id: "thorough", name: "Thorough review", kind: "review", skillIds: [] })]
         }
       }),
       contentType: "application/json",
@@ -2465,7 +2468,7 @@ test("does not carry a failed Relay run into another pull request", async ({ pag
         refreshIntervalSeconds: 300,
         review: {
           defaultProfileId: "thorough",
-          profiles: [{ id: "thorough", name: "Thorough review", kind: "review", skillIds: [] }]
+          profiles: [reviewProfile({ id: "thorough", name: "Thorough review", kind: "review", skillIds: [] })]
         }
       }),
       contentType: "application/json",

@@ -1,4 +1,10 @@
+import { defaultReviewConfig } from "@knpkv/codecommit-core/ReviewProfile.js"
 import { expect, type Page, test } from "@playwright/test"
+import { Schema } from "effect"
+import { RelayReviewProfile } from "../src/server/Api.js"
+
+/** A Relay profile as core stores it: fields a fixture leaves out take core's defaults. */
+const reviewProfile = Schema.decodeUnknownSync(RelayReviewProfile)
 
 const DAY = 86_400_000
 const now = Date.now()
@@ -87,7 +93,7 @@ const serve = async (page: Page) => {
         autoDetect: false,
         autoRefresh: false,
         refreshIntervalSeconds: 300,
-        review: { defaultProfileId: "synthetic", profiles: [] }
+        review: defaultReviewConfig
       }
     }))
   await page.route("**/api/subscriptions", (route) => route.fulfill({ json: [] }))
@@ -134,9 +140,8 @@ test("opens Relay in a drawer beside the rail and returns focus on Escape", asyn
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280)
 })
 
-// The drawer titles the pane once, its ground runs to the bottom edge, and with no Relay profile the
-// controls say so and point at Settings instead of showing an empty select beside a disabled button.
-test("titles the drawer once, fills it, and names the missing profile", async ({ page }) => {
+// The drawer titles the pane once and its ground runs to the bottom edge.
+test("titles the drawer once and fills it", async ({ page }) => {
   await page.setViewportSize({ height: 1024, width: 768 })
   await serve(page)
   await page.goto(detail)
@@ -148,11 +153,6 @@ test("titles the drawer once, fills it, and names the missing profile", async ({
   // Without its icon row the subtitle starts at the pane's edge rather than under a missing icon.
   const subtitle = drawer.getByText("Review findings and discuss evidence")
   await expect(subtitle).toHaveCSS("padding-inline-start", "0px")
-
-  await expect(drawer.getByText("No Relay profile yet.")).toBeVisible()
-  await expect(drawer.getByRole("link", { name: "Add one in Settings" })).toHaveAttribute("href", "/settings/relay")
-  await expect(drawer.getByRole("combobox", { name: "Profile" })).toHaveCount(0)
-  await expect(drawer.getByRole("button", { name: "Run Relay" })).toBeDisabled()
 
   const gap = await drawer.evaluate((dialog) => {
     const pane = dialog.querySelector("aside")
@@ -166,7 +166,7 @@ test("titles the drawer once, fills it, and names the missing profile", async ({
 test("chooses a Relay profile from inside the drawer", async ({ page }) => {
   await page.setViewportSize({ height: 900, width: 1280 })
   await serve(page)
-  const profile = (id: string, name: string) => ({ id, kind: "review", name, skillIds: [] })
+  const profile = (id: string, name: string) => reviewProfile({ id, kind: "review", name, skillIds: [] })
   await page.route("**/api/config", (route) =>
     route.fulfill({
       json: {
