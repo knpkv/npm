@@ -18,6 +18,7 @@ import { Etag, HttpPlatform } from "effect/http"
 import { HttpApiTest } from "effect/http-api"
 import * as TestClock from "effect/testing/TestClock"
 import { CodeCommitApi, OwnerSessionAuth } from "../src/server/Api.js"
+import { ConfigPayloadErrorsLive } from "../src/server/handlers/config-live.js"
 import { EventsLive } from "../src/server/handlers/events-live.js"
 
 const pullRequest = new Domain.PullRequest({
@@ -52,7 +53,8 @@ const transport = Layer.mergeAll(
   Path.layer,
   Etag.layerWeak,
   HttpPlatform.layer,
-  Layer.succeed(OwnerSessionAuth, { ownerCookie: (httpEffect) => httpEffect })
+  Layer.succeed(OwnerSessionAuth, { ownerCookie: (httpEffect) => httpEffect }),
+  ConfigPayloadErrorsLive
 ).pipe(Layer.provideMerge(FileSystem.layerNoop({})))
 
 class DeliveryFixture extends Context.Service<DeliveryFixture, {

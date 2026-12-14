@@ -18,7 +18,7 @@
  */
 import { CachedPullRequest } from "@knpkv/codecommit-core/CacheService/repos/PullRequestRepo/internal.js"
 // The ConfigService index pulls server-only modules; this file is also bundled for the browser.
-import { SandboxConfig } from "@knpkv/codecommit-core/ConfigService/internal.js"
+import { AccountConfig, SandboxConfig } from "@knpkv/codecommit-core/ConfigService/internal.js"
 import {
   Account,
   AwsProfileName,
@@ -30,7 +30,12 @@ import {
   SandboxStatus
 } from "@knpkv/codecommit-core/Domain.js"
 import { PermissionState } from "@knpkv/codecommit-core/PermissionService/index.js"
-import { ReviewKind, ReviewProfileConfig, reviewProfileSkillLimit } from "@knpkv/codecommit-core/ReviewProfile.js"
+import {
+  ReviewConfig,
+  ReviewKind,
+  ReviewProfileConfig,
+  reviewProfileSkillLimit
+} from "@knpkv/codecommit-core/ReviewProfile.js"
 import { WeeklyStats } from "@knpkv/codecommit-core/StatsService/WeeklyStats.js"
 import { BackendStatus, DecisionState, RelayBackendId, SessionInfo } from "@knpkv/relay"
 import { ReviewHistoryFailureReason, ReviewSeverity } from "@knpkv/review"
@@ -82,6 +87,22 @@ export class AccountUnknownApiError extends Schema.TaggedError<AccountUnknownApi
   "AccountUnknownApiError",
   { message: Schema.String },
   { httpApiStatus: 404 }
+) {}
+
+/** A request body core would refuse, such as a negative clone depth. The message names the field. */
+export class InvalidSettingsApiError extends Schema.TaggedError<InvalidSettingsApiError>()(
+  "InvalidSettingsApiError",
+  { message: Schema.String },
+  { httpApiStatus: 400 }
+) {}
+
+/**
+ * Turns a config payload that fails to decode into `InvalidSettingsApiError`, so the settings views can
+ * say which field was refused instead of showing an empty 400.
+ */
+export class ConfigPayloadErrors extends HttpApiMiddleware.Service<ConfigPayloadErrors>()(
+  "@knpkv/codecommit-web/ConfigPayloadErrors",
+  { error: InvalidSettingsApiError }
 ) {}
 
 /** Process-scoped owner session required by every CodeCommit API endpoint. */
@@ -610,12 +631,11 @@ export class EventsGroup extends HttpApiGroup.make("events")
  */
 const SandboxSettingsResponse = Schema.toType(SandboxConfig)
 
-const ReviewProfileResponse = RelayReviewProfile
+/** Review settings as core stores them, with core's checks (unique profile ids, default among them). */
+const ReviewSettingsResponse = Schema.toType(ReviewConfig)
 
-const ReviewSettingsResponse = Schema.Struct({
-  defaultProfileId: Schema.String,
-  profiles: Schema.Array(ReviewProfileResponse)
-})
+/** One account as core stores it. */
+const AccountSettings = Schema.toType(AccountConfig)
 
 export const ReviewSkillResponse = Schema.Struct({
   id: RelayReviewSkillId,
@@ -626,13 +646,7 @@ export const ReviewSkillResponse = Schema.Struct({
 export type ReviewSkillResponse = typeof ReviewSkillResponse.Type
 
 const ConfigResponse = Schema.Struct({
-  accounts: Schema.Array(
-    Schema.Struct({
-      profile: Schema.String,
-      regions: Schema.Array(Schema.String),
-      enabled: Schema.Boolean
-    })
-  ),
+  accounts: Schema.Array(AccountSettings),
   autoDetect: Schema.Boolean,
   autoRefresh: Schema.Boolean,
   refreshIntervalSeconds: Schema.Number,
@@ -640,6 +654,9 @@ const ConfigResponse = Schema.Struct({
   review: ReviewSettingsResponse,
   sandbox: Schema.optional(SandboxSettingsResponse)
 })
+
+/** The settings `GET /api/config` returns. */
+export type ConfigSettings = typeof ConfigResponse.Type
 
 const ConfigPathResponse = Schema.Struct({
   path: Schema.String,
@@ -663,13 +680,7 @@ const ConfigValidationResponse = Schema.Struct({
 })
 
 const ConfigSavePayload = Schema.Struct({
-  accounts: Schema.Array(
-    Schema.Struct({
-      profile: Schema.String,
-      regions: Schema.Array(Schema.String),
-      enabled: Schema.Boolean
-    })
-  ),
+  accounts: Schema.Array(AccountSettings),
   autoDetect: Schema.Boolean,
   autoRefresh: Schema.Boolean,
   /** Finite: JSON writes NaN and Infinity as null, which core cannot load back. */
@@ -677,6 +688,9 @@ const ConfigSavePayload = Schema.Struct({
   review: Schema.optional(ReviewSettingsResponse),
   sandbox: Schema.optional(SandboxSettingsResponse)
 })
+
+/** The body `POST /api/config/save` takes. */
+export type ConfigSaveBody = typeof ConfigSavePayload.Type
 
 const ConfigRefreshStatus = Schema.Literals(["refreshed", "failed"])
 
@@ -701,6 +715,7 @@ export class ConfigGroup extends HttpApiGroup.make("config")
     error: ApiError
   }))
   .add(HttpApiEndpoint.post("reset", "/reset", { success: ConfigResetResponse, error: ApiError }))
+  .middleware(ConfigPayloadErrors)
   .prefix("/api/config")
 {}
 

@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client"
 
 import { ConfigUnavailableView } from "../src/client/components/config-unavailable-view.js"
 import { SettingsSandboxView, type SettingsSandboxViewProps } from "../src/client/components/settings-sandbox-view.js"
+import { InvalidSettingsApiError } from "../src/server/Api.js"
 
 const digestImage = "codercom/code-server@sha256:b88ed46a6ace76a0294a17a24f39aa88032ed0a3692c3d8ab5433b47ab57ccbf"
 const alternateDigestImage = `codercom/code-server@sha256:${"a".repeat(64)}`
@@ -168,5 +169,37 @@ describe("SettingsSandbox", () => {
     expect(host.querySelector("[role=\"alert\"]")).toBeNull()
     expect(saveButton.disabled).toBe(true)
     expect(saveButton.textContent).toContain("Saved")
+  })
+
+  // The server names the refused field; the view shows that text rather than a generic failure.
+  it("shows the field the server refused", async () => {
+    const saveConfig = vi.fn<Parameters<typeof SettingsSandboxView>[0]["saveConfig"]>()
+    const host = document.createElement("div")
+    root = createRoot(host)
+    await act(async () =>
+      root?.render(createElement(SettingsSandboxView, {
+        config: AsyncResult.success(config),
+        renderConfigUnavailable: () => null,
+        saveConfig
+      }))
+    )
+    const imageInput = host.querySelector<HTMLInputElement>("input[placeholder=\"codercom/code-server@sha256:…\"]")
+    const saveButton = host.querySelector<HTMLButtonElement>("button")
+    expect(imageInput).not.toBeNull()
+    expect(saveButton).not.toBeNull()
+    if (imageInput === null || saveButton === null) return
+
+    await changeInput(imageInput, alternateDigestImage)
+    saveConfig.mockRejectedValueOnce(
+      new InvalidSettingsApiError({ message: "The settings were not saved: cloneDepth must be a whole number" })
+    )
+    await act(async () => {
+      saveButton.click()
+      await Promise.resolve()
+    })
+
+    expect(host.querySelector("[role=\"alert\"]")?.textContent).toContain(
+      "The settings were not saved: cloneDepth must be a whole number"
+    )
   })
 })

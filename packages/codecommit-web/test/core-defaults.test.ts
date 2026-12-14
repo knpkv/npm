@@ -6,14 +6,15 @@ import { Effect, FileSystem, Layer, Path, Schema, SubscriptionRef } from "effect
 import { Etag, HttpPlatform, HttpRouter } from "effect/http"
 import { HttpApiTest } from "effect/http-api"
 import { CodeCommitApi, OwnerSessionAuth } from "../src/server/Api.js"
-import { ConfigLive } from "../src/server/handlers/config-live.js"
+import { ConfigLive, ConfigPayloadErrorsLive } from "../src/server/handlers/config-live.js"
 import { PermissionsLive } from "../src/server/handlers/permissions-live.js"
 
 const transport = Layer.mergeAll(
   Path.layer,
   Etag.layerWeak,
   HttpPlatform.layer,
-  Layer.succeed(OwnerSessionAuth, { ownerCookie: (httpEffect) => httpEffect })
+  Layer.succeed(OwnerSessionAuth, { ownerCookie: (httpEffect) => httpEffect }),
+  ConfigPayloadErrorsLive
 ).pipe(Layer.provideMerge(FileSystem.layerNoop({})))
 
 const savedOperation: PermissionService.OperationName = "getPullRequest"

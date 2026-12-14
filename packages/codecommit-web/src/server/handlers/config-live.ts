@@ -1,9 +1,8 @@
 import { ConfigService, PRService } from "@knpkv/codecommit-core"
-import { AwsProfileName, AwsRegion } from "@knpkv/codecommit-core/Domain.js"
 import { Cause, Config, Effect, Option, Predicate, Schema, SubscriptionRef } from "effect"
 import * as FileSystem from "effect/FileSystem"
-import { HttpApiBuilder } from "effect/http-api"
-import { ApiError, CodeCommitApi } from "../Api.js"
+import { HttpApiBuilder, HttpApiMiddleware } from "effect/http-api"
+import { ApiError, CodeCommitApi, ConfigPayloadErrors, InvalidSettingsApiError } from "../Api.js"
 import { discoverReviewSkills } from "../review/ReviewSkillCatalog.js"
 
 /** Used when the config cannot be read: the config schema's own defaults, with no accounts. */
@@ -56,11 +55,7 @@ export const ConfigLive = HttpApiBuilder.group(CodeCommitApi, "config", (handler
           )
           const state = yield* SubscriptionRef.get(prService.state)
           return {
-            accounts: config.accounts.map((a) => ({
-              profile: a.profile,
-              regions: a.regions,
-              enabled: a.enabled
-            })),
+            accounts: config.accounts,
             autoDetect: config.autoDetect,
             autoRefresh: config.autoRefresh,
             refreshIntervalSeconds: config.refreshIntervalSeconds,
@@ -128,20 +123,13 @@ export const ConfigLive = HttpApiBuilder.group(CodeCommitApi, "config", (handler
             // ast-grep-ignore: no-silent-catch-all -- follow-up: silent fallback; fail with a typed error, log it, or mark it best-effort
             Effect.catchIf(() => true, () => Effect.succeed(fallbackConfig))
           )
-          const accounts = yield* Effect.forEach(payload.accounts, (a) =>
-            Effect.all({
-              profile: Schema.decodeEffect(AwsProfileName)(a.profile),
-              regions: Effect.forEach(a.regions, (r) => Schema.decodeEffect(AwsRegion)(r)),
-              enabled: Effect.succeed(a.enabled)
-            }))
-          const review = yield* Schema.decodeEffect(ConfigService.ReviewConfig)(payload.review ?? existing.review)
           const outcome = yield* commitConfigMutation(
             configService.save({
-              accounts,
+              accounts: payload.accounts,
               autoDetect: payload.autoDetect,
               autoRefresh: payload.autoRefresh,
               refreshIntervalSeconds: payload.refreshIntervalSeconds,
-              review,
+              review: payload.review ?? existing.review,
               sandbox: payload.sandbox ?? existing.sandbox
             }),
             prService.refresh,
@@ -172,11 +160,7 @@ export const ConfigLive = HttpApiBuilder.group(CodeCommitApi, "config", (handler
             backupPath,
             refreshStatus: outcome.refreshStatus,
             config: {
-              accounts: config.accounts.map((a) => ({
-                profile: a.profile,
-                regions: a.regions,
-                enabled: a.enabled
-              })),
+              accounts: config.accounts,
               autoDetect: config.autoDetect,
               autoRefresh: config.autoRefresh,
               refreshIntervalSeconds: config.refreshIntervalSeconds,
@@ -187,3 +171,16 @@ export const ConfigLive = HttpApiBuilder.group(CodeCommitApi, "config", (handler
           }
         }).pipe(Effect.mapError((e) => new ApiError({ message: String(e) }))))
   }))
+
+/**
+ * Serves `ConfigPayloadErrors`: a save body that fails to decode is answered with
+ * `InvalidSettingsApiError`, whose message names the refused field. Other schema failures, such as a
+ * response that fails to encode, pass through unchanged: Effect answers them with an empty 400.
+ */
+export const ConfigPayloadErrorsLive = HttpApiMiddleware.layerSchemaErrorTransform(
+  ConfigPayloadErrors,
+  (error) =>
+    error.kind === "Payload"
+      ? Effect.fail(new InvalidSettingsApiError({ message: `The settings were not saved: ${error.cause.message}` }))
+      : Effect.fail(error)
+)

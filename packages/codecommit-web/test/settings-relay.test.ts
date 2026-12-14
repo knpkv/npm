@@ -16,7 +16,7 @@ import {
   type SettingsRelayViewProps,
   updateReviewProfileSkills
 } from "../src/client/components/settings-relay-view.js"
-import { ApiError, ReviewSkillResponse } from "../src/server/Api.js"
+import { ApiError, InvalidSettingsApiError, ReviewSkillResponse } from "../src/server/Api.js"
 
 Object.assign(window, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -156,6 +156,36 @@ describe("Relay review profile skill selection", () => {
     expect(checkbox.disabled).toBe(false)
     expect(select.disabled).toBe(false)
     expect(saveButton.disabled).toBe(false)
+    await act(async () => rendered.root.unmount())
+  })
+
+  // The server names the refused field; the view shows that text rather than a generic failure.
+  it("shows the field the server refused", async () => {
+    const saveConfig = vi.fn<SettingsRelayViewProps["saveConfig"]>(() =>
+      Promise.resolve(Exit.fail(new InvalidSettingsApiError({ message: "The settings were not saved: profiles" })))
+    )
+    const rendered = await renderRelaySettings(AsyncResult.success(config), {
+      saveConfig,
+      skills: AsyncResult.success([{
+        id: "env:test:extra",
+        name: "Extra review",
+        description: "Refused save fixture",
+        source: "environment"
+      }])
+    })
+    const checkbox = rendered.host.querySelector<HTMLInputElement>("input[type=\"checkbox\"]")
+    const saveButton = Array.from(rendered.host.querySelectorAll<HTMLButtonElement>("button")).find((button) =>
+      button.textContent?.includes("Save")
+    )
+    expect(checkbox).not.toBeNull()
+    expect(saveButton).not.toBeUndefined()
+    if (checkbox === null || saveButton === undefined) return
+
+    await act(async () => checkbox.click())
+    await act(async () => saveButton.click())
+    expect(rendered.host.querySelector("[role=\"alert\"]")?.textContent).toContain(
+      "The settings were not saved: profiles"
+    )
     await act(async () => rendered.root.unmount())
   })
 
