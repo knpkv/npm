@@ -216,22 +216,16 @@ const LogCursorParts = Schema.Struct({
   )
 })
 
-type CodePipelineActionKind =
-  | "pipeline.start"
-  | "pipeline.stop"
-  | "pipeline.approve"
-  | "pipeline.reject"
-  | "pipeline.retry"
-
-const ACTION_KINDS: ReadonlySet<string> = new Set([
+const CodePipelineActionKind = Schema.Literals([
   "pipeline.start",
   "pipeline.stop",
   "pipeline.approve",
   "pipeline.reject",
   "pipeline.retry"
 ])
+type CodePipelineActionKind = typeof CodePipelineActionKind.Type
 
-const isActionKind = (value: string): value is CodePipelineActionKind => ACTION_KINDS.has(value)
+const isActionKind = Schema.is(CodePipelineActionKind)
 const compareText = (left: string, right: string): number => left < right ? -1 : left > right ? 1 : 0
 
 const ReconciliationActionKind = Schema.Literals(["start", "stop", "approval", "retry"])

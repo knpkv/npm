@@ -17,6 +17,7 @@ import {
   ReadinessVerdict
 } from "../../../../domain/readiness/index.js"
 import { ContentBlobDigest } from "../models.js"
+import { EnvironmentReadinessInvalidationReason, ReleaseReadinessInvalidationReason } from "./contract.js"
 
 /** Driver row retained without trust until repository-controlled quarantine decoding. */
 export const RawReadinessRow = Schema.Record(Schema.String, Schema.Unknown)
@@ -137,19 +138,13 @@ const QueueRowBase = {
 export const ReadinessEnvironmentQueueRow = Schema.Struct({
   ...QueueRowBase,
   environmentId: EnvironmentId,
-  reason: Schema.Literals([
-    "evidence-changed",
-    "plugin-health-changed",
-    "rule-changed",
-    "candidate-changed",
-    "scheduled"
-  ]),
+  reason: EnvironmentReadinessInvalidationReason,
   sourceEvidenceId: Schema.NullOr(EvidenceId),
   sourcePluginConnectionId: Schema.NullOr(PluginConnectionId)
 })
 
 export const ReadinessReleaseQueueRow = Schema.Struct({
   ...QueueRowBase,
-  reason: Schema.Literals(["environment-assessment-changed", "rule-changed", "candidate-changed"]),
+  reason: ReleaseReadinessInvalidationReason,
   sourceEnvironmentId: Schema.NullOr(EnvironmentId)
 })

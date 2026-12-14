@@ -7,9 +7,9 @@ import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 
 import type { EntityId, WorkspaceId } from "../../../domain/identifiers.js"
-import type {
+import {
   TimelineActorKind,
-  TimelineCursor,
+  type TimelineCursor,
   TimelineService,
   TimelineSourceKind
 } from "../../../domain/timeline.js"
@@ -85,15 +85,9 @@ const makeTimelineRepository = Effect.gen(function*() {
         const occurredAt = yield* Schema.decodeUnknownEffect(
           Schema.DateTimeUtcFromString
         )(row.occurredAt)
-        const actorKind = yield* Schema.decodeUnknownEffect(
-          Schema.Literals(["agent", "human", "plugin", "system"])
-        )(row.actorKind)
-        const sourceKind = yield* Schema.decodeUnknownEffect(
-          Schema.Literals(["action", "plugin-sync", "relationship", "system"])
-        )(row.sourceKind)
-        const service = yield* Schema.decodeUnknownEffect(
-          Schema.NullOr(Schema.Literals(["codecommit", "codepipeline", "jira", "confluence", "clockify"]))
-        )(row.service)
+        const actorKind = yield* Schema.decodeUnknownEffect(TimelineActorKind)(row.actorKind)
+        const sourceKind = yield* Schema.decodeUnknownEffect(TimelineSourceKind)(row.sourceKind)
+        const service = yield* Schema.decodeUnknownEffect(Schema.NullOr(TimelineService))(row.service)
         return { ...row, actorKind, occurredAt, service, sourceKind } satisfies TimelineRecord
       }))
   })

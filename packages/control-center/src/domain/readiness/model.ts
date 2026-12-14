@@ -25,6 +25,7 @@ import {
   readinessFactResult,
   readinessFindingKey,
   readinessPolicyContractIsV1,
+  readinessStageOfFactKind,
   readinessStagesAreEqual,
   sortedReadinessUnique
 } from "./policy.js"
@@ -378,10 +379,11 @@ export type EnvironmentReadinessEvaluationInput = typeof EnvironmentReadinessEva
 const factEvidenceIds = (facts: ReadonlyArray<ReadinessFactEvaluation>): Array<EvidenceId> =>
   sortedReadinessUnique(facts.flatMap(({ evidenceIds }) => evidenceIds))
 
-const factsOfKinds = (
+const factsInStage = (
   facts: ReadonlyArray<ReadinessFactEvaluation>,
-  kinds: ReadonlyArray<ReadinessFactKind>
-): ReadonlyArray<ReadinessFactEvaluation> => facts.filter(({ definition }) => kinds.includes(definition.kind))
+  stage: keyof ReadinessStages
+): ReadonlyArray<ReadinessFactEvaluation> =>
+  facts.filter(({ definition }) => readinessStageOfFactKind[definition.kind] === stage)
 
 const stageMatchesFacts = (
   stage: ReadinessStages["build"] | ReadinessStages["verify"] | ReadinessStages["production"],
@@ -500,9 +502,9 @@ export const EnvironmentReadinessAssessment = Schema.Struct({
       factEvidenceIds(facts)
     ), { expected: "environment readiness evidence to match retained fact dependencies" }),
   Schema.makeFilter(({ facts, stages }) => {
-    const build = factsOfKinds(facts, ["execution"])
-    const verify = factsOfKinds(facts, ["relationship", "approval", "check", "documentation"])
-    const production = factsOfKinds(facts, ["deployment"])
+    const build = factsInStage(facts, "build")
+    const verify = factsInStage(facts, "verify")
+    const production = factsInStage(facts, "production")
     return stageMatchesFacts(stages.build, build) &&
       stageMatchesFacts(stages.verify, verify) &&
       stageMatchesFacts(stages.production, production)

@@ -18,6 +18,7 @@ import { SourceIdentityMismatchError } from "../persistence/errors.js"
 import { Persistence, type PersistenceOperationFailure } from "../persistence/Persistence.js"
 import { PluginStreamKey } from "../persistence/repositories/pluginRuntimeModels.js"
 import {
+  isPluginFailure,
   type PluginFailure,
   pluginFailureClass,
   pluginFailureSafeMessage,
@@ -33,25 +34,6 @@ import {
   prevalidateFakeReleasePage
 } from "./fakeReleaseNormalization.js"
 import { appendPortfolioInvalidation } from "./portfolioInvalidation.js"
-
-const pluginFailureTags = new Set([
-  "PluginAuthenticationFailure",
-  "PluginAuthorizationFailure",
-  "PluginRateLimitFailure",
-  "PluginTimeoutFailure",
-  "PluginMalformedResponseFailure",
-  "PluginOutageFailure",
-  "PluginCancellationFailure",
-  "PluginConflictFailure",
-  "PluginUnsupportedCapabilityFailure",
-  "PluginConfigurationFailure",
-  "PluginUnknownOutcomeFailure"
-])
-
-const isPluginFailure = <UnparsedInput>(failure: UnparsedInput): failure is UnparsedInput & PluginFailure =>
-  Predicate.hasProperty(failure, "_tag") &&
-  Predicate.isString(failure._tag) &&
-  pluginFailureTags.has(failure._tag)
 
 const sourceFailure = <UnparsedInput>(failure: UnparsedInput): PluginFailure | null => {
   if (isPluginFailure(failure)) return failure
