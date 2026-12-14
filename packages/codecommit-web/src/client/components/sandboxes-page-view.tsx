@@ -1,30 +1,8 @@
 import { SandboxId } from "@knpkv/codecommit-core/Domain.js"
-import { Button, StateLabel, StatePanel, Text, type RlyStateTone } from "@knpkv/rly/primitives"
+import { Button, StateLabel, StatePanel, Text } from "@knpkv/rly/primitives"
 import type { AppState } from "../atoms/app.js"
+import { isSandboxProvisioning, sandboxStatusLabel, sandboxStatusTone } from "../sandbox-status.js"
 import styles from "./sandbox.module.css"
-
-const provisioningStatuses = new Set(["creating", "cloning", "starting"])
-
-const isProvisioning = (status: string): boolean => provisioningStatuses.has(status)
-
-const statusTone = (status: string): RlyStateTone => {
-  switch (status) {
-    case "running":
-      return "positive"
-    case "creating":
-    case "cloning":
-    case "starting":
-    case "stopping":
-      return "progress"
-    case "error":
-      return "critical"
-    default:
-      return "neutral"
-  }
-}
-
-const statusLabel = (status: string): string =>
-  status.length === 0 ? "Unknown" : `${status.slice(0, 1).toUpperCase()}${status.slice(1)}`
 
 const formatTime = (timestamp: string): string => {
   const createdAt = new Date(timestamp)
@@ -98,7 +76,7 @@ export function SandboxesPageView({
 
           <div className={styles.sandboxList}>
             {sandboxes.map((sandbox) => {
-              const canStop = sandbox.status === "running" || isProvisioning(sandbox.status)
+              const canStop = sandbox.status === "running" || isSandboxProvisioning(sandbox.status)
               const canRestart =
                 (sandbox.status === "stopped" || sandbox.status === "error") &&
                 sandbox.containerId !== null &&
@@ -118,9 +96,9 @@ export function SandboxesPageView({
                         <span className={styles.repository}>{sandbox.repositoryName}</span>
                         <span className={styles.branch}>{sandbox.sourceBranch}</span>
                         <StateLabel
-                          label={statusLabel(sandbox.status)}
+                          label={sandboxStatusLabel(sandbox.status)}
                           size="compact"
-                          tone={statusTone(sandbox.status)}
+                          tone={sandboxStatusTone(sandbox.status)}
                         />
                       </span>
                       <span className={styles.sandboxMeta}>
@@ -130,7 +108,7 @@ export function SandboxesPageView({
                             , <span className={styles.port}>port {sandbox.port}</span>
                           </>
                         ) : null}
-                        {sandbox.statusDetail !== null && isProvisioning(sandbox.status) ? (
+                        {sandbox.statusDetail !== null && isSandboxProvisioning(sandbox.status) ? (
                           <>
                             . <span className={styles.statusDetailInline}>{sandbox.statusDetail}</span>
                           </>

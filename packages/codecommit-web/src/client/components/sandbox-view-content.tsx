@@ -1,31 +1,11 @@
 import { SandboxId } from "@knpkv/codecommit-core/Domain.js"
-import { Button, StateLabel, StatePanel, type RlyStateTone } from "@knpkv/rly/primitives"
+import { Button, StateLabel, StatePanel } from "@knpkv/rly/primitives"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { AppState } from "../atoms/app.js"
 import { codeCommitPullRequestHref } from "../codecommit-route.js"
 import { sandboxBrowserUrl } from "../sandbox-origin.js"
+import { isSandboxProvisioning, sandboxStatusLabel, sandboxStatusTone } from "../sandbox-status.js"
 import styles from "./sandbox.module.css"
-
-const provisioningStatuses = new Set(["creating", "cloning", "starting"])
-
-const statusTone = (status: string): RlyStateTone => {
-  switch (status) {
-    case "running":
-      return "positive"
-    case "creating":
-    case "cloning":
-    case "starting":
-    case "stopping":
-      return "progress"
-    case "error":
-      return "critical"
-    default:
-      return "neutral"
-  }
-}
-
-const statusLabel = (status: string): string =>
-  status.length === 0 ? "Unknown" : `${status.slice(0, 1).toUpperCase()}${status.slice(1)}`
 
 const LogPanel = ({ logs }: { readonly logs: string }) => {
   const ref = useRef<HTMLDivElement>(null)
@@ -115,7 +95,7 @@ export function SandboxViewContent({
   }
 
   const isRunning = sandbox.status === "running"
-  const isProvisioning = provisioningStatuses.has(sandbox.status)
+  const isProvisioning = isSandboxProvisioning(sandbox.status)
   const displaysLogs = showLogs || !isRunning
   const canRestart = (sandbox.status === "stopped" || sandbox.status === "error") && sandbox.containerId !== null
   const canDelete = sandbox.status === "stopped" || sandbox.status === "error"
@@ -146,7 +126,11 @@ export function SandboxViewContent({
               Pull request {sandbox.pullRequestId}, sandbox {sandbox.id}
             </p>
           </div>
-          <StateLabel label={statusLabel(sandbox.status)} size="compact" tone={statusTone(sandbox.status)} />
+          <StateLabel
+            label={sandboxStatusLabel(sandbox.status)}
+            size="compact"
+            tone={sandboxStatusTone(sandbox.status)}
+          />
         </div>
 
         <div aria-label="Sandbox workspace actions" className={styles.workspaceActions} role="group">
