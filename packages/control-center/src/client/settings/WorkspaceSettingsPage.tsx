@@ -1,4 +1,5 @@
 import { Button, Dialog, StateLabel, StatePanel, Surface, Text } from "@knpkv/rly/primitives"
+import * as Data from "effect/Data"
 import * as Schema from "effect/Schema"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
@@ -119,6 +120,15 @@ const governedChangeDetails = (
   }
 }
 
+/** The followed-pipeline catalogue: still loading, loaded, or unavailable because its read failed or isn't offered. */
+type TargetCatalogueState = Data.TaggedEnum<{
+  Loading: {}
+  Loaded: { readonly catalogue: ReleaseTargetCatalog }
+  Unavailable: {}
+}>
+
+const TargetCatalogueState = Data.taggedEnum<TargetCatalogueState>()
+
 /** Concurrency-safe workspace settings with explicit stale-write recovery. */
 export const WorkspaceSettingsPage = ({
   browserSessionTransport,
@@ -140,22 +150,31 @@ export const WorkspaceSettingsPage = ({
   const controller = useWorkspaceSettings(sessionKey, browserSession.invalidateSession, transport)
   const theme = useAppTheme()
   const [governedDialogOpen, setGovernedDialogOpen] = useState(false)
-  const [targetCatalogue, setTargetCatalogue] = useState<ReleaseTargetCatalog | null>(null)
+  const [targetCatalogueState, setTargetCatalogueState] = useState<TargetCatalogueState>(
+    TargetCatalogueState.Unavailable()
+  )
   const [targetCatalogueRevision, setTargetCatalogueRevision] = useState(0)
   useEffect(() => {
-    setTargetCatalogue(null)
-    if (sessionKey === null || transport.loadTargetCatalog === undefined) return
+    if (sessionKey === null || transport.loadTargetCatalog === undefined) {
+      setTargetCatalogueState(TargetCatalogueState.Unavailable())
+      return
+    }
+    setTargetCatalogueState(TargetCatalogueState.Loading())
     const request = new AbortController()
     transport.loadTargetCatalog(request.signal).then(
       (catalogue) => {
-        if (!request.signal.aborted) setTargetCatalogue(catalogue)
+        if (!request.signal.aborted) setTargetCatalogueState(TargetCatalogueState.Loaded({ catalogue }))
       },
       () => {
-        if (!request.signal.aborted) setTargetCatalogue(null)
+        if (!request.signal.aborted) setTargetCatalogueState(TargetCatalogueState.Unavailable())
       }
     )
     return () => request.abort()
   }, [sessionKey, transport, targetCatalogueRevision])
+  const targetCatalogue = TargetCatalogueState.$is("Loaded")(targetCatalogueState)
+    ? targetCatalogueState.catalogue
+    : null
+  const targetCatalogueLoading = TargetCatalogueState.$is("Loading")(targetCatalogueState)
   const canEdit = browserSession.state._tag === "authenticated" && session?.permission === "workspace-owner"
 
   if (!routeMatchesSession) {
@@ -253,17 +272,20 @@ export const WorkspaceSettingsPage = ({
     server.settings.pipeline.releaseTargets ?? [],
     draft.pipeline.releaseTargets ?? []
   )
-  const targetValidation = targetsChanged
-    ? Effect.runSync(
-        Effect.result(
-          validateReleaseTargets(
-            draft.pipeline.releaseTargets ?? [],
-            targetCatalogue ?? { complete: false, pipelines: [] },
-            server.settings.pipeline.releaseTargets ?? []
+  // Changed targets are validated against a loaded catalogue only; while it loads, saving waits instead.
+  const targetsAwaitCatalogue = targetsChanged && targetCatalogueLoading
+  const targetValidation =
+    targetsChanged && !targetCatalogueLoading
+      ? Effect.runSync(
+          Effect.result(
+            validateReleaseTargets(
+              draft.pipeline.releaseTargets ?? [],
+              targetCatalogue ?? { complete: false, pipelines: [] },
+              server.settings.pipeline.releaseTargets ?? []
+            )
           )
         )
-      )
-    : null
+      : null
   const targetError =
     controller.state.targetError ??
     (targetValidation !== null && Result.isFailure(targetValidation) ? targetValidation.failure : null)
@@ -297,7 +319,11 @@ export const WorkspaceSettingsPage = ({
           {status === "saved" ? null : (
             <Button
               disabled={
-                !canEdit || (status !== "dirty" && status !== "failed") || !draftIsValid || localProfileUnavailable
+                !canEdit ||
+                (status !== "dirty" && status !== "failed") ||
+                !draftIsValid ||
+                targetsAwaitCatalogue ||
+                localProfileUnavailable
               }
               loading={status === "saving"}
               onClick={() => (requiresGovernedConfirmation ? setGovernedDialogOpen(true) : controller.save())}
@@ -397,6 +423,7 @@ export const WorkspaceSettingsPage = ({
         canEdit={canEdit && status !== "saving"}
         draft={draft}
         targetCatalogue={targetCatalogue}
+        targetCatalogueLoading={targetCatalogueLoading}
         targetError={targetError}
         onRefreshTargetCatalogue={() => setTargetCatalogueRevision((value) => value + 1)}
         onChange={(nextDraft) => {

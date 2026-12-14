@@ -14,6 +14,8 @@ import { formatCheckTime } from "../formatTime.js"
 export interface ReleaseTargetsEditorProps {
   readonly mappings: ReadonlyArray<PipelineReleaseTarget>
   readonly catalogue: ReleaseTargetCatalog | null
+  /** Whether a null `catalogue` is still loading rather than unavailable. Defaults to false. */
+  readonly catalogueLoading?: boolean
   readonly error: ReleaseTargetConfigurationError | null
   readonly disabled: boolean
   readonly onChange: (value: ReadonlyArray<PipelineReleaseTarget>) => void
@@ -23,6 +25,7 @@ export interface ReleaseTargetsEditorProps {
 /** Edit inclusive stage ranges using the same controls and governed save flow as workspace settings. */
 export const ReleaseTargetsEditor = ({
   catalogue,
+  catalogueLoading = false,
   disabled,
   error,
   mappings,
@@ -45,6 +48,8 @@ export const ReleaseTargetsEditor = ({
     return key
   }
   const choices = catalogue?.pipelines ?? []
+  // While the catalogue loads, a saved mapping's pipeline is not yet known, not unavailable.
+  const loading = catalogue === null && catalogueLoading
   const mappingId = (mapping: PipelineReleaseTarget) =>
     `${prefix}-${mapping.pluginConnectionId}-${mapping.pipelineName}`
   const fieldId = (range: ReleaseEnvironmentRange, name: string) => `${rangeKey(range)}-${name}`
@@ -88,13 +93,17 @@ export const ReleaseTargetsEditor = ({
           No target environments configured. Select a followed pipeline after synchronization.
         </Text>
       ) : null}
-      {catalogue === null ? (
-        <StatePanel
-          title="Pipeline catalogue unavailable"
-          description="Refresh the catalogue to configure targets."
-          tone="caution"
-        />
-      ) : null}
+      {/* Always mounted, so a screen reader hears the catalogue move from loading to unavailable. */}
+      <div role="status">
+        {loading ? <StatePanel title="Loading pipeline catalogue" /> : null}
+        {catalogue === null && !catalogueLoading ? (
+          <StatePanel
+            title="Pipeline catalogue unavailable"
+            description="Refresh the catalogue to configure targets."
+            tone="caution"
+          />
+        ) : null}
+      </div>
       <Button
         className={styles.targetAction}
         size="default"
@@ -114,16 +123,23 @@ export const ReleaseTargetsEditor = ({
           pipeline === undefined || pipeline.state !== "current" || pipeline.topologyDigest !== mapping.topologyDigest
         const rangeDisabled = disabled || stale || catalogue?.complete !== true
         const stagePositions = new Map(pipeline?.stages.map((stage, stageIndex) => [stage.name, stageIndex]) ?? [])
-        const state =
-          pipeline === undefined || pipeline.state === "unavailable" ? "unavailable" : stale ? "stale" : "current"
+        const state = loading
+          ? "loading"
+          : pipeline === undefined || pipeline.state === "unavailable"
+            ? "unavailable"
+            : stale
+              ? "stale"
+              : "current"
         const stateLabel =
-          state === "current"
-            ? "Current"
-            : state === "unavailable"
-              ? "Unavailable"
-              : pipeline?.observedAt === null || pipeline?.observedAt === undefined
-                ? "Stale · observation time unavailable"
-                : `Stale since ${formatCheckTime(pipeline.observedAt)}`
+          state === "loading"
+            ? "Loading"
+            : state === "current"
+              ? "Current"
+              : state === "unavailable"
+                ? "Unavailable"
+                : pipeline?.observedAt === null || pipeline?.observedAt === undefined
+                  ? "Stale · observation time unavailable"
+                  : `Stale since ${formatCheckTime(pipeline.observedAt)}`
         const patchRange = (previous: ReleaseEnvironmentRange, range: ReleaseEnvironmentRange) => {
           rangeKeys.current.set(range, rangeKey(previous))
           update(index, {
@@ -167,12 +183,16 @@ export const ReleaseTargetsEditor = ({
               <Text as="span" variant="card-title">
                 {mapping.pipelineName}
               </Text>{" "}
-              <StateLabel label={stateLabel} tone={state === "current" ? "positive" : "caution"} size="compact" />
+              <StateLabel
+                label={stateLabel}
+                tone={state === "current" ? "positive" : state === "loading" ? "neutral" : "caution"}
+                size="compact"
+              />
             </legend>
             <Text as="p" tone="secondary">
               {pipeline?.displayName ?? "Saved followed pipeline"}
             </Text>
-            {stale ? (
+            {stale && !loading ? (
               <StatePanel
                 title={state === "unavailable" ? "Pipeline unavailable" : "Saved pipeline topology is stale"}
                 description="This pipeline's range edits are disabled. Synchronize it, refresh its catalogue, then review the stage ranges. Other current pipelines remain editable; this mapping can still be removed."
