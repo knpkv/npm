@@ -29,6 +29,7 @@ import { Link, useLocation, useNavigate } from "react-router"
 import { appStateAtom, refreshAtom } from "../atoms/app.js"
 import { commandPaletteAtom } from "../atoms/ui.js"
 import { usePublishedBlockSize } from "../hooks/usePublishedBlockSize.js"
+import { isSandboxProvisioning } from "../sandbox-status.js"
 import { queuePullRequests } from "../utils/queuePullRequests.js"
 import { callerOf, yourReviewCount } from "./workbench-queue.js"
 import { CodeCommitRelayEntry } from "../codecommitRelayDock.js"
@@ -109,11 +110,7 @@ export function Header() {
   const notifCount = state.unreadNotificationCount ?? 0
   const reviewCount = useMemo(() => yourReviewCount(queuePullRequests(state), callerOf(state)), [state])
   const activeSandboxCount = (state.sandboxes ?? []).filter(
-    (sandbox) =>
-      sandbox.status === "running" ||
-      sandbox.status === "creating" ||
-      sandbox.status === "cloning" ||
-      sandbox.status === "starting"
+    (sandbox) => sandbox.status === "running" || isSandboxProvisioning(sandbox.status)
   ).length
   const updatedLabel = state.lastUpdated
     ? DateUtils.formatRelativeTime(state.lastUpdated, new Date())
