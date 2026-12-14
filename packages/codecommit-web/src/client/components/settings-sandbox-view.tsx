@@ -1,31 +1,19 @@
+import { defaultSandboxConfig, type SandboxConfig } from "@knpkv/codecommit-core/ConfigService/internal.js"
 import { Predicate } from "effect"
 import type * as Atom from "effect/reactivity/Atom"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { BoxIcon, CheckIcon, PlusIcon, TrashIcon, XIcon } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { configQueryAtom, configSaveAtom } from "../atoms/app.js"
-import { COMMAND_PRESETS, MOUNT_PRESETS, type SandboxVolumeMount } from "../sandbox-presets.js"
+import { COMMAND_PRESETS, MOUNT_PRESETS } from "../sandbox-presets.js"
 import { Button } from "./ui/button.js"
 import { Input } from "./ui/input.js"
 import { Separator } from "./ui/separator.js"
 
-interface SandboxSettings {
-  readonly image: string
-  readonly extensions: ReadonlyArray<string>
-  readonly setupCommands: ReadonlyArray<string>
-  readonly env: Readonly<Record<string, string>>
-  readonly volumeMounts: ReadonlyArray<SandboxVolumeMount>
-  readonly cloneDepth: number
-}
+type SandboxSettings = SandboxConfig
 
-const DEFAULTS: SandboxSettings = {
-  image: "codercom/code-server@sha256:b88ed46a6ace76a0294a17a24f39aa88032ed0a3692c3d8ab5433b47ab57ccbf",
-  extensions: [],
-  setupCommands: [],
-  env: {},
-  volumeMounts: [],
-  cloneDepth: 0
-}
+// Used when the config response carries no `sandbox`: the same values core decodes for a config without one.
+const DEFAULTS: SandboxSettings = defaultSandboxConfig
 
 type ConfigState = Atom.Type<typeof configQueryAtom>
 type ConfigSaveInput = typeof configSaveAtom extends Atom.Writable<infer _Result, infer Input> ? Input : never
