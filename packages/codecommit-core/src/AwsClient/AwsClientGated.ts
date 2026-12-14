@@ -22,7 +22,7 @@ import { AwsProfileName, AwsRegion, type PullRequest } from "../Domain.js"
 import { AwsApiError, PermissionDeniedError } from "../Errors.js"
 import { AuditLogRepo, type NewAuditLogEntry } from "../PermissionService/AuditLog.js"
 import { PermissionService } from "../PermissionService/index.js"
-import { getOperationMeta } from "../PermissionService/operations.js"
+import { type BuiltinOperation, getOperationMeta } from "../PermissionService/operations.js"
 import { PermissionGate, PermissionPrompt } from "../PermissionService/PermissionGate.js"
 import { AwsClient, type AwsClientError } from "./index.js"
 
@@ -33,7 +33,7 @@ export class InnerAwsClient extends Context.Service<
 >()("@knpkv/codecommit-core/InnerAwsClient") {}
 
 interface GateParams {
-  readonly operation: string
+  readonly operation: BuiltinOperation
   readonly context: string
   readonly accountProfile: string
   readonly region: string
@@ -151,7 +151,7 @@ export const AwsClientGatedLive: Layer.Layer<
 
     // P inferred from `method` (last arg) — `acct` and `ctx` just extract strings
     const gated = <P, A>(
-      op: string,
+      op: BuiltinOperation,
       ctx: (p: NoInfer<P>) => string,
       acct: (p: NoInfer<P>) => { profile: string; region: string },
       method: (p: P) => Effect.Effect<A, AwsClientError>
@@ -170,7 +170,7 @@ export const AwsClientGatedLive: Layer.Layer<
     }
 
     const gatedStream = <P, A>(
-      op: string,
+      op: BuiltinOperation,
       ctx: (p: NoInfer<P>) => string,
       acct: (p: NoInfer<P>) => { profile: string; region: string },
       method: (p: P) => Stream.Stream<A, AwsClientError>

@@ -1,7 +1,7 @@
 /**
  * @title Operation registry — maps operation names to metadata
  *
- * Every AWS API call has a named operation with a category (read/write)
+ * Every gated AWS call has a named operation with a category (read/write)
  * and human-readable description. The gate uses the category for UI
  * badge color; the description appears in the permission prompt modal.
  *
@@ -12,6 +12,11 @@
  * Builtin operations cover reads (getPullRequests, listBranches, etc.)
  * and writes (createPullRequest, updatePullRequestTitle, and approval
  * rule CRUD: createApprovalRule, updateApprovalRule, deleteApprovalRule).
+ * Each entry is one decision a gate asks for. Approval evaluation, approver
+ * states and merge conflicts are steps of reading pull requests: they follow
+ * `getPullRequests` in a listing and `getPullRequest` for a single read.
+ * Gates take {@link BuiltinOperation}, so a call site cannot name an
+ * operation the registry lacks.
  *
  * **Common tasks**
  *
@@ -34,11 +39,8 @@ const BuiltinOperations = {
   listRepositories: op("read", "List all repositories"),
   getRepository: op("read", "Get repository identity"),
   listPullRequests: op("read", "List PR IDs for a repo"),
-  getPullRequests: op("read", "Fetch PR details"),
-  getPullRequest: op("read", "Single PR detail"),
-  evaluatePullRequestApprovalRules: op("read", "Check approval status"),
-  getPullRequestApprovalStates: op("read", "Get who approved"),
-  getMergeConflicts: op("read", "Check merge conflicts"),
+  getPullRequests: op("read", "List PRs with approval, approvers and merge status"),
+  getPullRequest: op("read", "Single PR with approval, approvers and merge status"),
   getCommentsForPullRequest: op("read", "Fetch PR comments"),
   listBranches: op("read", "List branches"),
   getDifferences: op("read", "Diff stats"),

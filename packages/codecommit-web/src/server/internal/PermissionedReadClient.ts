@@ -2,7 +2,7 @@
 import { AwsApiError, type ConfigError, PermissionDeniedError } from "@knpkv/codecommit-core/Errors.js"
 import { AuditLogRepo, type NewAuditLogEntry } from "@knpkv/codecommit-core/PermissionService/AuditLog.js"
 import { PermissionService, type PermissionState } from "@knpkv/codecommit-core/PermissionService/index.js"
-import { getOperationMeta } from "@knpkv/codecommit-core/PermissionService/operations.js"
+import { type BuiltinOperation, getOperationMeta } from "@knpkv/codecommit-core/PermissionService/operations.js"
 import { PermissionGate, PermissionPrompt } from "@knpkv/codecommit-core/PermissionService/PermissionGate.js"
 import * as ReadClient from "@knpkv/codecommit-core/ReadClient.js"
 import { Clock, Context, Effect, Option, Random, Schema, Stream } from "effect"
@@ -10,7 +10,7 @@ import { Clock, Context, Effect, Option, Random, Schema, Stream } from "effect"
 interface GateParams {
   readonly account: ReadClient.CodeCommitReadAccount
   readonly context: string
-  readonly operation: string
+  readonly operation: BuiltinOperation
 }
 
 type AllowedState = "always_allowed" | "allowed"
@@ -27,7 +27,7 @@ type OwnerReadAuthority = { readonly mode: "owner" }
 type SavedReadAuthority = {
   readonly mode: "saved-grants"
   readonly caller: string
-  readonly check: (operation: string) => Effect.Effect<PermissionState, ConfigError>
+  readonly check: (operation: BuiltinOperation) => Effect.Effect<PermissionState, ConfigError>
 }
 type ReadAuthority = OwnerReadAuthority | SavedReadAuthority
 
@@ -203,7 +203,7 @@ const makePermissionedReadClientImpl = Effect.fn("PermissionedReadClient.make")(
     })
 
   const gated = <P, A>(
-    operation: string,
+    operation: BuiltinOperation,
     context: (request: NoInfer<P>) => string,
     account: (request: NoInfer<P>) => ReadClient.CodeCommitReadAccount,
     method: (request: P) => Effect.Effect<A, ReadClient.CodeCommitReadError>
