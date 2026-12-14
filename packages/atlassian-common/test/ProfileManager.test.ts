@@ -26,6 +26,7 @@ import {
 } from "../src/config/index.js"
 
 const TEST_HOME = "/tmp/atlassian-common-manager-test"
+const profilesPath = `${TEST_HOME}/.config/atlassian/tool-a/profiles.json`
 const tools: ReadonlyArray<AtlassianToolDefinition> = [
   { toolName: "tool-a", label: "Tool A", loginHint: "tool-a login", requiredScopes: ["read:me", "offline_access"] },
   { toolName: "tool-b", label: "Tool B", loginHint: "tool-b login", requiredScopes: ["read:me", "write:jira-work"] }
@@ -246,13 +247,10 @@ describe("ProfileManager", () => {
   it("inspects the same active profile that auth loads when the active id is empty", async () => {
     const mock = makeMockFS()
     const layer = Layer.mergeAll(mock.layer, Path.layer, HomeDirectoryLive, ConfigProviderLive)
-    await Effect.runPromise(saveProfileToken("tool-a", makeToken(1)).pipe(Effect.provide(layer)))
-    const profilesPath = Object.keys(mock.store).find((path) => path.endsWith("profiles.json"))
-    expect(profilesPath).toBeDefined()
     // A hand-edited store: no active id, and a profile whose id is also empty.
     const first = profileFromToken(makeToken(1), new Date(0))
     const blank = { ...profileFromToken(makeToken(2), new Date(0)), id: "" }
-    mock.store[profilesPath ?? ""] = JSON.stringify({ activeProfileId: "", profiles: [first, blank] })
+    mock.store[profilesPath] = JSON.stringify({ activeProfileId: "", profiles: [first, blank] })
 
     const [status, authActive] = await Effect.runPromise(
       Effect.all([inspectAllToolProfiles([tools[0]!]), loadActiveProfile("tool-a")]).pipe(Effect.provide(layer))
@@ -260,6 +258,24 @@ describe("ProfileManager", () => {
 
     expect(authActive?.id).toBe(first.id)
     expect(status[0]?.activeProfile?.id).toBe(authActive?.id)
+  })
+
+  it("refreshes by the same active profile auth uses when the active id is empty", async () => {
+    const mock = makeMockFS()
+    const layer = Layer.mergeAll(mock.layer, Path.layer, HomeDirectoryLive, ConfigProviderLive)
+    // Only the blank-id profile has expired; refreshing it would need OAuth config the store lacks.
+    const first = profileFromToken(makeToken(1), new Date(0))
+    const blank = { ...profileFromToken(makeToken(2, "read:me", 0), new Date(0)), id: "" }
+    mock.store[profilesPath] = JSON.stringify({ activeProfileId: "", profiles: [first, blank] })
+
+    const result = await Effect.runPromise(
+      refreshActiveProfiles([tools[0]!]).pipe(
+        Effect.provideService(HttpClient.HttpClient, HttpClient.make(() => Effect.die("no request expected"))),
+        Effect.provide(layer)
+      )
+    )
+
+    expect(result[0]?.activeProfile?.id).toBe(first.id)
   })
 
   it("fails expired-token refresh when OAuth config is missing", async () => {
