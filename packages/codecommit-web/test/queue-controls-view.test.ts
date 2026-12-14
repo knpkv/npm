@@ -210,4 +210,23 @@ describe("RecentActivityView", () => {
     )
     expect(host.textContent).toBe("")
   })
+
+  // A row without a pull-request id is filtered out before linking, so only the other three apply.
+  const linkCoordinates: ReadonlyArray<"awsAccountId" | "repositoryName" | "accountRegion"> = [
+    "awsAccountId",
+    "repositoryName",
+    "accountRegion"
+  ]
+  it.each(linkCoordinates)("leaves a row unlinked when its %s is empty", async (field) => {
+    const host = await render(
+      createElement(RecentActivityView, {
+        notifications: [notification(1, { [field]: "" }), notification(2)],
+        now: new Date("2026-10-05T15:30:00Z")
+      })
+    )
+    const links = [...host.querySelectorAll<HTMLAnchorElement>("a[href^=\"/accounts/\"]")]
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/accounts/111122223333/prs/7?repository=infra-core&region=eu-west-1"
+    ])
+  })
 })

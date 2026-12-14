@@ -28,9 +28,8 @@ export const pullRequestRouteCoordinates = (
 }
 
 /**
- * Whether a notification names its pull request fully enough to open that pull request's page:
- * account, id, repository and region. A notification missing any of them links to the
- * notifications page instead.
+ * Whether a notification names account, id, repository and region, so its pull request can be
+ * linked exactly. Each caller chooses its own fallback.
  */
 export const hasPullRequestCoordinates = (notification: {
   readonly awsAccountId: string
