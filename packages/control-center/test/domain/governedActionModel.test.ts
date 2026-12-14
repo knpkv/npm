@@ -263,6 +263,29 @@ describe("governed action immutable model", () => {
     )
   })
 
+  // A stored envelope is decoded with GovernedActionEnvelopeV1, not the material schema, so it must
+  // enforce the same invariants: release metadata on a non-publication action is refused either way.
+  it("refuses release publication metadata on a non-publication action in material and stored envelopes", () => {
+    const mislabelled = {
+      ...envelopeRaw,
+      releasePublication: {
+        releaseId: envelopeRaw.targetEntityId,
+        sourceRevisionCount: 0,
+        sourceRevisionDigest: `sha256:${"9".repeat(64)}`
+      }
+    }
+    const refusals = [
+      Schema.decodeUnknownResult(GovernedActionEnvelopeMaterialV1)(mislabelled),
+      Schema.decodeUnknownResult(GovernedActionEnvelopeV1)({ ...mislabelled, envelopeDigest: actionEnvelopeDigest })
+    ].map((result) => (Result.isFailure(result) ? String(result.failure) : "decoded"))
+
+    for (const refusal of refusals) {
+      assert.include(refusal, "release publication metadata to describe a supported release publication action")
+    }
+    // A check added inline to only one of the two schemas would drift them apart again.
+    assert.deepStrictEqual(GovernedActionEnvelopeV1.ast.checks, GovernedActionEnvelopeMaterialV1.ast.checks)
+  })
+
   it("reports every cross-aggregate and expired dispatch authority mismatch", () => {
     const envelope = Schema.decodeUnknownSync(GovernedActionEnvelopeV1)({
       ...envelopeRaw,

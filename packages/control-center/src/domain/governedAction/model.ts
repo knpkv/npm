@@ -1,5 +1,6 @@
 import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
+import type * as SchemaAST from "effect/SchemaAST"
 
 import { AgentActor, HumanActor, Role } from "../actors.js"
 import { DomainEventCorrelationId } from "../domainEvent.js"
@@ -272,21 +273,29 @@ const governedActionEnvelopeMaterialFields = {
   releasePublication: Schema.optionalKey(ReleasePublicationMetadataV1)
 }
 
-/** Complete digest-free material used to derive an immutable action envelope identity. */
-export const GovernedActionEnvelopeMaterialV1 = Schema.Struct(governedActionEnvelopeMaterialFields).check(
-  Schema.makeFilter(
+type GovernedActionEnvelopeMaterialInput = Schema.Struct<typeof governedActionEnvelopeMaterialFields>["Type"]
+
+/**
+ * Envelope invariants, shared by the material schema and the stored envelope schema: decoding a
+ * stored envelope refuses everything the material schema refuses.
+ */
+const governedActionEnvelopeChecks: readonly [
+  SchemaAST.Filter<GovernedActionEnvelopeMaterialInput>,
+  ...Array<SchemaAST.Filter<GovernedActionEnvelopeMaterialInput>>
+] = [
+  Schema.makeFilter<GovernedActionEnvelopeMaterialInput>(
     ({ capability, proposal }) => capability.version === proposal.capabilityVersion,
     { expected: "envelope capability version to match the proposal capability version" }
   ),
-  Schema.makeFilter(
+  Schema.makeFilter<GovernedActionEnvelopeMaterialInput>(
     ({ proposal, proposalExpiresAt }) => DateTime.Order(proposal.proposedAt, proposalExpiresAt) < 0,
     { expected: "action proposal to expire after it is created" }
   ),
-  Schema.makeFilter(
+  Schema.makeFilter<GovernedActionEnvelopeMaterialInput>(
     ({ evidence, workspaceId }) => evidence.every((reference) => reference.workspaceId === workspaceId),
     { expected: "every governed-action evidence reference to belong to the action workspace" }
   ),
-  Schema.makeFilter(
+  Schema.makeFilter<GovernedActionEnvelopeMaterialInput>(
     ({ proposal, providerId, releasePublication, targetEntityId }) =>
       releasePublication === undefined ||
       (
@@ -314,6 +323,11 @@ export const GovernedActionEnvelopeMaterialV1 = Schema.Struct(governedActionEnve
       ),
     { expected: "release publication metadata to describe a supported release publication action" }
   )
+]
+
+/** Complete digest-free material used to derive an immutable action envelope identity. */
+export const GovernedActionEnvelopeMaterialV1 = Schema.Struct(governedActionEnvelopeMaterialFields).check(
+  ...governedActionEnvelopeChecks
 )
 
 /** Decoded digest-free V1 governed-action envelope material. */
@@ -324,18 +338,7 @@ export const GovernedActionEnvelopeV1 = Schema.Struct({
   ...governedActionEnvelopeMaterialFields,
   envelopeDigest: GovernedActionEnvelopeDigest
 }).check(
-  Schema.makeFilter(
-    ({ capability, proposal }) => capability.version === proposal.capabilityVersion,
-    { expected: "envelope capability version to match the proposal capability version" }
-  ),
-  Schema.makeFilter(
-    ({ proposal, proposalExpiresAt }) => DateTime.Order(proposal.proposedAt, proposalExpiresAt) < 0,
-    { expected: "action proposal to expire after it is created" }
-  ),
-  Schema.makeFilter(
-    ({ evidence, workspaceId }) => evidence.every((reference) => reference.workspaceId === workspaceId),
-    { expected: "every governed-action evidence reference to belong to the action workspace" }
-  )
+  ...governedActionEnvelopeChecks
 )
 
 /** Decoded immutable V1 governed-action envelope. */
