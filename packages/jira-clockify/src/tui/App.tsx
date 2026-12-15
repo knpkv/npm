@@ -9,7 +9,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { useCallback, useEffect, useState } from "react"
 import type { TicketState } from "../services/TicketService.js"
 import type { JiraWorklogOutcome, TimerState, WorklogParams } from "../services/TimerService.js"
-import { formatClock, formatDuration, resolveCorrectedEnd } from "../utils/time.js"
+import { formatClock, formatDuration } from "../utils/time.js"
 import { refreshAtom, ticketsAtom } from "./atoms/tickets.js"
 import {
   detectRunningAtom,
@@ -25,6 +25,7 @@ import { Footer, Header, TicketList } from "./components/index.js"
 import { PopupInput } from "./components/PopupInput.js"
 import { PopupMessage } from "./components/PopupMessage.js"
 import { ThemeProvider } from "./context/theme.js"
+import { editEndPrompt, StopPrompt, submitEndPrompt } from "./stopPrompt.js"
 
 interface AppProps {
   readonly onQuit: () => void
@@ -64,15 +65,10 @@ function AppContent({ onQuit }: AppProps) {
   const isFiltering = useAtomValue(isFilteringAtom)
   const setIsFiltering = useAtomSet(isFilteringAtom)
   const [showTickets, setShowTickets] = useState(false)
-  const [isStopping, setIsStopping] = useState(false)
-  const [isDiscarding, setIsDiscarding] = useState(false)
-  // End Correction popups: confirm the end (default keep now), then optionally edit it,
-  // before the comment popup. `correctedEnd` carries the chosen end into the stop call.
-  const [endConfirm, setEndConfirm] = useState(false)
-  const [endEditing, setEndEditing] = useState(false)
-  const [endError, setEndError] = useState<string | null>(null)
-  const [endDefault, setEndDefault] = useState("")
-  const [correctedEnd, setCorrectedEnd] = useState<Date | null>(null)
+  // Stop and discard popups, one at a time. Stopping confirms the end (default keep now),
+  // optionally edits it, then asks for a comment; `Comment` carries the chosen end into the stop call.
+  const [prompt, setPrompt] = useState<StopPrompt>(StopPrompt.Closed())
+  const commenting = StopPrompt.$is("Comment")(prompt)
   // Params to retry a Jira worklog after a partial stop (Clockify saved, Jira failed)
   const [retryParams, setRetryParams] = useState<WorklogParams | null>(null)
   const [isRetrying, setIsRetrying] = useState(false)
@@ -93,7 +89,7 @@ function AppContent({ onQuit }: AppProps) {
   const timerActive = timerState?.active ?? false
 
   // Auto-switch views — frozen while popup is showing
-  const hasPopup = isStopping || isDiscarding || resultMsg !== null || endConfirm || endEditing
+  const hasPopup = !StopPrompt.$is("Closed")(prompt) || resultMsg !== null
   useEffect(() => {
     if (hasPopup) return // don't switch while popup is open
     if (timerActive) setShowTickets(false)
@@ -126,7 +122,7 @@ function AppContent({ onQuit }: AppProps) {
     // previous result with `waiting: true` (Success tag preserved) until the new
     // one settles. Without this we'd flash the prior stop's popup and could even
     // re-arm Retry with the previous ticket's worklog params.
-    if (!frozenOnTimer || isStopping || AsyncResult.isWaiting(stopResult)) return
+    if (!frozenOnTimer || commenting || AsyncResult.isWaiting(stopResult)) return
     if (AsyncResult.isSuccess(stopResult)) {
       const outcome = stopResult.value.jiraWorklog
       // Only arm Retry for a retryable Failed — NotLoggedIn can't be fixed by retrying.
@@ -144,7 +140,7 @@ function AppContent({ onQuit }: AppProps) {
         type: "error"
       })
     }
-  }, [stopResult, frozenOnTimer, isStopping])
+  }, [stopResult, frozenOnTimer, commenting])
 
   // Observe worklog-retry result and update the popup in place
   const retryResult = useAtomValue(retryWorklogAtom)
@@ -174,12 +170,12 @@ function AppContent({ onQuit }: AppProps) {
   // Stop handler with comment — freeze view so popup stays visible. Carries the
   // End Correction end (if the user corrected it in the confirm/edit popups).
   const handleStop = useCallback(
-    (comment: string) => {
+    (comment: string, correctedEnd: Date | null) => {
       setFrozenOnTimer(true) // keep big timer visible while popup shows
-      setIsStopping(false)
+      setPrompt(StopPrompt.Closed())
       stopTimer({ comment: comment.trim() || undefined, ...(correctedEnd && { endedAt: correctedEnd }) })
     },
-    [stopTimer, correctedEnd]
+    [stopTimer]
   )
 
   // Open the End Correction flow: confirm the end before the comment popup.
@@ -187,46 +183,20 @@ function AppContent({ onQuit }: AppProps) {
   // visible on its own) and only `handleStop` should set `frozenOnTimer`, which the
   // result observer reads as "a stop was actually committed". Freezing earlier would
   // let a cancel re-surface a *previous* stop's result popup.
-  const beginStop = useCallback(() => {
-    setCorrectedEnd(null)
-    setEndError(null)
-    setEndConfirm(true)
-  }, [])
+  const beginStop = useCallback(() => setPrompt(StopPrompt.ConfirmEnd()), [])
 
   // "Keep now" — accept the current end and move on to the comment popup.
-  const keepEndNow = useCallback(() => {
-    setEndConfirm(false)
-    setCorrectedEnd(null)
-    setIsStopping(true)
-  }, [])
+  const keepEndNow = useCallback(() => setPrompt(StopPrompt.Comment({ correctedEnd: null })), [])
 
   // "Edit end" — swap the confirm for the end-time input, prefilled with now.
-  const editEnd = useCallback(() => {
-    setEndConfirm(false)
-    setEndError(null)
-    setEndDefault(formatClock(new Date()))
-    setEndEditing(true)
-  }, [])
+  const editEnd = useCallback(() => setPrompt(editEndPrompt(new Date())), [])
 
   // Validate the entered end; on success advance to the comment popup, else re-prompt.
   const submitEnd = useCallback(
-    (value: string) => {
-      const startedAt = timerState?.startedAt
-      if (!startedAt) {
-        setEndEditing(false)
-        setIsStopping(true)
-        return
-      }
-      const r = resolveCorrectedEnd({ start: startedAt, input: value, now: new Date() })
-      if (!r.ok) {
-        setEndError(r.error)
-        return
-      }
-      setCorrectedEnd(r.end)
-      setEndError(null)
-      setEndEditing(false)
-      setIsStopping(true)
-    },
+    (defaultValue: string, value: string) =>
+      setPrompt(
+        submitEndPrompt({ defaultValue, startedAt: timerState?.startedAt ?? null, input: value, now: new Date() })
+      ),
     [timerState]
   )
 
@@ -296,7 +266,7 @@ function AppContent({ onQuit }: AppProps) {
         if (timerActive) beginStop()
         break
       case "d":
-        if (timerActive) setIsDiscarding(true)
+        if (timerActive) setPrompt(StopPrompt.Discarding())
         break
       case "escape":
         if (filterText) setFilterText("")
@@ -322,7 +292,7 @@ function AppContent({ onQuit }: AppProps) {
       )}
 
       {/* Popup overlays */}
-      {isDiscarding ? (
+      {StopPrompt.$is("Discarding")(prompt) ? (
         <PopupMessage
           title="Discard timer?"
           lines={[
@@ -332,7 +302,7 @@ function AppContent({ onQuit }: AppProps) {
           type="error"
           onDismiss={() => {
             discardTimer()
-            setIsDiscarding(false)
+            setPrompt(StopPrompt.Closed())
             setFrozenOnTimer(true)
             setResultMsg({
               title: "Timer discarded",
@@ -342,7 +312,7 @@ function AppContent({ onQuit }: AppProps) {
           }}
         />
       ) : null}
-      {endConfirm && timerState?.startedAt
+      {StopPrompt.$is("ConfirmEnd")(prompt) && timerState !== null && timerState.startedAt !== null
         ? (() => {
             const now = new Date()
             const started = timerState.startedAt
@@ -362,21 +332,21 @@ function AppContent({ onQuit }: AppProps) {
             )
           })()
         : null}
-      {endEditing ? (
+      {StopPrompt.$is("EditEnd")(prompt) ? (
         <PopupInput
           title="Real end time (HH:MM today or ISO)"
-          defaultValue={endDefault}
-          error={endError ?? undefined}
-          onSubmit={submitEnd}
-          onCancel={() => setEndEditing(false)}
+          defaultValue={prompt.defaultValue}
+          error={prompt.error ?? undefined}
+          onSubmit={(value) => submitEnd(prompt.defaultValue, value)}
+          onCancel={() => setPrompt(StopPrompt.Closed())}
         />
       ) : null}
-      {isStopping ? (
+      {StopPrompt.$is("Comment")(prompt) ? (
         <PopupInput
           title="Stop timer — add a comment"
           placeholder="What did you work on? (empty to skip)"
-          onSubmit={handleStop}
-          onCancel={() => setIsStopping(false)}
+          onSubmit={(comment) => handleStop(comment, prompt.correctedEnd)}
+          onCancel={() => setPrompt(StopPrompt.Closed())}
         />
       ) : null}
       {resultMsg ? (
