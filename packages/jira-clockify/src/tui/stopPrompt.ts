@@ -20,6 +20,12 @@ export type StopPrompt = Data.TaggedEnum<{
 }>
 export const StopPrompt = Data.taggedEnum<StopPrompt>()
 
+/** Whether a stop or discard popup is open; while one is, the TUI holds its keys and timer polling. */
+export const isPromptOpen = (prompt: StopPrompt): boolean => !StopPrompt.$is("Closed")(prompt)
+
+/** Whether the comment popup is open; the stop result popup waits until it closes. */
+export const isCommenting = (prompt: StopPrompt): boolean => StopPrompt.$is("Comment")(prompt)
+
 /** Open the end-time input, prefilled with the clock time at `now`. */
 export const editEndPrompt = (now: Date) => StopPrompt.EditEnd({ defaultValue: formatClock(now), error: null })
 
@@ -29,7 +35,7 @@ export const editEndPrompt = (now: Date) => StopPrompt.EditEnd({ defaultValue: f
  * is unknown cannot be corrected, so it moves on to the comment and ends now.
  */
 export const submitEndPrompt = (params: {
-  readonly defaultValue: string
+  readonly prompt: Data.TaggedEnum.Value<StopPrompt, "EditEnd">
   readonly startedAt: Date | null
   readonly input: string
   readonly now: Date
@@ -38,5 +44,5 @@ export const submitEndPrompt = (params: {
   const resolved = resolveCorrectedEnd({ start: params.startedAt, input: params.input, now: params.now })
   return resolved.ok
     ? StopPrompt.Comment({ correctedEnd: resolved.end })
-    : StopPrompt.EditEnd({ defaultValue: params.defaultValue, error: resolved.error })
+    : StopPrompt.EditEnd({ defaultValue: params.prompt.defaultValue, error: resolved.error })
 }

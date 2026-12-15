@@ -5,6 +5,7 @@
  */
 import { useAtomSet, useAtomValue } from "@effect/atom-react"
 import { useKeyboard } from "@opentui/react"
+import type * as Data from "effect/Data"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { useCallback, useEffect, useState } from "react"
 import type { TicketState } from "../services/TicketService.js"
@@ -25,7 +26,7 @@ import { Footer, Header, TicketList } from "./components/index.js"
 import { PopupInput } from "./components/PopupInput.js"
 import { PopupMessage } from "./components/PopupMessage.js"
 import { ThemeProvider } from "./context/theme.js"
-import { editEndPrompt, StopPrompt, submitEndPrompt } from "./stopPrompt.js"
+import { editEndPrompt, isCommenting, isPromptOpen, StopPrompt, submitEndPrompt } from "./stopPrompt.js"
 
 interface AppProps {
   readonly onQuit: () => void
@@ -68,7 +69,7 @@ function AppContent({ onQuit }: AppProps) {
   // Stop and discard popups, one at a time. Stopping confirms the end (default keep now),
   // optionally edits it, then asks for a comment; `Comment` carries the chosen end into the stop call.
   const [prompt, setPrompt] = useState<StopPrompt>(StopPrompt.Closed())
-  const commenting = StopPrompt.$is("Comment")(prompt)
+  const commenting = isCommenting(prompt)
   // Params to retry a Jira worklog after a partial stop (Clockify saved, Jira failed)
   const [retryParams, setRetryParams] = useState<WorklogParams | null>(null)
   const [isRetrying, setIsRetrying] = useState(false)
@@ -89,7 +90,7 @@ function AppContent({ onQuit }: AppProps) {
   const timerActive = timerState?.active ?? false
 
   // Auto-switch views — frozen while popup is showing
-  const hasPopup = !StopPrompt.$is("Closed")(prompt) || resultMsg !== null
+  const hasPopup = isPromptOpen(prompt) || resultMsg !== null
   useEffect(() => {
     if (hasPopup) return // don't switch while popup is open
     if (timerActive) setShowTickets(false)
@@ -193,9 +194,9 @@ function AppContent({ onQuit }: AppProps) {
 
   // Validate the entered end; on success advance to the comment popup, else re-prompt.
   const submitEnd = useCallback(
-    (defaultValue: string, value: string) =>
+    (editing: Data.TaggedEnum.Value<StopPrompt, "EditEnd">, value: string) =>
       setPrompt(
-        submitEndPrompt({ defaultValue, startedAt: timerState?.startedAt ?? null, input: value, now: new Date() })
+        submitEndPrompt({ prompt: editing, startedAt: timerState?.startedAt ?? null, input: value, now: new Date() })
       ),
     [timerState]
   )
@@ -337,7 +338,7 @@ function AppContent({ onQuit }: AppProps) {
           title="Real end time (HH:MM today or ISO)"
           defaultValue={prompt.defaultValue}
           error={prompt.error ?? undefined}
-          onSubmit={(value) => submitEnd(prompt.defaultValue, value)}
+          onSubmit={(value) => submitEnd(prompt, value)}
           onCancel={() => setPrompt(StopPrompt.Closed())}
         />
       ) : null}
