@@ -1,5 +1,13 @@
 # @knpkv/confluence-to-markdown
 
+## 2.5.6
+
+### Patch Changes
+
+- [#1177](https://github.com/knpkv/npm/pull/1177) [`71b63e6`](https://github.com/knpkv/npm/commit/71b63e6dc5e865ee8f6042bbd66b45549fc05347) Thanks [@konopkov](https://github.com/konopkov)! - Replace hand-rolled `Option.match` and `Object.fromEntries(Object.entries(...))` helpers with Effect `Option` and `Record` combinators.
+- Updated dependencies [[`96b1bfb`](https://github.com/knpkv/npm/commit/96b1bfbf7ded9c89605a8c78564349493ada0920)]:
+  - @knpkv/atlassian-common@1.9.5
+
 ## 2.5.5
 
 ### Patch Changes

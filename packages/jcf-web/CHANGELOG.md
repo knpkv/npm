@@ -1,5 +1,18 @@
 # @knpkv/jcf-web
 
+## 0.12.0
+
+### Minor Changes
+
+- [#1217](https://github.com/knpkv/npm/pull/1217) [`0c5811d`](https://github.com/knpkv/npm/commit/0c5811d55a2a24479db90f58af67ef9d21d79333) Thanks [@konopkov](https://github.com/konopkov)! - `WeekPlan` exports `sameSlot`, `boundScopesConflict` and `mergeBoundScopes`. They name three things `WeekPlans` used to spell out by hand: which plan a read replaces, when a refresh was read under another provider account, and how bound provider scopes carry over. No behaviour change.
+
+- [#1187](https://github.com/knpkv/npm/pull/1187) [`cb2afed`](https://github.com/knpkv/npm/commit/cb2afedc739dbb90f75a93019dbddeb6adc63990) Thanks [@konopkov](https://github.com/konopkov)! - The "Assigned to somebody else" list no longer calls a ticket unassigned when Jira omits its assignee's name. Each not-mine row now carries `assignment` (`other-assignee` or `unassigned`), decided from the account rather than from the display name.
+
+### Patch Changes
+
+- Updated dependencies [[`71b63e6`](https://github.com/knpkv/npm/commit/71b63e6dc5e865ee8f6042bbd66b45549fc05347), [`1bbe93c`](https://github.com/knpkv/npm/commit/1bbe93c83cb80d5d8cdd7e4becd200b358ddddd6), [`833a4b5`](https://github.com/knpkv/npm/commit/833a4b5f9326150634113b299fa64ec5b69d20bf), [`73431ca`](https://github.com/knpkv/npm/commit/73431ca9dd521968b4dee714384bbeed4b14e704), [`25a0c18`](https://github.com/knpkv/npm/commit/25a0c18d310552e87175f4e8beb2d2db8c849410), [`33fe075`](https://github.com/knpkv/npm/commit/33fe0752984d97999c42d72cf72ff3593e0a26bd)]:
+  - @knpkv/jira-clockify@1.12.0
+
 ## 0.11.1
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @knpkv/atlassian-common
 
+## 1.9.5
+
+### Patch Changes
+
+- [#1216](https://github.com/knpkv/npm/pull/1216) [`96b1bfb`](https://github.com/knpkv/npm/commit/96b1bfbf7ded9c89605a8c78564349493ada0920) Thanks [@konopkov](https://github.com/konopkov)! - One rule now picks the active auth profile. Inspect/refresh now pick the same profile auth uses when `activeProfileId` is empty: before, a store with an empty active id and a profile whose id was also empty made inspect and refresh report or refresh that profile, while auth used the first one.
+
 ## 1.9.4
 
 ### Patch Changes

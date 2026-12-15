@@ -1,5 +1,11 @@
 # @knpkv/ai-codex
 
+## 0.5.5
+
+### Patch Changes
+
+- [#1177](https://github.com/knpkv/npm/pull/1177) [`71b63e6`](https://github.com/knpkv/npm/commit/71b63e6dc5e865ee8f6042bbd66b45549fc05347) Thanks [@konopkov](https://github.com/konopkov)! - Replace hand-rolled `Option.match` and `Object.fromEntries(Object.entries(...))` helpers with Effect `Option` and `Record` combinators.
+
 ## 0.5.4
 
 ### Patch Changes

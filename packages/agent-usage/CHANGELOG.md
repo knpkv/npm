@@ -1,5 +1,11 @@
 # @knpkv/agent-usage
 
+## 0.12.0
+
+### Minor Changes
+
+- [#1215](https://github.com/knpkv/npm/pull/1215) [`1f3ced8`](https://github.com/knpkv/npm/commit/1f3ced8c03bd9c2c73be1534c40370af84d529b0) Thanks [@konopkov](https://github.com/konopkov)! - `Model` exports `WHOLE_AGENT_LABEL` and `isWholeAgentFailure`, which name the source-wide failure reading (label `*`). Report, the limits model and the usage charts now use them in place of comparing the label by hand. The `LimitSnapshot` documentation is back on `LimitSnapshot`. No behaviour change.
+
 ## 0.11.4
 
 ### Patch Changes
