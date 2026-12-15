@@ -20,6 +20,7 @@ import { lazy, type ReactNode, Suspense, useContext, useEffect, useMemo, useStat
 import type { WeekScopeName } from "../server/Api.js"
 import type { ConfirmRequest } from "./api.js"
 import { useWeek } from "./useWeek.js"
+import { ReadPhase } from "./weekReview.js"
 import { AgentTerminal } from "./AgentTerminal.js"
 import { ReadStatus } from "./ReadStatus.js"
 import { EditorFrame } from "./EditorFrame.js"
@@ -51,6 +52,14 @@ const totalLine = (savedSeconds: number, suggestedSeconds: number): string =>
   `${savedSeconds > 0 ? formatDuration(savedSeconds) : "nothing"} saved, ${
     suggestedSeconds > 0 ? formatDuration(suggestedSeconds) : "nothing"
   } suggested`
+
+/** How the latest read ended, for the agent log: only a failed or cancelled read says so. */
+const readEnd = ReadPhase.$match({
+  Loading: () => null,
+  Ready: () => null,
+  Failed: (): "failed" => "failed",
+  Cancelled: (): "cancelled" => "cancelled"
+})
 
 /** Why Log time is off right now, in the order a person can act on it. */
 const logTimeReason = (state: {
@@ -184,6 +193,7 @@ export const App = () => {
     optimisticEntries,
     plan,
     progress,
+    read,
     readMode,
     scope,
     signedOut,
@@ -754,11 +764,7 @@ export const App = () => {
                         Close
                       </Button>
                     </div>
-                    <AgentTerminal
-                      key={startedAt}
-                      activity={activity}
-                      ended={readFailure !== null ? "failed" : cancelled ? "cancelled" : null}
-                    />
+                    <AgentTerminal key={startedAt} activity={activity} ended={readEnd(read)} />
                     {/* Below the conversation, so it can come and go without moving what is being read. */}
                     {loading && readMode === "full" ? (
                       <>

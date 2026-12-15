@@ -24,6 +24,7 @@ import {
   type CalendarBlock,
   type CalendarLayers,
   type GridBlock,
+  type LayerChoice,
   minimumBlockPixels,
   minutePixels,
   connectedLayers,
@@ -229,7 +230,7 @@ export const WeekGrid = (props: {
   /** A system that is not connected has no saved layer to show; its chip is left out. */
   readonly connected: { readonly jira: boolean; readonly clockify: boolean }
   readonly layers: CalendarLayers
-  readonly onToggleLayer: (layer: keyof CalendarLayers | "all") => void
+  readonly onToggleLayer: (layer: LayerChoice) => void
   readonly writing: boolean
   readonly plan: WeekPlanResponse
   readonly optimisticEntries: ReadonlyArray<OptimisticEntry>
@@ -305,7 +306,7 @@ export const WeekGrid = (props: {
               readonly id: string
               readonly label: string
               readonly choices: ReadonlyArray<{
-                readonly key: keyof typeof layers | "all"
+                readonly key: LayerChoice
                 readonly label: string
                 readonly detail: string
               }>
@@ -323,14 +324,7 @@ export const WeekGrid = (props: {
                       (props.connected[key] && (props.plan.scope === "both" || props.plan.scope === key))
                   )
                   .map(({ detail, key, label }) => {
-                    const selected =
-                      key === "all"
-                        ? layers.available && layers.overlapping
-                        : key === "available"
-                          ? layers.available && !layers.overlapping
-                          : key === "overlapping"
-                            ? layers.overlapping && !layers.available
-                            : layers[key]
+                    const selected = key === "jira" || key === "clockify" ? layers[key] : layers.suggestions === key
                     return (
                       <Button
                         key={key}

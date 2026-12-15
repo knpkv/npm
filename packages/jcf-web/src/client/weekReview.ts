@@ -1,4 +1,4 @@
-import { Effect, Exit, Predicate } from "effect"
+import { Data, Effect, Exit, Predicate } from "effect"
 import { Atom, AtomRegistry } from "effect/reactivity"
 import {
   MAX_CONFIRM_BATCH,
@@ -9,7 +9,7 @@ import {
   type WriteResultResponse
 } from "../shared/contracts.js"
 import * as Api from "./api.js"
-import { type CalendarLayers, defaultCalendarLayers } from "./calendarProjection.js"
+import { type CalendarLayers, defaultCalendarLayers, type LayerChoice } from "./calendarProjection.js"
 import {
   makeWeekAtoms,
   previewWrite,
@@ -66,16 +66,27 @@ export interface WeekPreferences {
   readonly now: () => number
 }
 
+/** Where the latest week read stands: reading, read, failed with the reason, or cancelled by the person. */
+export type ReadPhase = Data.TaggedEnum<{
+  Loading: {}
+  Ready: {}
+  Failed: { readonly message: string }
+  Cancelled: {}
+}>
+/** Constructors and guards for {@link ReadPhase}. */
+export const ReadPhase = Data.taggedEnum<ReadPhase>()
+const isLoading = ReadPhase.$is("Loading")
+const isFailed = ReadPhase.$is("Failed")
+const isCancelled = ReadPhase.$is("Cancelled")
+
 interface ReviewStatus {
   readonly layers: CalendarLayers
   readonly monday: string | undefined
   /** The day of a day run, or undefined for the whole week. */
   readonly day: string | undefined
   readonly scope: WeekScopeName
-  readonly loading: boolean
-  readonly failure: string | null
+  readonly read: ReadPhase
   readonly missingPlan: boolean
-  readonly cancelled: boolean
   readonly progress: ReadonlyArray<ReadProgress>
   readonly activity: ReadonlyArray<AgentActivity>
   readonly startedAt: number
@@ -112,10 +123,8 @@ export const makeWeekReview = (
     monday: preferences.week,
     day: undefined,
     scope: preferences.scope,
-    loading: true,
-    failure: null,
+    read: ReadPhase.Loading(),
     missingPlan: false,
-    cancelled: false,
     progress: [],
     activity: [],
     startedAt: preferences.now(),
@@ -138,12 +147,16 @@ export const makeWeekReview = (
       jira: current.layers.jira && current.scope !== "clockify" && current.sources?.jira.connected !== false,
       clockify: current.layers.clockify && current.scope !== "jira" && current.sources?.clockify.connected !== false
     }
-    const queueUnavailable = current.busy || current.loading || !current.fresh ||
+    const loading = isLoading(current.read)
+    const queueUnavailable = current.busy || loading || !current.fresh ||
       (!writeTargets.jira && !writeTargets.clockify) || view.plan === null ||
       view.plan.scope !== current.scope || view.plan.monday !== current.monday || view.plan.day !== current.day
     return {
       writeTargets,
       ...current,
+      loading,
+      failure: isFailed(current.read) ? current.read.message : null,
+      cancelled: isCancelled(current.read),
       plan: view.plan,
       optimisticEntries: view.entries,
       queued,
@@ -181,9 +194,7 @@ export const makeWeekReview = (
       monday: week,
       day,
       scope,
-      loading: true,
-      failure: null,
-      cancelled: false,
+      read: ReadPhase.Loading(),
       missingPlan: false,
       fresh: false,
       progress: [],
@@ -276,9 +287,12 @@ export const makeWeekReview = (
       preferences.rememberWeek(next.monday)
     } catch (cause) {
       if (isSignedOut(cause)) update({ signedOut: true })
-      else if (isCurrent()) update({ failure: messageOf(cause) })
+      else if (isCurrent()) update({ read: ReadPhase.Failed({ message: messageOf(cause) }) })
     } finally {
-      if (active === controller) update({ loading: false })
+      // A read that failed or was cancelled already says so; any other end of the current read is ready.
+      if (active === controller) {
+        registry.update(status, (held) => (isLoading(held.read) ? { ...held, read: ReadPhase.Ready() } : held))
+      }
     }
   }
 
@@ -494,13 +508,13 @@ export const makeWeekReview = (
 
   return {
     state,
-    toggleLayer: (layer: keyof CalendarLayers | "all") => {
+    toggleLayer: (layer: LayerChoice) => {
       const current = registry.get(status)
       if (current.busy && (layer === "jira" || layer === "clockify")) return
       update({
         layers: layer === "jira" || layer === "clockify"
           ? { ...current.layers, [layer]: !current.layers[layer] }
-          : { ...current.layers, available: layer !== "overlapping", overlapping: layer !== "available" }
+          : { ...current.layers, suggestions: layer }
       })
     },
     initialize: () => {
@@ -543,7 +557,7 @@ export const makeWeekReview = (
     cancel: () => {
       if (registry.get(state).queueActive) return
       active?.abort()
-      update({ loading: false, cancelled: true, fresh: false })
+      update({ read: ReadPhase.Cancelled(), fresh: false })
     },
     markConfigurationChanged: () => update({ configurationChanged: true }),
     clearWritten: () => update({ written: null }),

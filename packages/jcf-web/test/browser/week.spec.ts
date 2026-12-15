@@ -850,6 +850,7 @@ test("unkeyed Clockify entries count toward totals and visible-layer overlap", a
   await expect(layers.getByRole("button", { name: "No overlap", exact: true })).toHaveAttribute("aria-pressed", "false")
   await layers.getByRole("button", { name: "All", exact: true }).click()
   await expect(page.locator(".jcf-block-gap")).toHaveCount(2)
+  await expect(layers.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true")
   await expect(layers.getByRole("button", { name: "Overlap", exact: true })).toHaveAttribute("aria-pressed", "false")
   await expect(layers.getByRole("button", { name: "No overlap", exact: true })).toHaveAttribute("aria-pressed", "false")
   await layers.getByRole("button", { name: "No overlap", exact: true }).click()
