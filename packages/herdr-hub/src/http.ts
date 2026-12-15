@@ -2,6 +2,9 @@ import { NodeHttpClient, NodeServices } from "@effect/platform-node"
 import type {
   Conflict,
   ConnectPeerError,
+  ConnectPeerTarget,
+  PeerLimitsTarget,
+  PeerUsageTarget,
   TerminalAgentNotFoundError,
   TerminalBusyError,
   TerminalConnector,
@@ -443,18 +446,46 @@ export type HttpServerOptions = HttpSandboxPoolOptions & {
   readonly terminalConnector?: TerminalConnector
 }
 
+/** A fleet peer's tailnet URLs, all built from its one address. */
+type PeerUrls = {
+  readonly approvalUrl: string
+  readonly pendingUrl: string
+  readonly historyUrl: string
+  readonly jobsUrl: string
+  readonly connectAgentsUrl: string
+  readonly limitsUrl: string
+  readonly usageUrl: string
+  readonly terminalUrl: string
+}
+
+/** A fleet peer; `urls` is null when tailscale reports no address for it. */
 type PeerTarget = {
   readonly host: string
   readonly online: boolean
-  readonly approvalUrl: string | null
-  readonly pendingUrl: string | null
-  readonly historyUrl: string | null
-  readonly jobsUrl: string | null
-  readonly connectAgentsUrl: string | null
-  readonly limitsUrl: string | null
-  readonly usageUrl: string | null
-  readonly terminalUrl: string | null
+  readonly urls: PeerUrls | null
 }
+
+/** The peer as the Connect reads see it: no address means no agents or terminal URL. */
+const connectPeerTarget = (peer: PeerTarget): ConnectPeerTarget => ({
+  host: peer.host,
+  online: peer.online,
+  agentsUrl: peer.urls === null ? null : peer.urls.connectAgentsUrl,
+  terminalUrl: peer.urls === null ? null : peer.urls.terminalUrl
+})
+
+/** The peer as the fleet limits read sees it. */
+const peerLimitsTarget = (peer: PeerTarget): PeerLimitsTarget => ({
+  host: peer.host,
+  online: peer.online,
+  limitsUrl: peer.urls === null ? null : peer.urls.limitsUrl
+})
+
+/** The peer as the fleet usage read sees it. */
+const peerUsageTarget = (peer: PeerTarget): PeerUsageTarget => ({
+  host: peer.host,
+  online: peer.online,
+  usageUrl: peer.urls === null ? null : peer.urls.usageUrl
+})
 
 type PeerPendingError =
   | PeerPendingDecodeError
@@ -866,35 +897,27 @@ const fleetPeers = Effect.fn("HostHttp.fleetPeers")(function*(
     return {
       host: peer.host,
       online: peer.online,
-      approvalUrl: address === undefined
-        ? null
-        : approvalHub
-        ? config.approvalHub.url
-        : `http://${address}:${config.approvalPort}/`,
-      pendingUrl: address === undefined
-        ? null
-        : `http://${address}:${config.port}/v1/pending-approvals`,
-      historyUrl: address === undefined
-        ? null
-        : `http://${address}:${config.port}/v1/history`,
-      jobsUrl: address === undefined
-        ? null
-        : `http://${address}:${config.port}/v1/jobs`,
-      connectAgentsUrl: address === undefined
-        ? null
-        : `http://${address}:${config.port}/v1/connect/agents/local`,
-      limitsUrl: address === undefined
-        ? null
-        : `http://${address}:${config.port}/v1/connect/limits/local`,
-      usageUrl: address === undefined
-        ? null
-        : `http://${address}:${config.port}/v1/connect/usage/local`,
-      terminalUrl: address === undefined
-        ? null
-        : `ws://${address}:${config.port}/v1/connect/terminal`
+      urls: address === undefined ? null : {
+        approvalUrl: approvalHub ? config.approvalHub.url : `http://${address}:${config.approvalPort}/`,
+        pendingUrl: `http://${address}:${config.port}/v1/pending-approvals`,
+        historyUrl: `http://${address}:${config.port}/v1/history`,
+        jobsUrl: `http://${address}:${config.port}/v1/jobs`,
+        connectAgentsUrl: `http://${address}:${config.port}/v1/connect/agents/local`,
+        limitsUrl: `http://${address}:${config.port}/v1/connect/limits/local`,
+        usageUrl: `http://${address}:${config.port}/v1/connect/usage/local`,
+        terminalUrl: `ws://${address}:${config.port}/v1/connect/terminal`
+      }
     } satisfies PeerTarget
   })
 })
+
+/** The fleet's peers as the hub's limits read takes them. */
+const fleetLimitsPeers = (config: HostConfiguration) =>
+  Effect.map(fleetPeers(config), (peers) => peers.map(peerLimitsTarget))
+
+/** The fleet's peers as the hub's usage read takes them. */
+const fleetUsagePeers = (config: HostConfiguration) =>
+  Effect.map(fleetPeers(config), (peers) => peers.map(peerUsageTarget))
 
 const decodeUsageQuery = Effect.fn("HostHttp.decodeUsageQuery")(function*(url: URL) {
   return yield* Schema.decodeUnknownEffect(UsageQuery)({
@@ -1084,8 +1107,8 @@ const fetchPeerPending = Effect.fn("HostHttp.fetchPeerPending")(
     peer: PeerTarget,
     cursor: typeof PendingApprovalCursor.Type | null
   ) {
-    const pendingUrl = peer.pendingUrl
-    if (pendingUrl === null || peer.approvalUrl === null) {
+    const urls = peer.urls
+    if (urls === null) {
       return yield* new PeerPendingUnavailableError({
         host: peer.host,
         reason: "unavailable"
@@ -1098,7 +1121,7 @@ const fetchPeerPending = Effect.fn("HostHttp.fetchPeerPending")(
       })
     }
     const client = yield* HttpClient.HttpClient
-    const pageUrl = new URL(pendingUrl)
+    const pageUrl = new URL(urls.pendingUrl)
     if (cursor !== null) {
       pageUrl.searchParams.set("cursorCreatedAt", String(cursor.createdAt))
       pageUrl.searchParams.set("cursorId", cursor.id)
@@ -1161,12 +1184,13 @@ const fetchPeerPending = Effect.fn("HostHttp.fetchPeerPending")(
 /** One page of a peer's job history over its tailnet listener, newest first; the same auth as its pending read. */
 const fetchPeerHistory = Effect.fn("HostHttp.fetchPeerHistory")(
   function*(peer: PeerTarget, cursor: typeof PendingApprovalCursor.Type | null) {
-    if (peer.historyUrl === null) {
+    const urls = peer.urls
+    if (urls === null) {
       return yield* new PeerPendingUnavailableError({ host: peer.host, reason: "unavailable" })
     }
     if (!peer.online) return yield* new PeerPendingUnavailableError({ host: peer.host, reason: "offline" })
     const client = yield* HttpClient.HttpClient
-    const pageUrl = new URL(peer.historyUrl)
+    const pageUrl = new URL(urls.historyUrl)
     pageUrl.searchParams.set("limit", String(fleetHistoryPageRecords))
     if (cursor !== null) {
       pageUrl.searchParams.set("cursorCreatedAt", String(cursor.createdAt))
@@ -1227,9 +1251,10 @@ const readFleetJob = Effect.fn("HostHttp.readFleetJob")(function*(
   const peers = yield* fleetPeers(config).pipe(Effect.mapError((): FleetJobReadFailure => "unavailable"))
   const peer = peers.find(({ host }) => host.toLowerCase() === key.host.toLowerCase())
   if (peer === undefined) return yield* Effect.fail<FleetJobReadFailure>("not_found")
-  if (peer.jobsUrl === null || !peer.online) return yield* Effect.fail<FleetJobReadFailure>("unavailable")
+  const urls = peer.urls
+  if (urls === null || !peer.online) return yield* Effect.fail<FleetJobReadFailure>("unavailable")
   const client = yield* HttpClient.HttpClient
-  const response = yield* client.get(`${peer.jobsUrl}/${encodeURIComponent(key.jobId)}`).pipe(
+  const response = yield* client.get(`${urls.jobsUrl}/${encodeURIComponent(key.jobId)}`).pipe(
     Effect.timeout(peerPendingTimeoutMs),
     Effect.mapError((): FleetJobReadFailure => "unavailable")
   )
@@ -1253,10 +1278,11 @@ const submitPeerJob = Effect.fn("HostHttp.submitPeerJob")(function*(
   const peers = yield* fleetPeers(config).pipe(Effect.mapError(unavailable))
   const peer = peers.find((candidate) => candidate.host.toLowerCase() === host.toLowerCase())
   if (peer === undefined) return yield* new ModuleRouteFailure({ status: 404, code: "not_found" })
-  if (peer.jobsUrl === null || !peer.online) return yield* unavailable()
+  const urls = peer.urls
+  if (urls === null || !peer.online) return yield* unavailable()
   const client = yield* HttpClient.HttpClient
   const response = yield* client.execute(
-    HttpClientRequest.post(peer.jobsUrl).pipe(HttpClientRequest.bodyJsonUnsafe({ payload }))
+    HttpClientRequest.post(urls.jobsUrl).pipe(HttpClientRequest.bodyJsonUnsafe({ payload }))
   ).pipe(Effect.timeout(peerPendingTimeoutMs), Effect.mapError(unavailable))
   if (response.status === 409 || response.status === 400) {
     return yield* new ModuleRouteFailure({ status: 409, code: "rejected" })
@@ -1519,14 +1545,15 @@ const aggregatePeerPending = Effect.fn("HostHttp.aggregatePeerPending")(
         })
         continue
       }
-      if (peer.approvalUrl === null) {
+      const urls = peer.urls
+      if (urls === null) {
         failures.push({ host: peer.host, reason: "unavailable" })
         continue
       }
       for (const approval of result.success.approvals) {
         remote.push({
           host: peer.host,
-          approvalUrl: peer.approvalUrl,
+          approvalUrl: urls.approvalUrl,
           approval: sanitizePendingApproval(approval)
         })
       }
@@ -1562,12 +1589,12 @@ const dashboardPendingPage = Effect.fn("HostHttp.dashboardPendingPage")(
     const peer = peers.find(
       ({ host }) => host.toLowerCase() === continuation.host.toLowerCase()
     )
-    if (peer === undefined || peer.approvalUrl === null) {
+    if (peer === undefined || peer.urls === null) {
       return yield* new FleetValidationError({
         detail: `unknown pending approval host ${continuation.host}`
       })
     }
-    const approvalUrl = peer.approvalUrl
+    const approvalUrl = peer.urls.approvalUrl
     const page = yield* fetchPeerPending(peer, continuation.cursor).pipe(
       Effect.mapError(
         (cause) =>
@@ -1614,7 +1641,8 @@ const resolvePendingApprovalTarget = Effect.fn(
   const peer = peers.find(
     ({ host }) => host.toLowerCase() === target.host.toLowerCase()
   )
-  if (peer === undefined || peer.approvalUrl === null) {
+  const urls = peer === undefined ? null : peer.urls
+  if (peer === undefined || urls === null) {
     return yield* new FleetJobNotFoundError({ jobId: target.jobId })
   }
   const seen = new Set<string>()
@@ -1636,7 +1664,7 @@ const resolvePendingApprovalTarget = Effect.fn(
         _tag: "remote",
         remote: {
           approval: sanitizePendingApproval(approval),
-          approvalUrl: peer.approvalUrl,
+          approvalUrl: urls.approvalUrl,
           host: peer.host
         }
       } satisfies PendingApprovalTarget
@@ -2482,12 +2510,7 @@ export const startHttpServer = async (
                   localConnectAgents(config, service, activityStore, relationshipStore, observedAt, hueEnrichment).pipe(
                     Effect.provideService(Crypto.Crypto, cryptoService)
                   ),
-                  peers.map((peer) => ({
-                    agentsUrl: peer.connectAgentsUrl,
-                    host: peer.host,
-                    online: peer.online,
-                    terminalUrl: peer.terminalUrl
-                  })),
+                  peers.map(connectPeerTarget),
                   { store: archiveStore, observedAt, posts: postStore }
                 )
               })
@@ -3133,12 +3156,14 @@ export const startHttpServer = async (
       const peer = peers.find(
         (candidate) => candidate.host.toLowerCase() === selection.host.toLowerCase()
       )
-      if (peer?.terminalUrl === null || peer?.terminalUrl === undefined) {
+      if (peer === undefined || peer.urls === null) {
         closeSocket(socket, 4404, "host unavailable")
         return
       }
       if (selection.takeover === true) {
-        const capability = await httpRuntime.runPromise(Effect.result(requireRemoteTerminalTakeover(peer.terminalUrl)))
+        const capability = await httpRuntime.runPromise(
+          Effect.result(requireRemoteTerminalTakeover(peer.urls.terminalUrl))
+        )
         if (Result.isFailure(capability)) {
           closeSocket(
             socket,
@@ -3149,7 +3174,7 @@ export const startHttpServer = async (
         }
         if (closed || socket.readyState !== WebSocketClient.OPEN) return
       }
-      const remoteUrl = remoteTerminalUrl(peer.terminalUrl, selection)
+      const remoteUrl = remoteTerminalUrl(peer.urls.terminalUrl, selection)
       const remote = new WebSocketClient(remoteUrl, {
         headers: { host: remoteUrl.host },
         maxPayload: terminalFrameMaxPayload,
@@ -3588,10 +3613,10 @@ export const startHttpServer = async (
               // The same fleet reads the Connect page makes: every peer's on the hub, this host's elsewhere.
               fleetRead: (fleetRead) =>
                 answerFleetRead({
-                  limits: isHub ? hubLimits(localLimits, fleetPeers(config)) : fleetLimits(localLimits, []),
+                  limits: isHub ? hubLimits(localLimits, fleetLimitsPeers(config)) : fleetLimits(localLimits, []),
                   usage: (query) =>
                     isHub
-                      ? hubUsage(query, localUsage(query), fleetPeers(config))
+                      ? hubUsage(query, localUsage(query), fleetUsagePeers(config))
                       : fleetUsage(query, localUsage(query), [])
                 }, fleetRead),
               submitJob: (payload, caller) =>
@@ -3776,7 +3801,7 @@ export const startHttpServer = async (
                   links: peersResult.success.map((peer) => ({
                     host: peer.host,
                     online: peer.online,
-                    url: peer.approvalUrl
+                    url: peer.urls === null ? null : peer.urls.approvalUrl
                   })),
                   error: null
                 }
@@ -4370,7 +4395,7 @@ export const startHttpServer = async (
                 authorized,
                 Effect.flatMap(decodeUsageQuery(url), (query) =>
                   aggregatesFleet
-                    ? hubUsage(query, localUsage(query), fleetPeers(config))
+                    ? hubUsage(query, localUsage(query), fleetUsagePeers(config))
                     : fleetUsage(query, localUsage(query), []))
               )
             )
@@ -4384,7 +4409,7 @@ export const startHttpServer = async (
               response,
               Effect.andThen(
                 authorized,
-                aggregatesFleet ? hubLimits(localLimits, fleetPeers(config)) : fleetLimits(localLimits, [])
+                aggregatesFleet ? hubLimits(localLimits, fleetLimitsPeers(config)) : fleetLimits(localLimits, [])
               )
             )
             return
@@ -4414,12 +4439,7 @@ export const startHttpServer = async (
                     ).pipe(
                       Effect.provideService(Crypto.Crypto, cryptoService)
                     ),
-                    peers.map((peer) => ({
-                      agentsUrl: peer.connectAgentsUrl,
-                      host: peer.host,
-                      online: peer.online,
-                      terminalUrl: peer.terminalUrl
-                    })),
+                    peers.map(connectPeerTarget),
                     { store: archiveStore, observedAt, posts: postStore }
                   )
                   return yield* pageFleetConnectAgents(
@@ -4458,12 +4478,7 @@ export const startHttpServer = async (
                   const peers = yield* fleetPeers(config)
                   const peer = peers.find(({ host }) => host.toLowerCase() === machine.host.toLowerCase())
                   if (peer === undefined) return yield* new Unavailable({ operation: "posts.peer" })
-                  return yield* fetchPeerConnectAgents({
-                    host: peer.host,
-                    agentsUrl: peer.connectAgentsUrl,
-                    online: peer.online,
-                    terminalUrl: peer.terminalUrl
-                  }, { timeout: "reporter" })
+                  return yield* fetchPeerConnectAgents(connectPeerTarget(peer), { timeout: "reporter" })
                 })).pipe(
                   Effect.mapError((error) =>
                     error._tag === "ConnectPeerError" && Schema.is(ConnectStoreBusyError)(error.cause)
@@ -4988,12 +5003,7 @@ export const startHttpServer = async (
                 yield* Effect.logWarning("BlockedPushWorker.peer_directory_unavailable", peers.failure)
               }
               const targets = Result.isSuccess(peers)
-                ? peers.success.map((peer) => ({
-                  host: peer.host,
-                  online: peer.online,
-                  agentsUrl: peer.connectAgentsUrl,
-                  terminalUrl: peer.terminalUrl
-                }))
+                ? peers.success.map(connectPeerTarget)
                 : config.machines.filter((machine) => machine.host.toLowerCase() !== config.host.toLowerCase())
                   .map((machine) => ({ host: machine.host, online: false, agentsUrl: null, terminalUrl: null }))
               return yield* loadBlockedPushObservations(
