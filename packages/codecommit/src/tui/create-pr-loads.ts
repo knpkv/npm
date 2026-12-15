@@ -26,8 +26,9 @@ export const listedBranches = (list: BranchList): ReadonlyArray<string> =>
  * Applies a branch request result to the list. An initial or waiting result
  * keeps the list as it is: a new request first reports the previous
  * repository's branches as waiting, and those must not be offered for the
- * repository just picked. A settled result loads its branches; a failed one
- * loads the branches it last held, or none when it never held any.
+ * repository just picked. A settled success loads its branches. A failure
+ * loads none: it still carries the last success, and that may be another
+ * repository's.
  */
 export const settleBranchList = <E>(
   list: BranchList,
@@ -35,7 +36,7 @@ export const settleBranchList = <E>(
 ): BranchList =>
   AsyncResult.isInitial(result) || AsyncResult.isWaiting(result)
     ? list
-    : BranchList.Loaded({ branches: AsyncResult.getOrElse(result, (): ReadonlyArray<string> => []) })
+    : BranchList.Loaded({ branches: AsyncResult.isSuccess(result) ? result.value : noBranches })
 
 /**
  * The create-PR dialog's `.prs/*.md` templates: scanning on open, then
