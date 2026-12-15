@@ -13,19 +13,29 @@ const minimumSuggestionSeconds = MINIMUM_WRITE_SECONDS
 const isSuggestionBlock = (block: ProposalBlockResponse): boolean =>
   block.seconds >= minimumSuggestionSeconds && block.endMs - block.startMs >= minimumSuggestionSeconds * 1000
 
+/** Which suggestions are drawn: one filter at a time, so some suggestions always show. */
+export type SuggestionLayer = "all" | "available" | "overlapping"
+
+/** A layer choice a person can press: a saved provider's entries, or a suggestion filter. */
+export type LayerChoice = "jira" | "clockify" | SuggestionLayer
+
 export interface CalendarLayers {
   readonly jira: boolean
   readonly clockify: boolean
-  readonly available: boolean
-  readonly overlapping: boolean
+  readonly suggestions: SuggestionLayer
 }
 
 export const defaultCalendarLayers: CalendarLayers = {
   jira: true,
   clockify: true,
-  available: true,
-  overlapping: false
+  suggestions: "available"
 }
+
+/** Whether blocks of one kind are drawn: a provider's saved entries, or suggestions with or without overlap. */
+export const showsLayer = (layers: CalendarLayers, layer: "jira" | "clockify" | "available" | "overlapping") =>
+  layer === "jira" || layer === "clockify"
+    ? layers[layer]
+    : layers.suggestions === "all" || layers.suggestions === layer
 
 /**
  * The layers as drawn: a system that is not connected shows nothing, even from a week read before it
@@ -305,7 +315,7 @@ export const projectCalendar = (
     if (block.kind === "proposable" && block.deltaSeconds < minimumSuggestionSeconds) return false
     const layer = block.kind === "logged" ? block.source : block.overlap ? "overlapping" : "available"
     counts[layer] += 1
-    return layers[layer]
+    return showsLayer(layers, layer)
   })
   const visibleHours = hourWindow(blocks)
   const days = visibleDays(plan, blocks)

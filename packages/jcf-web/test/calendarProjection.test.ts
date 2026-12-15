@@ -77,6 +77,33 @@ it("reclassifies suggestions and counts when provider visibility changes", () =>
   expect(weekTotals(plan).clockify).toBe(5400)
 })
 
+// One suggestion filter at a time: it decides which suggestions are drawn, never how many are counted.
+it("draws only the chosen suggestion filter and still counts every suggestion", () => {
+  const base = fixtureWeek()
+  const plan = {
+    ...base,
+    unlinkedClockify: [{
+      day: base.monday,
+      startMs: new Date(`${base.monday}T11:30:00`).getTime(),
+      endMs: new Date(`${base.monday}T12:00:00`).getTime(),
+      description: "Meeting",
+      seconds: 1800
+    }]
+  }
+  const suggested = (suggestions: "all" | "available" | "overlapping") => {
+    const projection = projectCalendar(plan, [], { ...defaultCalendarLayers, suggestions })
+    expect(projection.counts).toEqual({ jira: 0, clockify: 2, available: 1, overlapping: 1 })
+    return (projection.placements.get(plan.monday) ?? []).flatMap(({ block }) =>
+      block.kind === "proposable" ? [block.overlap] : []
+    )
+  }
+  expect(suggested("available")).toEqual([false])
+  expect(suggested("overlapping")).toEqual([true])
+  const all = suggested("all")
+  expect(all).toHaveLength(2)
+  expect(new Set(all)).toEqual(new Set([false, true]))
+})
+
 // Only a positive intersection is occupied; an entry ending at a suggestion start does not overlap.
 it("keeps touching suggestions available and retains separate provider layers", () => {
   const base = fixtureWeek()

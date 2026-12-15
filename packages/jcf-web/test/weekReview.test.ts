@@ -168,16 +168,16 @@ it("optimistically edits saved entries, rolls back rejection, and settles the ac
 // Suggestion visibility is one choice; provider visibility and write targets remain independent.
 it("selects one suggestion filter and keeps saved provider layers independent", () => {
   const { review, state, transport } = setup()
-  expect(state().layers).toEqual({ jira: true, clockify: true, available: true, overlapping: false })
+  expect(state().layers).toEqual({ jira: true, clockify: true, suggestions: "available" })
   review.toggleLayer("overlapping")
-  expect(state().layers).toEqual({ jira: true, clockify: true, available: false, overlapping: true })
+  expect(state().layers).toEqual({ jira: true, clockify: true, suggestions: "overlapping" })
   review.toggleLayer("overlapping")
-  expect(state().layers.overlapping).toBe(true)
+  expect(state().layers.suggestions).toBe("overlapping")
   review.toggleLayer("all")
-  expect(state().layers).toEqual({ jira: true, clockify: true, available: true, overlapping: true })
+  expect(state().layers).toEqual({ jira: true, clockify: true, suggestions: "all" })
   review.toggleLayer("available")
   review.toggleLayer("clockify")
-  expect(state().layers).toEqual({ jira: true, clockify: false, available: true, overlapping: false })
+  expect(state().layers).toEqual({ jira: true, clockify: false, suggestions: "available" })
   expect(transport.readWeek).not.toHaveBeenCalled()
 })
 
@@ -213,6 +213,8 @@ it("retries a transient bootstrap failure and retains the recovered session", as
 
   await fixture.review.initialize()
   expect(fixture.state().failure).toContain("Bootstrap transport failed")
+  // The read has ended, and still says why.
+  expect(fixture.state()).toMatchObject({ loading: false, cancelled: false })
   expect(fixture.transport.readSavedWeek).not.toHaveBeenCalled()
   await fixture.review.retry()
   expect(fixture.transport.bootstrapSession).toHaveBeenCalledTimes(2)
@@ -353,6 +355,26 @@ it("keeps the last calendar read-only after cancellation", async () => {
   next.resolve(fixtureWeek("2026-09-14"))
   await read
   expect(fixture.state().plan).toEqual(fixture.plan)
+  // The cancelled read settling afterwards does not make it look finished or failed.
+  expect(fixture.state()).toMatchObject({ loading: false, cancelled: true, failure: null })
+})
+
+// An aborted request usually rejects: that rejection is the cancel, not a failed read.
+it("keeps a cancelled read cancelled when its aborted request rejects", async () => {
+  const next = gate<WeekPlanResponse>()
+  const started = gate<void>()
+  const fixture = setup()
+  await fixture.review.initialize()
+  fixture.transport.refreshRecordedTime.mockImplementationOnce(async () => {
+    started.resolve(undefined)
+    return next.promise
+  })
+  const read = fixture.review.refreshRecorded()
+  await started.promise
+  fixture.review.cancel()
+  next.reject("The operation was aborted.")
+  await read
+  expect(fixture.state()).toMatchObject({ loading: false, cancelled: true, failure: null })
 })
 
 // A partial write must remain visible if totals refresh fails; retry refresh never repeats the mutation.
