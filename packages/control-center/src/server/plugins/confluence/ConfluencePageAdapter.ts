@@ -65,6 +65,15 @@ import {
   RawConfluenceWatcherPage,
   type RawConfluenceWatcherPage as RawConfluenceWatcherPageType
 } from "./ConfluencePageSchemas.js"
+import {
+  type BoundedPrefixCheckpoint,
+  decodeSyncCheckpoint,
+  encodeSyncCheckpoint,
+  MAXIMUM_CHECKPOINT_LENGTH,
+  MAXIMUM_SYNC_CURSOR_LENGTH,
+  SyncCheckpoint,
+  syncResumeState
+} from "./ConfluenceSyncCheckpoint.js"
 import { toSafeConfluenceMarkdown } from "./SafeConfluenceMarkdown.js"
 
 const MAXIMUM_VERSION_PAGES = 5
@@ -73,34 +82,8 @@ const MAXIMUM_WATCHER_PAGES = 2
 const MAXIMUM_SPACE_PAGES_PER_SYNC = 5
 const MAXIMUM_USERS_PER_REQUEST = 250
 const MAXIMUM_CONTRIBUTORS = 502
-const MAXIMUM_CHECKPOINT_LENGTH = 2_048
 const ConfluencePageEntityType = "confluence-page"
 const CONFLUENCE_PAGE_STREAM_KEY = "pages"
-const LEGACY_COMPLETE_CHECKPOINT = "complete"
-const COMPLETE_CHECKPOINT_PREFIX = "complete:"
-const NEXT_CHECKPOINT_PREFIX = "next:"
-const BOUNDED_CHECKPOINT_PREFIX = "bounded:"
-const DURABLE_BOUNDED_CHECKPOINT_PREFIX = "bounded:v1:"
-const DURABLE_MULTI_BOUNDED_CHECKPOINT_PREFIX = "bounded:v2:"
-const DURABLE_COMPLETE_CHECKPOINT_PREFIX = "complete:v1:"
-const DURABLE_MULTI_COMPLETE_CHECKPOINT_PREFIX = "complete:v2:"
-const RESTART_INITIAL_CHECKPOINT = "restart:initial"
-const RESTART_CURSOR_PREFIX = "restart:cursor:"
-const INVENTORY_DIGEST_LENGTH = 64
-const MAXIMUM_CHECKPOINT_GENERATION_DIGITS = 9
-const MAXIMUM_CHECKPOINT_CURSOR_LENGTH_DIGITS = 4
-const MAXIMUM_SYNC_CURSOR_LENGTH = Math.floor(
-  (MAXIMUM_CHECKPOINT_LENGTH
-    - DURABLE_MULTI_BOUNDED_CHECKPOINT_PREFIX.length
-    - MAXIMUM_CHECKPOINT_GENERATION_DIGITS
-    - 1
-    - INVENTORY_DIGEST_LENGTH
-    - 1
-    - MAXIMUM_CHECKPOINT_CURSOR_LENGTH_DIGITS
-    - 1
-    - INVENTORY_DIGEST_LENGTH
-    - 1) / 2
-)
 
 const SiteUrl = Schema.String.pipe(
   Schema.decodeTo(Schema.URL, SchemaTransformation.urlFromString),
@@ -235,159 +218,14 @@ const providerCall = <Value>(
       toPluginFailure(failure).pipe(Effect.flatMap(Effect.fail)))
   )
 
-interface BoundedPrefixCheckpoint {
-  readonly cursor: string
-  readonly inventoryDigest: string
-}
-
-interface SyncCheckpointState {
-  readonly boundedPrefix: BoundedPrefixCheckpoint | null
-  readonly checkpointGeneration: number
-  readonly cursor: string | null
-  readonly expectedBoundedPrefix: BoundedPrefixCheckpoint | null
-  readonly inventoryDigest: string | null
-  readonly usesGenerationCheckpoint: boolean
-}
-
-const initialSyncCheckpointState: SyncCheckpointState = {
-  boundedPrefix: null,
-  checkpointGeneration: 0,
-  cursor: null,
-  expectedBoundedPrefix: null,
-  inventoryDigest: null,
-  usesGenerationCheckpoint: false
-}
-
-const validSyncCursor = (cursor: string): boolean => cursor.length > 0 && cursor.length <= MAXIMUM_SYNC_CURSOR_LENGTH
-
-const syncCursorFromCheckpoint = (
-  checkpoint: PluginSyncRequestV1["checkpoint"]
-): Effect.Effect<SyncCheckpointState, PluginConfigurationFailure> => {
-  if (checkpoint === null || checkpoint === LEGACY_COMPLETE_CHECKPOINT) {
-    return Effect.succeed(initialSyncCheckpointState)
-  }
-  if (checkpoint.startsWith(DURABLE_MULTI_COMPLETE_CHECKPOINT_PREFIX)) {
-    const match = /^([0-9]{1,9}):([0-9a-f]{64}):([0-9a-f]{64}):(.+)$/u.exec(
-      checkpoint.slice(DURABLE_MULTI_COMPLETE_CHECKPOINT_PREFIX.length)
-    )
-    const generation = Number(match?.[1])
-    if (
-      match !== null &&
-      Number.isSafeInteger(generation) &&
-      generation < 999_999_999 &&
-      validSyncCursor(match[4] ?? "")
-    ) {
-      return Effect.succeed({
-        boundedPrefix: null,
-        checkpointGeneration: generation + 1,
-        cursor: null,
-        expectedBoundedPrefix: { inventoryDigest: match[3]!, cursor: match[4]! },
-        inventoryDigest: null,
-        usesGenerationCheckpoint: true
-      })
-    }
-    return Effect.fail(new PluginConfigurationFailure({ diagnosticCode: "confluence-sync-checkpoint-invalid" }))
-  }
-  if (checkpoint.startsWith(DURABLE_COMPLETE_CHECKPOINT_PREFIX)) {
-    const match = /^([0-9a-f]{64}):([0-9a-f]{64}):(.+)$/u.exec(
-      checkpoint.slice(DURABLE_COMPLETE_CHECKPOINT_PREFIX.length)
-    )
-    if (match !== null && validSyncCursor(match[3] ?? "")) {
-      const boundedPrefix = { inventoryDigest: match[2]!, cursor: match[3]! }
-      return Effect.succeed({
-        boundedPrefix: null,
-        checkpointGeneration: 0,
-        cursor: null,
-        expectedBoundedPrefix: boundedPrefix,
-        inventoryDigest: null,
-        usesGenerationCheckpoint: false
-      })
-    }
-    return Effect.fail(new PluginConfigurationFailure({ diagnosticCode: "confluence-sync-checkpoint-invalid" }))
-  }
-  if (checkpoint.startsWith(COMPLETE_CHECKPOINT_PREFIX)) {
-    return /^[0-9a-f]{64}$/u.test(checkpoint.slice(COMPLETE_CHECKPOINT_PREFIX.length))
-      ? Effect.succeed(initialSyncCheckpointState)
-      : Effect.fail(new PluginConfigurationFailure({ diagnosticCode: "confluence-sync-checkpoint-invalid" }))
-  }
-  if (checkpoint.startsWith(DURABLE_MULTI_BOUNDED_CHECKPOINT_PREFIX)) {
-    const payload = checkpoint.slice(DURABLE_MULTI_BOUNDED_CHECKPOINT_PREFIX.length)
-    const header = /^([0-9]{1,9}):([0-9a-f]{64}):([0-9]{1,4}):/u.exec(payload)
-    if (header !== null) {
-      const generation = Number(header[1])
-      const prefixCursorLength = Number(header[3])
-      const remaining = payload.slice(header[0].length)
-      const prefixCursor = remaining.slice(0, prefixCursorLength)
-      const current = /^([0-9a-f]{64}):(.+)$/u.exec(remaining.slice(prefixCursorLength))
-      if (
-        Number.isSafeInteger(generation) &&
-        prefixCursor.length === prefixCursorLength &&
-        validSyncCursor(prefixCursor) &&
-        current !== null &&
-        validSyncCursor(current[2] ?? "")
-      ) {
-        return Effect.succeed({
-          boundedPrefix: { inventoryDigest: header[2]!, cursor: prefixCursor },
-          checkpointGeneration: generation,
-          cursor: current[2]!,
-          expectedBoundedPrefix: null,
-          inventoryDigest: current[1]!,
-          usesGenerationCheckpoint: true
-        })
-      }
-    }
-    return Effect.fail(new PluginConfigurationFailure({ diagnosticCode: "confluence-sync-checkpoint-invalid" }))
-  }
-  if (checkpoint.startsWith(DURABLE_BOUNDED_CHECKPOINT_PREFIX)) {
-    const match = /^([0-9a-f]{64}):(.+)$/u.exec(
-      checkpoint.slice(DURABLE_BOUNDED_CHECKPOINT_PREFIX.length)
-    )
-    if (match !== null && validSyncCursor(match[2] ?? "")) {
-      const boundedPrefix = { inventoryDigest: match[1]!, cursor: match[2]! }
-      return Effect.succeed({
-        boundedPrefix,
-        checkpointGeneration: 0,
-        cursor: boundedPrefix.cursor,
-        expectedBoundedPrefix: null,
-        inventoryDigest: boundedPrefix.inventoryDigest,
-        usesGenerationCheckpoint: false
-      })
-    }
-    return Effect.fail(new PluginConfigurationFailure({ diagnosticCode: "confluence-sync-checkpoint-invalid" }))
-  }
-  if (checkpoint === RESTART_INITIAL_CHECKPOINT) return Effect.succeed(initialSyncCheckpointState)
-  for (const prefix of [NEXT_CHECKPOINT_PREFIX, BOUNDED_CHECKPOINT_PREFIX, RESTART_CURSOR_PREFIX]) {
-    if (!checkpoint.startsWith(prefix)) continue
-    const cursor = checkpoint.slice(prefix.length)
-    return validSyncCursor(cursor)
-      ? Effect.succeed({
-        boundedPrefix: null,
-        checkpointGeneration: 0,
-        cursor,
-        expectedBoundedPrefix: null,
-        inventoryDigest: null,
-        usesGenerationCheckpoint: false
-      })
-      : Effect.fail(new PluginConfigurationFailure({ diagnosticCode: "confluence-sync-checkpoint-invalid" }))
-  }
-  return Effect.fail(new PluginConfigurationFailure({ diagnosticCode: "confluence-sync-checkpoint-invalid" }))
-}
-
 /** Bounded or restart checkpoints retain unfinished inventory without reporting an outage. @internal */
 export const confluenceInventoryIsComplete = Effect.fn("ConfluencePage.inventoryIsComplete")(function*(
   checkpoint: PluginSyncRequestV1["checkpoint"]
 ) {
-  if (checkpoint === null || checkpoint === RESTART_INITIAL_CHECKPOINT) return false
-  return (yield* syncCursorFromCheckpoint(checkpoint)).cursor === null
+  if (checkpoint === null) return false
+  const decoded = yield* decodeSyncCheckpoint(checkpoint)
+  return !SyncCheckpoint.$is("Initial")(decoded) && syncResumeState(decoded).cursor === null
 })
-
-const durableMultiBoundedCheckpoint = (
-  cursor: string,
-  inventoryDigest: string,
-  boundedPrefix: BoundedPrefixCheckpoint,
-  checkpointGeneration: number
-): string =>
-  `${DURABLE_MULTI_BOUNDED_CHECKPOINT_PREFIX}${checkpointGeneration}:${boundedPrefix.inventoryDigest}:${boundedPrefix.cursor.length}:${boundedPrefix.cursor}${inventoryDigest}:${cursor}`
 
 const checkpointAfterPage = (
   cursor: string | null,
@@ -396,25 +234,29 @@ const checkpointAfterPage = (
   previousBoundedPrefix: BoundedPrefixCheckpoint | null,
   checkpointGeneration: number,
   usesGenerationCheckpoint: boolean
-): string => {
+): SyncCheckpoint => {
   if (cursor !== null) {
     if (previousBoundedPrefix !== null) {
-      return durableMultiBoundedCheckpoint(
+      return SyncCheckpoint.BoundedV2({
+        boundedPrefix: previousBoundedPrefix,
         cursor,
-        inventoryDigest,
-        previousBoundedPrefix,
-        checkpointGeneration
-      )
+        generation: checkpointGeneration,
+        inventoryDigest
+      })
     }
     return bounded
-      ? `${DURABLE_BOUNDED_CHECKPOINT_PREFIX}${inventoryDigest}:${cursor}`
-      : `${NEXT_CHECKPOINT_PREFIX}${cursor}`
+      ? SyncCheckpoint.BoundedV1({ boundedPrefix: { inventoryDigest, cursor } })
+      : SyncCheckpoint.Next({ cursor })
   }
   return previousBoundedPrefix === null
-    ? `${COMPLETE_CHECKPOINT_PREFIX}${inventoryDigest}`
+    ? SyncCheckpoint.Complete({ inventoryDigest })
     : usesGenerationCheckpoint
-    ? `${DURABLE_MULTI_COMPLETE_CHECKPOINT_PREFIX}${checkpointGeneration}:${inventoryDigest}:${previousBoundedPrefix.inventoryDigest}:${previousBoundedPrefix.cursor}`
-    : `${DURABLE_COMPLETE_CHECKPOINT_PREFIX}${inventoryDigest}:${previousBoundedPrefix.inventoryDigest}:${previousBoundedPrefix.cursor}`
+    ? SyncCheckpoint.CompleteV2({
+      boundedPrefix: previousBoundedPrefix,
+      generation: checkpointGeneration,
+      inventoryDigest
+    })
+    : SyncCheckpoint.CompleteV1({ boundedPrefix: previousBoundedPrefix, inventoryDigest })
 }
 
 const checkpointBeforePage = (
@@ -422,16 +264,16 @@ const checkpointBeforePage = (
   previousInventoryDigest: string | null,
   previousBoundedPrefix: BoundedPrefixCheckpoint | null,
   checkpointGeneration: number
-): string => {
-  if (cursor === null) return RESTART_INITIAL_CHECKPOINT
+): SyncCheckpoint => {
+  if (cursor === null) return SyncCheckpoint.Initial()
   return previousInventoryDigest !== null && previousBoundedPrefix !== null
-    ? durableMultiBoundedCheckpoint(
+    ? SyncCheckpoint.BoundedV2({
+      boundedPrefix: previousBoundedPrefix,
       cursor,
-      previousInventoryDigest,
-      previousBoundedPrefix,
-      checkpointGeneration
-    )
-    : `${RESTART_CURSOR_PREFIX}${cursor}`
+      generation: checkpointGeneration,
+      inventoryDigest: previousInventoryDigest
+    })
+    : SyncCheckpoint.RestartCursor({ cursor })
 }
 
 const jsonByteLength = <UnparsedInput>(value: UnparsedInput): number =>
@@ -1114,21 +956,21 @@ const readSpaceSyncPage = Effect.fn("ConfluencePage.readSpaceSyncPage")(function
   const normalized = verifiedBoundedPrefix === null
     ? yield* splitSyncPage({
       events,
-      logicalCheckpoint: checkpointAfterPage(
+      logicalCheckpoint: encodeSyncCheckpoint(checkpointAfterPage(
         following,
         bounded,
         inventoryDigest,
         previousBoundedPrefix,
         checkpointGeneration,
         usesGenerationCheckpoint
-      ),
+      )),
       logicalHasMore: hasMore,
-      restartCheckpoint: checkpointBeforePage(
+      restartCheckpoint: encodeSyncCheckpoint(checkpointBeforePage(
         cursor,
         previousInventoryDigest,
         previousBoundedPrefix,
         checkpointGeneration
-      )
+      ))
     })
     : []
   return {
@@ -1352,7 +1194,8 @@ export const makeConfluencePageAdapter = (
       return Stream.unwrap(
         Effect.suspend(() => {
           const seenCursors = new Set<string>()
-          return syncCursorFromCheckpoint(request.checkpoint).pipe(
+          return decodeSyncCheckpoint(request.checkpoint).pipe(
+            Effect.map(syncResumeState),
             Effect.map((checkpointState) => {
               if (checkpointState.cursor !== null) seenCursors.add(checkpointState.cursor)
               const initialState = {
