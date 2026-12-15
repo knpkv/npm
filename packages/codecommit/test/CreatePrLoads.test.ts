@@ -1,8 +1,11 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Cause from "effect/Cause"
+import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Option from "effect/Option"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
+import * as Atom from "effect/reactivity/Atom"
+import * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import {
   BranchList,
   listedBranches,
@@ -34,10 +37,14 @@ describe("create-PR branch list", () => {
     expect(listedBranches(list)).toEqual(["main", "feature"])
   })
 
-  it("loads the branches a refetching request still holds", () => {
-    expect(settleBranchList(BranchList.Loading(), AsyncResult.success(["previous"], { waiting: true }))).toEqual(
-      BranchList.Loaded({ branches: ["previous"] })
-    )
+  it("keeps loading while a new repository's request still holds the previous repository's branches", () => {
+    const loading = BranchList.Loading()
+    expect(settleBranchList(loading, AsyncResult.success(["previous"], { waiting: true }))).toBe(loading)
+  })
+
+  it("keeps loading while the first request is in flight", () => {
+    const loading = BranchList.Loading()
+    expect(settleBranchList(loading, AsyncResult.initial(true))).toBe(loading)
   })
 
   it("keeps a loaded list while a request has not settled", () => {
@@ -51,11 +58,37 @@ describe("create-PR branch list", () => {
     )
   })
 
-  it("loads the branches a failed request last held", () => {
+  it("loads no branches from a failed request that still holds another repository's branches", () => {
     const failed = AsyncResult.failure<ReadonlyArray<string>, string>(Cause.fail("boom"), {
       previousSuccess: Option.some(AsyncResult.success(["previous"]))
     })
-    expect(settleBranchList(BranchList.Loading(), failed)).toEqual(BranchList.Loaded({ branches: ["previous"] }))
+    expect(settleBranchList(BranchList.Loading(), failed)).toEqual(BranchList.Loaded({ branches: [] }))
+  })
+
+  it("keeps loading while a failed request retries", () => {
+    const loading = BranchList.Loading()
+    expect(settleBranchList(loading, AsyncResult.fail("boom", { waiting: true }))).toBe(loading)
+  })
+
+  it("keeps a loaded list while a new request refetches", () => {
+    const loaded = BranchList.Loaded({ branches: ["main"] })
+    expect(settleBranchList(loaded, AsyncResult.success(["previous"], { waiting: true }))).toBe(loaded)
+  })
+
+  it("keeps loading through a real branch atom's second call", () => {
+    // listBranchesAtom is an atom fn: a new call first reports the last call's value, marked waiting.
+    const branchesOf = Atom.fn((repository: string) =>
+      repository === "first" ? Effect.succeed<ReadonlyArray<string>>(["first-main"]) : Effect.never
+    )
+    const registry = AtomRegistry.make()
+    registry.mount(branchesOf)
+    registry.set(branchesOf, "first")
+    expect(settleBranchList(BranchList.Loading(), registry.get(branchesOf))).toEqual(
+      BranchList.Loaded({ branches: ["first-main"] })
+    )
+    registry.set(branchesOf, "second")
+    const loading = BranchList.Loading()
+    expect(settleBranchList(loading, registry.get(branchesOf))).toBe(loading)
   })
 
   it("loads no branches from a failed request", () => {
