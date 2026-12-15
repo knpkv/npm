@@ -261,6 +261,8 @@ const terminalRelayFixture = Effect.fn("ControllerTest.relay")(function*(
   const root = mkdtempSync(join(tmpdir(), "herdr-terminal-relay-"))
   yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(root, { force: true, recursive: true })))
   const probes: Array<string> = []
+  // Every HTTP request the peer received, terminal or not.
+  const requests: Array<string> = []
   const upgrades: Array<string> = []
   const sockets = new Set<WebSocketClient>()
   const webSockets = yield* Effect.acquireRelease(
@@ -274,6 +276,7 @@ const terminalRelayFixture = Effect.fn("ControllerTest.relay")(function*(
   const peer = yield* Effect.acquireRelease(
     Effect.sync(() =>
       createServer((request, response) => {
+        requests.push(request.url ?? "")
         if (request.url !== "/v1/connect/terminal/capabilities") {
           response.writeHead(404)
           response.end()
@@ -358,7 +361,7 @@ esac
     secureTailnetSession(serveUrl.replace(/\/$/u, ""), { host: new URL(serveUrl).host, origin })
   )
   const headers = { origin, cookie: session.cookie }
-  return { url, origin, headers, probes, upgrades, sockets }
+  return { url, origin, headers, csrf: session["x-herdr-csrf"], probes, requests, serveUrl, upgrades, sockets }
 })
 
 const secureRequestBody = (
@@ -6632,6 +6635,33 @@ esac
       expect(peer.upgrades).toEqual([])
     }).pipe(Effect.scoped, provideNodeServices))
 
+  it.effect("reads a peer's limits and usage at its local Connect paths on its tailnet address", () =>
+    Effect.gen(function*() {
+      const peer = yield* terminalRelayFixture("supported")
+      const hub = peer.serveUrl.replace(/\/$/u, "")
+      yield* Effect.promise(() => secureRequestBody(`${hub}/v1/connect/limits`, peer.headers))
+      yield* Effect.promise(() => secureRequestBody(`${hub}/v1/connect/usage?range=7d&timeZone=UTC`, peer.headers))
+      // The hub's own polls reach the peer too; only the two Connect reads are asserted.
+      const paths = peer.requests.map((request) => new URL(request, "http://peer").pathname)
+      expect(paths).toContain("/v1/connect/limits/local")
+      expect(paths).toContain("/v1/connect/usage/local")
+    }).pipe(Effect.scoped, provideNodeServices))
+
+  it.effect("reads a peer's failed job from its jobs path before trying it again", () =>
+    Effect.gen(function*() {
+      const peer = yield* terminalRelayFixture("supported")
+      const hub = peer.serveUrl.replace(/\/$/u, "")
+      // The peer answers 404, so the retry stops at the read; only where it read is asserted.
+      yield* Effect.promise(() =>
+        secureRequestBody(`${hub}/v1/modules/fleet/failures/retry`, {
+          ...peer.headers,
+          "content-type": "application/json",
+          "x-herdr-csrf": peer.csrf
+        }, { method: "POST", body: { host: "SER9", jobId: "ser9-job-01", apply: "same" } })
+      )
+      expect(peer.requests).toContain("/v1/jobs/ser9-job-01")
+    }).pipe(Effect.scoped, provideNodeServices))
+
   it.effect("probes takeover freshly and relays intent and the typed close through a capable host", () =>
     Effect.gen(function*() {
       const peer = yield* terminalRelayFixture("supported")
@@ -6648,6 +6678,7 @@ esac
         .toBe("ready")
       expect(peer.probes).toEqual(["/v1/connect/terminal/capabilities"])
       expect(peer.upgrades).toHaveLength(1)
+      expect(new URL(peer.upgrades[0] ?? "", "http://peer").pathname).toBe("/v1/connect/terminal")
       expect(new URL(peer.upgrades[0] ?? "", "http://peer").searchParams.get("takeover")).toBe("1")
       const closed = new Promise<{ code: number; reason: string }>((resolve) =>
         client.socket.once("close", (code, reason) => resolve({ code, reason: reason.toString() }))
