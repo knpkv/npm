@@ -169,6 +169,35 @@ const failureOf = <E,>(exit: Exit.Exit<unknown, E>): E | undefined => {
   return reason !== undefined && reason._tag === "Fail" ? reason.error : undefined
 }
 
+/**
+ * Where the composer's last send stands. A refused draft keeps its request id until it is edited, so it is
+ * retryable: sending it again needs no new id. A resend carries that on while it is in flight, and any edit
+ * ends it (useRelayDraft starts a new request).
+ */
+type SendState = Data.TaggedEnum<{
+  Idle: {}
+  Sending: { readonly retryable: boolean }
+  Refused: { readonly message: string; readonly retryable: boolean }
+}>
+/** Constructors and guards for {@link SendState}. */
+const SendState = Data.taggedEnum<SendState>()
+const isSending = SendState.$is("Sending")
+const isRefused = SendState.$is("Refused")
+/** Whether the draft still holds the id of a send that didn't land. */
+const isRetryable = (send: SendState) => send._tag !== "Idle" && send.retryable
+/** The same send after the draft was edited: its id is gone, so it is no longer retryable. */
+const edited = SendState.$match({
+  Idle: (idle) => idle,
+  Sending: () => SendState.Sending({ retryable: false }),
+  Refused: ({ message }) => SendState.Refused({ message, retryable: false })
+})
+
+/**
+ * What answering one confirmation card has met: each failed answer remounts the card, so it can be answered
+ * again, and says why; a 409 keeps the state the server found.
+ */
+type CardAnswer = { readonly attempts: number; readonly note?: string; readonly found?: RlyRelayDecisionState }
+
 /** Why Send would lose the message right now, or undefined when it wouldn't. */
 const busyReasonOf = (
   state: RelayConversationState,
@@ -201,27 +230,20 @@ export const RelayConversationPanel = (props: RelayConversationPanelProps): Reac
   }
   const { prepared, take } = usePreparedRequestId(conversations)
   const draft = useRelayDraft(objectRefKey(conversation), { newRequestId: take })
-  const [sending, setSending] = useState(false)
-  const [refusal, setRefusal] = useState<string | null>(null)
-  // A refused draft keeps its request id until it is edited: sending it again then needs no new one. Any
-  // edit drops the id (useRelayDraft starts a new request), so it drops this too.
+  const [sendState, setSendState] = useState<SendState>(SendState.Idle())
   // Edits are counted, so a refusal that lands after an edit made during the send doesn't make the edited
   // draft retryable: that edit already dropped its id.
-  const [retryable, setRetryable] = useState(false)
   const edits = useRef(0)
-  const needsId = !retryable
   const edit = (text: string): void => {
     if (text !== draft.value) {
       edits.current += 1
-      setRetryable(false)
+      setSendState(edited)
     }
     draft.onValueChange(text)
   }
-  // Per confirmation card: a failed answer remounts it, so it can be answered again, and says why; a 409
-  // shows the state the server found.
-  const [attempts, setAttempts] = useState<Readonly<Record<string, number>>>({})
-  const [decisionNotes, setDecisionNotes] = useState<Readonly<Record<string, string>>>({})
-  const [found, setFound] = useState<Readonly<Record<string, RlyRelayDecisionState>>>({})
+  const [answers, setAnswers] = useState<Readonly<Record<string, CardAnswer>>>({})
+  const updateAnswer = (call: string, change: (answer: CardAnswer) => CardAnswer): void =>
+    setAnswers((current) => ({ ...current, [call]: change(current[call] ?? { attempts: 0 }) }))
   // The remount drops focus from the button that was pressed; it goes to the new card's first action, unless
   // the person has already moved it somewhere else.
   const cardNodes = useRef(new Map<string, HTMLElement>())
@@ -236,25 +258,25 @@ export const RelayConversationPanel = (props: RelayConversationPanelProps): Reac
     if (active !== null && active !== card.ownerDocument.body && active.isConnected) return
     const first = [...card.querySelectorAll("button")].find((button) => !button.disabled)
     first?.focus()
-  }, [attempts])
+  }, [answers])
 
   const send = (): void => {
     const submission = draft.submission()
     const editsAtSend = edits.current
-    setSending(true)
-    setRefusal(null)
+    setSendState((current) => SendState.Sending({ retryable: isRetryable(current) }))
     void conversations.send(conversation, submission).then((exit) => {
-      setSending(false)
       if (Exit.isSuccess(exit)) {
         draft.accepted(submission.requestId)
-        setRetryable(false)
+        setSendState(SendState.Idle())
         return
       }
       // Refused, or stopped without an answer: either way the message and its id are kept for a retry.
       const failure = failureOf(exit)
-      setRetryable(edits.current === editsAtSend)
-      setRefusal(
-        `${failure === undefined ? stoppedText : refusalText(failure)} Your message is kept; send it again to retry.`
+      setSendState(
+        SendState.Refused({
+          message: `${failure === undefined ? stoppedText : refusalText(failure)} Your message is kept; send it again to retry.`,
+          retryable: edits.current === editsAtSend
+        })
       )
     })
   }
@@ -267,20 +289,23 @@ export const RelayConversationPanel = (props: RelayConversationPanelProps): Reac
         const state = failure.state
         const shown: RlyRelayDecisionState =
           state._tag === "Decided" ? (state.allow ? { _tag: "Confirmed" } : { _tag: "Declined" }) : { _tag: "Expired" }
-        setFound((current) => ({ ...current, [card.call]: shown }))
+        updateAnswer(card.call, (answered) => ({ ...answered, found: shown }))
         return
       }
       const why = failure === undefined ? stoppedText : refusalText(failure)
-      setDecisionNotes((current) => ({ ...current, [card.call]: `${why} Answer again.` }))
       refocus.current = card.call
-      setAttempts((current) => ({ ...current, [card.call]: (current[card.call] ?? 0) + 1 }))
+      updateAnswer(card.call, (answered) => ({
+        ...answered,
+        attempts: answered.attempts + 1,
+        note: `${why} Answer again.`
+      }))
     })
   }
   const runId = state.runIds[0]
   const ended = state.connection === "unauthorized" || state.connection === "failed"
   const composer = (
     <RelayComposer
-      busyReason={busyReasonOf(state, prepared, sending, needsId)}
+      busyReason={busyReasonOf(state, prepared, isSending(sendState), !isRetryable(sendState))}
       onSend={send}
       {...(runId === undefined ? {} : { onStop: () => void conversations.cancel(conversation, runId) })}
       onValueChange={edit}
@@ -324,6 +349,7 @@ export const RelayConversationPanel = (props: RelayConversationPanelProps): Reac
         />
         {state.confirmations.map((card) => {
           const words = props.decision?.(card)
+          const answered = answers[card.call]
           return words === undefined ? (
             card.decision === "pending" ? (
               <p key={card.call}>Relay asks to {card.action.verb}. This page can't confirm it.</p>
@@ -336,16 +362,16 @@ export const RelayConversationPanel = (props: RelayConversationPanelProps): Reac
                 else cardNodes.current.set(card.call, node)
               }}
             >
-              {decisionNotes[card.call] === undefined ? null : <p role="alert">{decisionNotes[card.call]}</p>}
+              {answered?.note === undefined ? null : <p role="alert">{answered.note}</p>}
               <RelayDecision
                 body={words.body}
                 copy={words.copy}
                 id={card.call}
-                key={`${card.call}:${String(attempts[card.call] ?? 0)}`}
+                key={`${card.call}:${String(answered?.attempts ?? 0)}`}
                 onConfirm={() => answer(card, true)}
                 onDecline={() => answer(card, false)}
                 state={
-                  card.decision === "pending" ? (found[card.call] ?? { _tag: "Pending" }) : decisionState(card, state)
+                  card.decision === "pending" ? (answered?.found ?? { _tag: "Pending" }) : decisionState(card, state)
                 }
                 target={words.target}
                 {...(words.tone === undefined ? {} : { tone: words.tone })}
@@ -382,7 +408,7 @@ export const RelayConversationPanel = (props: RelayConversationPanelProps): Reac
                     {state.backend.label} can't answer: {state.backend.fix}
                   </p>
                 ) : null}
-                {refusal === null ? null : <p role="alert">{refusal}</p>}
+                {isRefused(sendState) ? <p role="alert">{sendState.message}</p> : null}
                 {focusChanged === undefined ? (
                   composer
                 ) : (

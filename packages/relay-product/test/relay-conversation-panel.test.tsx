@@ -363,6 +363,60 @@ describe("RelayConversationPanel", () => {
     await panel.unmount()
   })
 
+  it("says Sending for a resend in flight, not the old refusal, until an edit drops the draft's id", async () => {
+    let calls = 0
+    let release: (exit: Exit.Exit<void, RelayUnavailableError>) => void = () => undefined
+    let hold = false
+    const { conversations, emit, sent } = fakeConversations(
+      () => Exit.fail(new RelayUnavailableError({ message: "locked", fix: "Stop the other hostd." })),
+      {
+        ids: () => {
+          calls += 1
+          return calls === 1 ? Exit.succeed("known-id") : Exit.fail(new SendIdUnavailable())
+        }
+      }
+    )
+    const held: RelayConversations = {
+      ...conversations,
+      send: (ref, message) => {
+        const answered = conversations.send(ref, message)
+        return hold ? new Promise((resolve) => (release = resolve)) : answered
+      }
+    }
+    const panel = await mount(held)
+    await act(async () => emit(live))
+    await panel.type("What waits?")
+    await panel.click("Send")
+    expect(panel.text()).toContain("locked Stop the other hostd.")
+    hold = true
+    await panel.click("Send")
+    // The resend keeps its own id, so it is only busy sending; the old refusal is gone.
+    expect(panel.text()).toContain("Sending…")
+    expect(panel.text()).not.toContain("This browser can't make request ids")
+    expect(panel.text()).not.toContain("locked")
+    // An edit while it is in flight drops that id: the draft now needs one this browser can't make.
+    await panel.type("What waits? And job 8?")
+    expect(panel.text()).toContain("This browser can't make request ids")
+    await act(async () => release(Exit.void))
+    expect(sent.map(({ requestId }) => requestId)).toEqual(["known-id", "known-id"])
+    await panel.unmount()
+  })
+
+  it("keeps saying why a send was refused after the draft is edited", async () => {
+    const { conversations, emit } = fakeConversations(() =>
+      Exit.fail(new RelayUnavailableError({ message: "locked", fix: "Stop the other hostd." }))
+    )
+    const panel = await mount(conversations)
+    await act(async () => emit(live))
+    await panel.type("What waits?")
+    await panel.click("Send")
+    await panel.type("What waits now?")
+    expect(panel.find('[role="alert"]')?.textContent).toBe(
+      "locked Stop the other hostd. Your message is kept; send it again to retry."
+    )
+    await panel.unmount()
+  })
+
   it("says what the backend needs when it can't answer", async () => {
     const { conversations, emit } = fakeConversations(() => Exit.void)
     const panel = await mount(conversations)
@@ -426,6 +480,49 @@ describe("RelayConversationPanel", () => {
     expect(
       [...document.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Prompt agent")
     ).toBe(false)
+    await panel.unmount()
+  })
+
+  it("keeps each confirmation card's failed answers and found state to that card", async () => {
+    const { conversations, decisions, emit } = fakeConversations(() => Exit.void, {
+      decide: () =>
+        decisions.at(-1)?.call === "c1"
+          ? Exit.fail(new RelayTransportFailed({ reason: "unreachable", status: 0 }))
+          : Exit.fail(new RelayConflictError({ state: { _tag: "Decided", allow: true } }))
+    })
+    const panel = await mount(conversations)
+    const ask = (call: string, agent: string): RelayClientEvent => ({
+      _tag: "ConfirmationRequired",
+      ...at,
+      call,
+      action: { verb: "prompt_agent", target: { product: "herdr", kind: "agent", id: agent }, args: {} },
+      reversible: false
+    })
+    await act(async () => {
+      emit(live)
+      emit(ask("c1", "worker-1"))
+      emit(ask("c2", "worker-2"))
+    })
+    const cardOf = (agent: string) => {
+      const card = [...document.querySelectorAll('section[role="group"]')].find((section) =>
+        section.textContent?.includes(`Prompt ${agent}?`)
+      )
+      if (card?.parentElement === undefined || card.parentElement === null) throw new Error(`no card for ${agent}`)
+      return card.parentElement
+    }
+    const confirm = (agent: string) =>
+      [...cardOf(agent).querySelectorAll("button")].find((button) => button.textContent?.trim() === "Prompt agent")
+    await act(async () => confirm("worker-1")?.click())
+    expect(cardOf("worker-1").querySelector('[role="alert"]')?.textContent).toBe(
+      "The server didn't answer. Answer again."
+    )
+    expect(cardOf("worker-2").querySelector('[role="alert"]')).toBeNull()
+    await act(async () => confirm("worker-2")?.click())
+    expect(decisions.map(({ call }) => call)).toEqual(["c1", "c2"])
+    // The 409 settles only the card it was for; the failed one can still be answered.
+    expect(confirm("worker-2")).toBeUndefined()
+    expect(confirm("worker-1")).toBeDefined()
+    expect(cardOf("worker-2").querySelector('[role="alert"]')).toBeNull()
     await panel.unmount()
   })
 
