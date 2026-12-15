@@ -79,6 +79,33 @@ export interface HeldPlan {
   readonly jiraReceiptIssueKeys: Set<string>
 }
 
+/**
+ * Which plan a read fills: the week, the providers it reads, and the one day of a day run (absent
+ * for a whole week). Re-reading a slot replaces its plan, except that a read without a session scan
+ * never replaces one with a scan.
+ */
+export const sameSlot = (
+  a: { readonly monday: string; readonly scope: WeekScopeName; readonly day?: string | undefined },
+  b: { readonly monday: string; readonly scope: WeekScopeName; readonly day?: string | undefined }
+): boolean => a.monday === b.monday && a.scope === b.scope && a.day === b.day
+
+/**
+ * Whether a refreshed plan was read under another provider account than the plan it replaces. A
+ * side that either plan has not bound yet cannot conflict.
+ */
+export const boundScopesConflict = (current: HeldPlan["boundScopes"], replacement: HeldPlan["boundScopes"]): boolean =>
+  (current.clockify !== null && replacement.clockify !== null && current.clockify !== replacement.clockify) ||
+  (current.jira !== null && replacement.jira !== null && current.jira !== replacement.jira)
+
+/** Keep each side already bound, and take an unbound side from the fallback. */
+export const mergeBoundScopes = (
+  kept: HeldPlan["boundScopes"],
+  fallback: HeldPlan["boundScopes"]
+): HeldPlan["boundScopes"] => ({
+  clockify: kept.clockify ?? fallback.clockify,
+  jira: kept.jira ?? fallback.jira
+})
+
 /** In-memory allocation position; the durable provider binding still names only the source cluster. */
 export const evidenceBlockKey = (row: string, block: AgentSessions.CreditedBlock): string =>
   JSON.stringify([row, block.sourceStartMs ?? block.startMs, block.allocationIndex ?? 0])
