@@ -203,7 +203,7 @@ export const rowGroupOfRead = (read: {
   readonly title: string
   readonly description?: string | undefined
   readonly author: string
-  readonly status: string
+  readonly status: PullRequestStatus
   readonly creationDate: Date
   readonly lastActivityDate: Date
   readonly sourceBranch: string

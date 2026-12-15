@@ -480,7 +480,10 @@ const listPullRequestIds = (
 /**
  * Stream every pull request of one account. A pull request whose approval rules cannot be evaluated is
  * still listed, with `approvalUnknown` set. Any other failure (listing, reading, decoding) fails the
- * stream with an `AwsApiError`.
+ * stream with an `AwsApiError`. That includes a status this client does not know
+ * (`UnknownPullRequestStatus`), on purpose: the pull requests after it in the stream are not read, and
+ * the refresh keeps that scope's cached rows and reports the error until the client knows the status,
+ * rather than recording a pull request under a status it does not have.
  */
 export const getPullRequests = (
   account: AccountParams,
