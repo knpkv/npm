@@ -395,7 +395,17 @@ const heldFindingLabel = (finding: ReadinessFinding | null): string => {
       return "Needs a pipeline run"
     case "deployment-missing":
       return "Needs deployment evidence"
-    default:
+    // Nothing the owner can add clears these: the shared label.
+    case "gate-waived":
+    case "approval-rejected":
+    case "check-pending":
+    case "check-failed":
+    case "check-cancelled":
+    case "execution-pending":
+    case "execution-failed":
+    case "execution-stopped":
+    case "deployment-failed":
+    case "deployment-rolled-back":
       return "Held"
   }
 }

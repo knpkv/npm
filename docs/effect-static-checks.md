@@ -156,10 +156,11 @@ A `switch` over a closed union names every case. oxlint's type-aware
 `typescript/switch-exhaustiveness-check` runs at `error` with its default
 options, so a `default` does not count as covering a closed union: it would hide
 every variant added later. Keep a `default` only for open subjects such as
-`string`. Where a whole sub-union goes to one typed mapper, narrow it off with a
-guard and let the type checker prove the rest is covered. Packages still being
-cleaned up are listed in the rule's override in `oxlint.config.ts`; remove a
-package from that list in the change that fixes its switches.
+`string`. A value read from another process without a runtime decode is open
+too: name its known cases and keep a `default` after them, which the rule still
+accepts while it flags a missing named case. Where a whole sub-union goes to one
+typed mapper, narrow it off with a guard and let the type checker prove the rest
+is covered. The rule has no package waiver: fix a new hit, do not switch it off.
 
 Control Center public HTTP contracts must use purpose-built canonical wire
 schemas instead of `Schema.NumberFromString`, whose JavaScript coercion accepts

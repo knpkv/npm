@@ -58,7 +58,15 @@ const collaboratorRoleLabel = (role: Role): string => {
       return "Author"
     case "operator":
       return "Operator"
-    default:
+    case "contributor":
+    case "deployment-approver":
+    case "merge-approver":
+    case "release-approver":
+    case "release-owner":
+    case "reviewer":
+    case "watcher":
+    case "workspace-approver":
+    case "workspace-owner":
       return titleCase(role)
   }
 }

@@ -150,7 +150,11 @@ export const readinessNonPositiveCode = (
           return "relationship-unverified"
         case "superseded":
           return "relationship-superseded"
-        default:
+        // Positive, or a rejection that readinessFailureCode reports.
+        case "governed":
+        case "rejected":
+        case "verified":
+        case "waived":
           return null
       }
     case "approval":
@@ -161,7 +165,9 @@ export const readinessNonPositiveCode = (
           return "approval-pending"
         case "expired":
           return "approval-expired"
-        default:
+        // Positive, or a rejection that readinessFailureCode reports.
+        case "approved":
+        case "rejected":
           return null
       }
     case "check":
@@ -186,7 +192,7 @@ export const readinessNonPositiveCode = (
           return "documentation-stale"
         case "superseded":
           return "documentation-superseded"
-        default:
+        case "current":
           return null
       }
     case "deployment":

@@ -96,15 +96,14 @@ const mapAdministrationWriteError = (
     | ApplicationServiceUnavailable
     | PersistenceOperationFailure
 ) => {
-  switch (error._tag) {
-    case "ApplicationConflict":
-    case "ApplicationInvalidRequest":
-    case "ApplicationResourceNotFound":
-    case "ApplicationServiceUnavailable":
-      return error
-    default:
-      return mapPersistenceWriteError(error)
-  }
+  // Application errors pass through; every persistence failure goes to the shared write mapping.
+  if (
+    error._tag === "ApplicationConflict" ||
+    error._tag === "ApplicationInvalidRequest" ||
+    error._tag === "ApplicationResourceNotFound" ||
+    error._tag === "ApplicationServiceUnavailable"
+  ) return error
+  return mapPersistenceWriteError(error)
 }
 
 type AtlassianProviderId = Extract<PluginConnectionRecord["providerId"], "jira" | "confluence">

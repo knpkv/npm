@@ -1065,7 +1065,11 @@ const makePullRequestReviews = Effect.gen(function*() {
             case "ApplicationResourceNotFound":
             case "ApplicationServiceUnavailable":
               return error
-            default:
+            // Persistence failures reach the client as unavailable, without their detail.
+            case "PersistedRecordError":
+            case "PersistenceOperationError":
+            case "QuarantineWriteError":
+            case "RecordNotFoundError":
               return unavailable()
           }
         })
@@ -1157,7 +1161,11 @@ const makePullRequestReviews = Effect.gen(function*() {
           case "ApplicationResourceNotFound":
           case "ApplicationServiceUnavailable":
             return error
-          default:
+          // Persistence failures reach the client as unavailable, without their detail.
+          case "PersistedRecordError":
+          case "PersistenceOperationError":
+          case "QuarantineWriteError":
+          case "RecordNotFoundError":
             return unavailable()
         }
       }))

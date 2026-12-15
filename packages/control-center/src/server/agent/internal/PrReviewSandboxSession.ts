@@ -262,7 +262,12 @@ const sourceSessionError = (failure: PrReviewSourceError): PrReviewSandboxSessio
       return sessionError("source-unavailable")
     case "revision-mismatch":
       return sessionError("source-rejected")
-    default:
+    // Reasons both errors share pass through unchanged.
+    case "cleanup-failed":
+    case "invalid-configuration":
+    case "invalid-request":
+    case "source-rejected":
+    case "source-unavailable":
       return sessionError(failure.reason)
   }
 }
