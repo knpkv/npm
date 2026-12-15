@@ -64,6 +64,29 @@ const CrossTabAutomaticSynchronization = Schema.Struct({
 
 type CrossTabAutomaticSynchronization = typeof CrossTabAutomaticSynchronization.Type
 
+/**
+ * Whether another tab's recorded synchronization already covers this request, so this tab defers to it.
+ * A record from the future beyond the skew allowance, or from an expired session of another owner,
+ * covers nothing. A running one covers until its lease lapses; a finished one covers an unforced request
+ * made before it was recorded, or within the interval.
+ */
+export const recentSynchronizationCovers = (input: {
+  readonly recent: CrossTabAutomaticSynchronization
+  readonly recordedAt: number
+  readonly requestStartedAt: number
+  readonly ownerKey: string
+  readonly force: boolean
+}): boolean => {
+  const { force, ownerKey, recent, recordedAt, requestStartedAt } = input
+  const recentAge = recordedAt - recent.recordedAt
+  return recent.recordedAt <= recordedAt + OPEN_CONFLUENCE_SYNC_MAX_FORWARD_SKEW_MILLIS &&
+    (!recent.sessionExpired || recent.ownerKey === ownerKey) &&
+    (recent.state === "syncing"
+      ? recentAge < OPEN_CONFLUENCE_SYNC_LEASE_MILLIS
+      : !force &&
+        (recent.recordedAt >= requestStartedAt || recentAge < OPEN_CONFLUENCE_SYNC_INTERVAL_MILLIS))
+}
+
 const automaticSynchronizationGroups = new Map<PluginConnectionId, AutomaticSynchronizationGroup>()
 const automaticSynchronizationCleanup = new WeakMap<AutomaticSynchronizationGroup, () => void>()
 const automaticSynchronizationOwnerKeys = new Map<string, string>()
@@ -173,16 +196,9 @@ const synchronizeAutomatically = (
     const source = group.participants.values().next().value
     if (source === undefined || abort.signal.aborted) return
     const recent = readCrossTabSynchronization(storageKey)
-    const recentAge = recent === null ? null : recordedAt - recent.recordedAt
     if (
       recent !== null &&
-      recentAge !== null &&
-      recent.recordedAt <= recordedAt + OPEN_CONFLUENCE_SYNC_MAX_FORWARD_SKEW_MILLIS &&
-      (!recent.sessionExpired || recent.ownerKey === source.ownerKey) &&
-      (recent.state === "syncing"
-        ? recentAge < OPEN_CONFLUENCE_SYNC_LEASE_MILLIS
-        : !force &&
-          (recent.recordedAt >= requestStartedAt || recentAge < OPEN_CONFLUENCE_SYNC_INTERVAL_MILLIS))
+      recentSynchronizationCovers({ recent, recordedAt, requestStartedAt, ownerKey: source.ownerKey, force })
     ) {
       if (recent.state !== "syncing") retryAfterCompletion = await applyAutomaticSynchronization(group, recent)
       return

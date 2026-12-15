@@ -480,6 +480,26 @@ const setConnectionEnabled = Effect.fn("PluginAdministration.setConnectionEnable
   return yield* connectionSummary(persistence, updated)
 })
 
+/**
+ * What kind of identity a connection test proved: the workspace when the provider named no account,
+ * otherwise a signed-in user for Atlassian and Clockify, or an AWS account.
+ */
+export const identityKind = (input: {
+  readonly providerId: PluginConnectionRecord["providerId"]
+  readonly accountDiscovered: boolean
+}): PluginConnectionIdentity["kind"] => {
+  if (!input.accountDiscovered) return "workspace"
+  switch (input.providerId) {
+    case "jira":
+    case "confluence":
+    case "clockify":
+      return "user"
+    case "codecommit":
+    case "codepipeline":
+      return "account"
+  }
+}
+
 const identityLabel = (providerId: PluginConnectionRecord["providerId"]): string => {
   switch (providerId) {
     case "jira":
@@ -632,11 +652,10 @@ const testPluginConnection = Effect.fn("PluginAdministration.testConnection")(fu
     }, outcome.success.discovery)
   }
   const identity = {
-    kind: outcome.success.discovery.account === null
-      ? "workspace"
-      : record.providerId === "jira" || record.providerId === "confluence" || record.providerId === "clockify"
-      ? "user"
-      : "account",
+    kind: identityKind({
+      providerId: record.providerId,
+      accountDiscovered: outcome.success.discovery.account !== null
+    }),
     label: identityLabel(record.providerId),
     displayName: discoveredIdentity.displayName,
     providerImmutableId: discoveredIdentity.providerImmutableId

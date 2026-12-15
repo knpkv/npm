@@ -226,6 +226,19 @@ const CodePipelineActionKind = Schema.Literals([
 type CodePipelineActionKind = typeof CodePipelineActionKind.Type
 
 const isActionKind = Schema.is(CodePipelineActionKind)
+
+/** Execution statuses a retry may start from: the run ended without succeeding. */
+const retryableExecutionStatuses: ReadonlySet<string> = new Set([
+  "Failed",
+  "Stopped",
+  "Cancelled",
+  "Abandoned",
+  "Superseded"
+])
+
+/** Whether an execution has ended in a way that a retry may follow, checked at propose and again at execute. */
+export const isRetryableExecutionStatus = (status: string): boolean => retryableExecutionStatuses.has(status)
+
 const compareText = (left: string, right: string): number => left < right ? -1 : left > right ? 1 : 0
 
 const ReconciliationActionKind = Schema.Literals(["start", "stop", "approval", "retry"])
@@ -1592,7 +1605,7 @@ const makeConnection = Effect.fn("CodePipelinePlugin.makeConnection")(function*(
           loadSnapshot(request.target.vendorImmutableId)
         )
         if (
-          !["Failed", "Stopped", "Cancelled", "Abandoned", "Superseded"].includes(snapshot.execution.status) ||
+          !isRetryableExecutionStatus(snapshot.execution.status) ||
           request.expectedRevision !== executionRevision(snapshot)
         ) {
           return yield* new PluginConflictFailure({
@@ -1833,7 +1846,7 @@ const makeConnection = Effect.fn("CodePipelinePlugin.makeConnection")(function*(
         const revision = executionRevision(snapshot)
         if (
           payload.retryOf !== actionRequest.target.vendorImmutableId ||
-          !["Failed", "Stopped", "Cancelled", "Abandoned", "Superseded"].includes(snapshot.execution.status) ||
+          !isRetryableExecutionStatus(snapshot.execution.status) ||
           revision !== actionRequest.expectedRevision ||
           payload.pipelineRevision === undefined ||
           payload.pipelineRevision !== pipelineRevision(pipeline)

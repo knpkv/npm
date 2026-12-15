@@ -25,6 +25,15 @@ export const sortedReadinessUnique = <Value extends string>(
   values: ReadonlyArray<Value>
 ): Array<Value> => Array.from(new Set(values)).sort(compareReadinessText)
 
+/** A check or execution that is queued or running: work in flight, not yet an answer. */
+const isInFlightStatus = (
+  status: Extract<ReadinessFactObservation["state"], { readonly _tag: "check" | "execution" }>["status"]
+): boolean => status === "queued" || status === "running"
+
+/** A failed fact blocks readiness when it is required, and a failed deployment always does. */
+const failureBlocksReadiness = (definition: ReadinessFactDefinition): boolean =>
+  definition.requirement === "required" || definition.kind === "deployment"
+
 /**
  * The delivery stage each fact kind counts towards. Keyed by every {@link ReadinessFactKind}, so a new
  * kind does not compile until it names its stage. Frozen, because it decides staging for every caller.
@@ -158,13 +167,13 @@ export const readinessNonPositiveCode = (
     case "check":
       return observation.state.status === "missing"
         ? "check-missing"
-        : observation.state.status === "queued" || observation.state.status === "running"
+        : isInFlightStatus(observation.state.status)
         ? "check-pending"
         : null
     case "execution":
       return observation.state.status === "missing"
         ? "execution-missing"
-        : observation.state.status === "queued" || observation.state.status === "running"
+        : isInFlightStatus(observation.state.status)
         ? "execution-pending"
         : null
     case "documentation":
@@ -193,9 +202,9 @@ export const readinessObservationIsDeliveryActivity = (
   definition.requirement === "required" &&
   observation !== null &&
   ((observation.state._tag === "execution" &&
-    (observation.state.status === "queued" || observation.state.status === "running")) ||
+    isInFlightStatus(observation.state.status)) ||
     (observation.state._tag === "check" &&
-      (observation.state.status === "queued" || observation.state.status === "running"))) &&
+      isInFlightStatus(observation.state.status))) &&
   readinessObservationIsCurrent(observation)
 
 /** Canonical semantic result retained for one fact evaluation. */
@@ -205,7 +214,7 @@ export const readinessFactResult = (
 ): ReadinessFactResult => {
   if (observation === null) return definition.requirement === "required" ? "gap" : "advisory"
   if (readinessFailureCode(observation) !== null) {
-    return definition.requirement === "required" || definition.kind === "deployment"
+    return failureBlocksReadiness(definition)
       ? "failed"
       : "advisory"
   }
@@ -329,7 +338,7 @@ export const deriveReadinessFindings = (
     const failure = readinessFailureCode(observation)
     if (failure !== null) {
       const finding = factFinding(failure, definition, observation)
-      if (definition.requirement === "required" || definition.kind === "deployment") {
+      if (failureBlocksReadiness(definition)) {
         blockers.push(finding)
       } else {
         warnings.push(finding)
@@ -433,7 +442,7 @@ export const deriveReadinessStages = (
   const activeBuild = requiredBuild.filter(({ observation }) =>
     observation !== null &&
     observation.state._tag === "execution" &&
-    (observation.state.status === "queued" || observation.state.status === "running") &&
+    isInFlightStatus(observation.state.status) &&
     readinessObservationIsCurrent(observation)
   )
   const runningBuild = activeBuild.find(({ observation }) =>
@@ -445,7 +454,7 @@ export const deriveReadinessStages = (
   const activeVerify = requiredVerify.find(({ observation }) =>
     observation !== null &&
     ((observation.state._tag === "check" &&
-      (observation.state.status === "queued" || observation.state.status === "running")) ||
+      isInFlightStatus(observation.state.status)) ||
       (observation.state._tag === "approval" && observation.state.status === "pending")) &&
     readinessObservationIsCurrent(observation)
   )
