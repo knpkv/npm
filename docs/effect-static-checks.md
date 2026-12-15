@@ -158,7 +158,8 @@ options, so a `default` does not count as covering a closed union: it would hide
 every variant added later. Keep a `default` only for open subjects such as
 `string`. A value read from another process without a runtime decode is open
 too: name its known cases and keep a `default` after them, which the rule still
-accepts while it flags a missing named case. Where a whole sub-union goes to one
+accepts while it flags a missing named case. An open subject that can be `null`
+or `undefined` names that case before its `default`. Where a whole sub-union goes to one
 typed mapper, narrow it off with a guard and let the type checker prove the rest
 is covered. The rule has no package waiver: fix a new hit, do not switch it off.
 
