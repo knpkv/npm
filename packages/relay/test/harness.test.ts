@@ -804,6 +804,7 @@ testLayer(NodeServices.layer, { excludeTestServices: true })("relay", (it) => {
           relay.events(ref).pipe(Stream.takeUntil((event) => event._tag === "ConfirmationRequired"))
         const own = yield* sendAndCollect(untilAsked(pr), relay.send(pr, "Comment LGTM", "req-own"))
         const ownCall = own.find((event) => event._tag === "ConfirmationRequired")?.call ?? ""
+        expect(ownCall).not.toBe("")
         const other = yield* sendAndCollect(
           untilAsked(otherPr),
           relay.send(otherPr, "Comment LGTM", "req-other")

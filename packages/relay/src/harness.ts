@@ -643,7 +643,8 @@ const build = Effect.fn("RelayHarness.build")(function*<Requirements>(options: R
         if (entry === undefined || entry._tag !== "Waiting") {
           return yield* new RelayDecisionNotPending({ callId, state: entry ?? { _tag: "Unknown" } })
         }
-        // A call raised in another session is not this session's to answer, and not its to describe either.
+        // A call still waiting in another session is not this session's to answer or describe. An ended call's
+        // state is answered to any session, as before.
         if (session === undefined || entry.event.session !== String(session)) {
           return yield* new RelayDecisionNotPending({ callId, state: { _tag: "Unknown" } })
         }
@@ -694,7 +695,6 @@ const decodeDetails = Schema.decodeUnknownOption(
 /** How the dock shows one capability's calls. */
 type Display = (capability: string) => Pick<RegisteredCapability<unknown>, "label" | "summarize"> | undefined
 
-/** A Relay event before the stream numbers it. */
 /** How a confirmation this process asked for ended. */
 type Ended = Extract<DecisionState, { readonly _tag: "Decided" | "Expired" }>
 
@@ -703,6 +703,7 @@ type Confirmation =
   | { readonly _tag: "Waiting"; readonly decision: Deferred.Deferred<boolean>; readonly event: Unsequenced }
   | Ended
 
+/** A Relay event before the stream numbers it. */
 type Unsequenced = RelayEvent extends infer Event ? Event extends RelayEvent ? Omit<Event, "seq"> : never : never
 
 const sessionEvents = (
