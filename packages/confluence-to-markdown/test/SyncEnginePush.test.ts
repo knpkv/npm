@@ -75,8 +75,16 @@ interface DeleteCalls {
   readonly succeeded: ReadonlyArray<string>
 }
 
-const frontMatter = (contentHash: ContentHash): PageFrontMatter => ({
-  pageId: PAGE_ID,
+/** Another file in the workspace: a tracked page, or a new one when `pageId` is null. */
+interface ExtraFile {
+  readonly path: string
+  readonly pageId: PageId | null
+  readonly localContentHash: ContentHash
+  readonly remoteAdf: string
+}
+
+const frontMatter = (contentHash: ContentHash, pageId: PageId = PAGE_ID): PageFrontMatter => ({
+  pageId,
   version: 7,
   title: "Release notes",
   updated: new Date("2026-01-01T00:00:00.000Z"),
@@ -100,6 +108,7 @@ const TestLayer = (params: {
   readonly creates: Ref.Ref<number>
   readonly newPage: boolean
   readonly gitInitialized: boolean
+  readonly extraFiles: ReadonlyArray<ExtraFile>
 }) => {
   const filePath = params.filePath
   // Reads before the write see the stored body; reads after it see what
@@ -129,12 +138,15 @@ const TestLayer = (params: {
     ConfluenceClient.of({
       ...notCalledConfluenceClient("not used"),
       getSpaceId: () => Effect.succeed("space-1"),
-      getPage: () =>
-        Effect.succeed(
+      getPage: (id) => {
+        const extra = params.extraFiles.find((file) => file.pageId === id)
+        if (extra !== undefined) return Effect.succeed(remotePage(extra.remoteAdf))
+        return Effect.succeed(
           remotePage(
             written && params.remoteAdfAfterWrite !== undefined ? params.remoteAdfAfterWrite : params.remoteAdf
           )
-        ),
+        )
+      },
       updatePage: () =>
         Ref.update(params.updates, (n) => n + 1).pipe(
           Effect.tap(() =>
@@ -154,15 +166,26 @@ const TestLayer = (params: {
   const LocalFsLayer = Layer.succeed(
     LocalFileSystem,
     LocalFileSystem.of({
-      listMarkdownFiles: () => Effect.succeed([filePath]),
-      readMarkdownFile: () =>
-        Effect.succeed({
+      listMarkdownFiles: () => Effect.succeed([filePath, ...params.extraFiles.map((file) => file.path)]),
+      readMarkdownFile: (path) => {
+        const extra = params.extraFiles.find((file) => file.path === path)
+        if (extra !== undefined) {
+          return Effect.succeed({
+            path,
+            frontMatter: extra.pageId === null ? null : frontMatter(extra.localContentHash, extra.pageId),
+            content: CONTENT,
+            contentHash: extra.localContentHash,
+            isNew: extra.pageId === null
+          })
+        }
+        return Effect.succeed({
           path: filePath,
           frontMatter: params.newPage ? null : frontMatter(params.localContentHash),
           content: CONTENT,
           contentHash: params.localContentHash,
           isNew: params.newPage
-        }),
+        })
+      },
       exists: () => Effect.succeed(true),
       writeMarkdownFile: (_path, frontMatter) => Ref.update(params.writtenFrontMatter, (all) => [...all, frontMatter]),
       ensureDir: () => Effect.void,
@@ -230,7 +253,7 @@ const TestLayer = (params: {
 
   // A new page is created from its raw file, front matter included, which push
   // reads straight from disk rather than through LocalFileSystem.
-  const FileSystemLayer = params.newPage
+  const FileSystemLayer = params.newPage || params.extraFiles.some((file) => file.pageId === null)
     ? FileSystem.layerNoop({ readFileString: () => Effect.succeed(`---\ntitle: Release notes\n---\n${CONTENT}`) })
     : NodeFileSystem.layer
 
@@ -268,6 +291,8 @@ const runPush = (params: {
   readonly dryRun?: boolean
   readonly newPage?: boolean
   readonly gitInitialized?: boolean
+  /** More files after the main one, by name under the docs folder, pushed in this order. */
+  readonly extraFiles?: ReadonlyArray<Omit<ExtraFile, "path"> & { readonly name: string }>
 }) =>
   Effect.gen(function*() {
     const gitCalls = yield* Ref.make<GitCalls>({ updateBranch: 0, addAll: 0 })
@@ -302,7 +327,11 @@ const runPush = (params: {
         writtenFrontMatter,
         creates,
         newPage: params.newPage ?? false,
-        gitInitialized: params.gitInitialized ?? true
+        gitInitialized: params.gitInitialized ?? true,
+        extraFiles: (params.extraFiles ?? []).map(({ name, ...file }) => ({
+          ...file,
+          path: pathService.join(pathService.resolve("."), DOCS_PATH, name)
+        }))
       }))
     )
 
@@ -596,5 +625,83 @@ describe("SyncEngine.push (without git)", () => {
       expect(result.errors).toHaveLength(1)
       expect(result.errors[0]).toMatch(/^Failed: /)
       expect(updates).toBe(0)
+    }))
+})
+
+/**
+ * One workspace holding a changed page, a new page and a refused page, in that
+ * order: each mode must count one push and one create and report the refusal
+ * with its own prefix, after any deletion failure.
+ */
+const REFUSED_PAGE_ID = PageId("777666")
+const mixedWorkspace = (hash: ContentHash) => ({
+  remoteAdf: SAFE_REMOTE_ADF,
+  localContentHash: ContentHash("0".repeat(64)),
+  extraFiles: [
+    { name: "new-page.md", pageId: null, localContentHash: hash, remoteAdf: SAFE_REMOTE_ADF },
+    { name: "refused.md", pageId: REFUSED_PAGE_ID, localContentHash: hash, remoteAdf: UNSAFE_REMOTE_ADF }
+  ]
+})
+
+describe("SyncEngine.push (several files)", () => {
+  // The refused page's local hash must differ from its front matter to be a push candidate.
+  const changed = ContentHash("1".repeat(64))
+
+  it.effect("git mode: deletion failures come first, then push failures", () =>
+    Effect.gen(function*() {
+      const remoteState = yield* Ref.make<ReadonlySet<string>>(new Set())
+      const { creates, git, result, updates } = yield* runPush({
+        ...mixedWorkspace(changed),
+        deletedFiles: [DELETED_PATH],
+        remoteState,
+        deleteStatus: 403
+      })
+
+      expect(result.pushed).toBe(1)
+      expect(result.created).toBe(1)
+      expect(result.errors).toHaveLength(2)
+      expect(result.errors[0]).toMatch(new RegExp(`^Failed to delete page ${DELETED_PAGE_ID}: `))
+      expect(result.errors[1]).toMatch(/^Failed to push .*refused\.md: /)
+      expect(updates).toBe(1)
+      expect(creates).toBe(1)
+      expect(git.updateBranch).toBe(0)
+    }))
+
+  it.effect("git mode dry run: counts each page and names the refusal", () =>
+    Effect.gen(function*() {
+      const { creates, result, updates } = yield* runPush({ ...mixedWorkspace(changed), dryRun: true })
+
+      expect(result.pushed).toBe(1)
+      expect(result.created).toBe(1)
+      expect(result.errors).toHaveLength(1)
+      expect(result.errors[0]).toMatch(/^Would fail to push .*refused\.md: /)
+      expect(updates).toBe(0)
+      expect(creates).toBe(0)
+    }))
+
+  it.effect("without git: counts each page and reports the refusal", () =>
+    Effect.gen(function*() {
+      const { creates, result, updates } = yield* runPush({ ...mixedWorkspace(changed), gitInitialized: false })
+
+      expect(result).toMatchObject({ pushed: 1, created: 1, deleted: 0, skipped: 0 })
+      expect(result.errors).toHaveLength(1)
+      expect(result.errors[0]).toMatch(/^Failed: /)
+      expect(updates).toBe(1)
+      expect(creates).toBe(1)
+    }))
+
+  it.effect("without git, dry run: counts each page and names the refusal", () =>
+    Effect.gen(function*() {
+      const { creates, result, updates } = yield* runPush({
+        ...mixedWorkspace(changed),
+        gitInitialized: false,
+        dryRun: true
+      })
+
+      expect(result).toMatchObject({ pushed: 1, created: 1, deleted: 0, skipped: 0 })
+      expect(result.errors).toHaveLength(1)
+      expect(result.errors[0]).toMatch(/^Would fail to push .*refused\.md: /)
+      expect(updates).toBe(0)
+      expect(creates).toBe(0)
     }))
 })

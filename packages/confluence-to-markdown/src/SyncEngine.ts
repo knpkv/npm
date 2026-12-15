@@ -1234,6 +1234,7 @@ export const layer: Layer.Layer<
             }
           }
 
+          // One file at a time, in depth order: see the git-mode loop below.
           const outcomes = yield* Effect.forEach(sortedFiles, (filePath) =>
             pushFile(
               filePath,
@@ -1310,6 +1311,8 @@ export const layer: Layer.Layer<
           }
         }
 
+        // One file at a time, in depth order: pushFile records each created page in
+        // pageIdMap, which a child page reads to find its parent.
         const outcomes = yield* Effect.forEach(sortedFiles, (filePath) =>
           pushFile(filePath, revisionMessage, spaceId, pageIdMap, options.force ?? false).pipe(
             Effect.catch((error) =>
