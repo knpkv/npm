@@ -427,6 +427,9 @@ const changedLinesFromPatch = (patch: string): ChangedPatchLines => {
             beforeLine += 1
             afterLine += 1
             break
+          // An empty line moves neither side, like the "\ No newline at end of file" marker.
+          case undefined:
+            break
         }
       }
     }

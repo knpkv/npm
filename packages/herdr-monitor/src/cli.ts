@@ -56,7 +56,14 @@ const fileProblem = (error: PlatformError.PlatformError): string => {
       return "not a readable file"
     case "AlreadyExists":
       return "it already exists"
-    default:
+    case "BadArgument":
+    case "Busy":
+    case "InvalidData":
+    case "TimedOut":
+    case "UnexpectedEof":
+    case "Unknown":
+    case "WouldBlock":
+    case "WriteZero":
       return "it could not be read"
   }
 }

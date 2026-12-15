@@ -863,7 +863,19 @@ const sessionEvents = (
       }
       case "task_failed":
         return [{ _tag: "RunFailed", session, runIds, ...runFailure("task_failed") }]
-      default:
+      // Lifecycle and bookkeeping events: nothing the Relay transcript shows.
+      case "agent_changed":
+      case "auto_retry_end":
+      case "auto_retry_start":
+      case "compaction_end":
+      case "compaction_start":
+      case "deferred_poll":
+      case "inbox_update":
+      case "run_end":
+      case "run_start":
+      case "turn_end":
+      case "turn_start":
+      case "usage_changed":
         return []
     }
   }

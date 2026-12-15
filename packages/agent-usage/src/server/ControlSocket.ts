@@ -487,7 +487,8 @@ export const requestUsage = Effect.fn("ControlSocket.requestUsage")(function*(
         return yield* new UsageRequestRefused({ refused: "range", preset, timeZone })
       case UNKNOWN_TIME_ZONE:
         return yield* new UsageRequestRefused({ refused: "time zone", preset, timeZone })
-      default:
+      case LIMITS_UNAVAILABLE:
+      case USAGE_UNAVAILABLE:
         return yield* new UsageUnavailable({ path: socketPath })
     }
   }

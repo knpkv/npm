@@ -22,7 +22,9 @@ const renderParts = (
             "File prompt parts are not supported by the Codex CLI model"
           )
         }
-        default: {
+        case "tool-approval-request":
+        case "tool-call":
+        case "tool-result": {
           return yield* invalidRequest(
             method,
             "prompt",

@@ -62,6 +62,13 @@ export default defineConfig({
         "eslint/no-restricted-properties": "off"
       }
     },
+    // Switches not yet made exhaustive: remove each package as its cleanup lands.
+    {
+      files: ["packages/control-center/**", "packages/herdr-hub/**"],
+      rules: {
+        "typescript/switch-exhaustiveness-check": "off"
+      }
+    },
     // Clean-package lock for effect/dispatch-unions-exhaustively: add packages as cleanup lands.
     {
       files: [
@@ -179,6 +186,8 @@ export default defineConfig({
     "effecttsgo/unnecessary-fail-yieldable-error": "warn",
     "effecttsgo/unnecessary-pipe-chain": "warn",
     "effecttsgo/unnecessary-typeof-type": "warn",
+    // A default over a closed union hides every variant added later: name each case instead.
+    "typescript/switch-exhaustiveness-check": "error",
     "typescript/no-floating-promises": [
       "error",
       {

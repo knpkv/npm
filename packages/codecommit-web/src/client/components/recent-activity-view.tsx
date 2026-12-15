@@ -53,7 +53,7 @@ const toneClassName = (tone: ActivityTone): string => {
       return styles.activityCritical ?? ""
     case "progress":
       return styles.activityProgress ?? ""
-    default:
+    case "neutral":
       return styles.activityNeutral ?? ""
   }
 }

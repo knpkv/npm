@@ -145,6 +145,7 @@ const answer = (
             (evaluation === "8-denied" && requestedPullRequestId(request.body) !== "8")
         ? json({ evaluation: { approved: true, approvalRulesSatisfied: ["two-reviewers"] } })
         : awsError("AccessDeniedException")
+    case undefined:
     default:
       return awsError("UnknownOperationException")
   }

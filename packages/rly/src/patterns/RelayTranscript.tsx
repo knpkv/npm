@@ -114,7 +114,10 @@ const RunOutcome = ({ item }: { readonly item: RlyRelayTranscriptItem }): ReactN
           {requireText(item.fix, "RelayTranscript failure fix")}
         </p>
       )
-    default:
+    case "Activity":
+    case "Note":
+    case "Relay":
+    case "You":
       return null
   }
 }
@@ -128,7 +131,10 @@ const announcementFor = (item: RlyRelayTranscriptItem): string | undefined => {
       return "Relay stopped."
     case "RunFailed":
       return `Relay failed: ${item.cause}`
-    default:
+    case "Activity":
+    case "Note":
+    case "Relay":
+    case "You":
       return undefined
   }
 }
