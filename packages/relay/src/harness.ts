@@ -863,7 +863,11 @@ const sessionEvents = (
       }
       case "task_failed":
         return [{ _tag: "RunFailed", session, runIds, ...runFailure("task_failed") }]
-      // Lifecycle and bookkeeping events: nothing the Relay transcript shows.
+      // Run start and end are relayed before this switch, in `relayed`; listed here so the switch stays exhaustive.
+      case "run_end":
+      case "run_start":
+        return []
+      // Bookkeeping events: nothing the Relay transcript shows.
       case "agent_changed":
       case "auto_retry_end":
       case "auto_retry_start":
@@ -871,8 +875,6 @@ const sessionEvents = (
       case "compaction_start":
       case "deferred_poll":
       case "inbox_update":
-      case "run_end":
-      case "run_start":
       case "turn_end":
       case "turn_start":
       case "usage_changed":

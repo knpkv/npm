@@ -79,7 +79,7 @@ const announcementFor = (state: RlyRelayDecisionState, ask: string): string | un
       return "Declined. Nothing was written."
     case "Expired":
       return "The run ended before you answered. Nothing was written."
-    // The outcome takes focus instead of being announced.
+    // Announced through focus when the reader answered here; otherwise silent.
     case "Confirmed":
     case "Done":
     case "Failed":
