@@ -879,6 +879,9 @@ const sessionEvents = (
       case "turn_start":
       case "usage_changed":
         return []
+      // Pi events arrive without a runtime decode: one the installed types do not know shows nothing rather than ending the stream.
+      default:
+        return []
     }
   }
   const records = (inputs: ReadonlyArray<SubmissionId>) =>
