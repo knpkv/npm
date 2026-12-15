@@ -2687,6 +2687,25 @@ describe("jcf sync reconcile --agent: attribution", () => {
         const error = yield* Effect.flip(service.refreshRecordedTime(period, moved))
         expect(error.message).toBe("The provider account changed since this plan was read")
       }))
+
+    it.effect("refuses to refresh a plan whose Jira account has changed", () =>
+      Effect.gen(function*() {
+        yield* TestClock.setTime(HISTORICAL_NOW)
+        const service = yield* ReconcileService
+        const period = {
+          from: new Date(at(DAY.year, DAY.month, DAY.day, 0, 0)),
+          to: new Date(at(DAY.year, DAY.month, DAY.day + 1, 0, 0))
+        }
+        const initial = yield* service.proposeFromSessions(period)
+        expect(initial.sides.jira).toBe(true)
+        expect(initial.sourceScopes?.jira).not.toBeNull()
+        const moved = {
+          ...initial,
+          sourceScopes: { clockify: initial.sourceScopes?.clockify ?? null, jira: "another-site" }
+        }
+        const error = yield* Effect.flip(service.refreshRecordedTime(period, moved))
+        expect(error.message).toBe("The provider account changed since this plan was read")
+      }))
   })
 
   const integrationSession = transcript({
