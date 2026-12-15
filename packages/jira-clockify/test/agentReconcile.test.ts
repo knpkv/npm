@@ -2655,6 +2655,40 @@ describe("jcf sync reconcile --agent: attribution", () => {
     }).pipe(Effect.provide(fake.layer))
   })
 
+  // A plan read under one Clockify account must not refresh under another: the refresh stops before it reads.
+  it.layer(
+    makeFakeHeadless(baseOptions({
+      transcripts: {
+        "work/worked.jsonl": transcript({
+          sessionId: "worked",
+          cwd: `${WORK_ROOT}/worked`,
+          gitBranch: "feat/PROJ-4242-work",
+          events: steady(at(DAY.year, DAY.month, DAY.day, 10, 0), 30)
+        })
+      }
+    })).layer
+  )((it) => {
+    it.effect("refuses to refresh a plan whose Clockify account has changed", () =>
+      Effect.gen(function*() {
+        yield* TestClock.setTime(HISTORICAL_NOW)
+        const service = yield* ReconcileService
+        const period = {
+          from: new Date(at(DAY.year, DAY.month, DAY.day, 0, 0)),
+          to: new Date(at(DAY.year, DAY.month, DAY.day + 1, 0, 0))
+        }
+        const initial = yield* service.proposeFromSessions(period)
+        expect(initial.sourceScopes?.clockify).not.toBeNull()
+        const unchanged = yield* service.refreshRecordedTime(period, initial)
+        expect(unchanged.proposals).toHaveLength(1)
+        const moved = {
+          ...initial,
+          sourceScopes: { clockify: "another-workspace", jira: initial.sourceScopes?.jira ?? null }
+        }
+        const error = yield* Effect.flip(service.refreshRecordedTime(period, moved))
+        expect(error.message).toBe("The provider account changed since this plan was read")
+      }))
+  })
+
   const integrationSession = transcript({
     sessionId: "s-int",
     cwd: `${WORK_ROOT}/integration`,

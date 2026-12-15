@@ -121,6 +121,23 @@ export const isInReadScope = (
   scopes: ProviderScopes
 ): boolean => record.scope === scopes[record.provider]
 
+/** Whether one side's account differs between two reads. An account either read lacks is unknown, not different. */
+const sideAccountChanged = (planned: string | null, current: string | null): boolean =>
+  planned !== null && current !== null && planned !== current
+
+/**
+ * Whether a provider account changed between the plan's read and this write's read, on a side the write
+ * touches. A plan that recorded no scopes has nothing to compare, so it is no change.
+ */
+export const providerAccountChanged = (
+  sides: ReconcileSides,
+  planned: ProviderScopes | undefined,
+  current: ProviderScopes
+): boolean =>
+  planned !== undefined &&
+  ((sides.clockify && sideAccountChanged(planned.clockify, current.clockify)) ||
+    (sides.jira && sideAccountChanged(planned.jira, current.jira)))
+
 /** Server-private reason Jira cannot currently authorize source-backed writes. */
 export type JiraAvailability = "verified" | "not-logged-in" | "unverified"
 
@@ -2080,14 +2097,7 @@ export const layer = Layer.effect(
       const jiraScope = jiraSnapshot?.ledgerScope ?? null
       const jiraHeldScope = jiraSnapshot?.heldScope ?? null
       const sourceScopes: ProviderScopes = { clockify: clockifyScope, jira: jiraHeldScope }
-      if (
-        previous.sourceScopes !== undefined &&
-        ((sides.clockify && previous.sourceScopes.clockify !== null &&
-          clockifyScope !== null &&
-          previous.sourceScopes.clockify !== clockifyScope) ||
-          (sides.jira && previous.sourceScopes.jira !== null && jiraHeldScope !== null &&
-            previous.sourceScopes.jira !== jiraHeldScope))
-      ) {
+      if (providerAccountChanged(sides, previous.sourceScopes, sourceScopes)) {
         return yield* new ReconcileError({ message: "The provider account changed since this plan was read" })
       }
       const readScopes: ProviderScopes = { clockify: clockifyScope, jira: jiraScope }
