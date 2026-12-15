@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/typescript_rule.json
+
+id: no-flatmap-to-filter
+language: tsx
+severity: error
+message: "This flatMap only drops elements: use filter, or map then filter"
+
+rule:
+  any:
+    - pattern: "$XS.flatMap(($P) => $C ? [$P] : [])"
+    - pattern: "$XS.flatMap(($P) => $C ? [] : [$P])"
+    - pattern: "$XS.flatMap(($P) => $E === null ? [] : [$E])"
+    - pattern: "$XS.flatMap(($P) => $E === undefined ? [] : [$E])"
+    - pattern: "$XS.flatMap(($P) => $E !== null ? [$E] : [])"
+    - pattern: "$XS.flatMap(($P) => $E !== undefined ? [$E] : [])"
+    - pattern: "$XS.flatMap(($P) => $E === undefined || $E === null ? [] : [$E])"
+    - pattern: "$XS.flatMap(($P) => $E === null || $E === undefined ? [] : [$E])"
+
+files:
+  - "packages/**/*.ts"
+  - "packages/**/*.tsx"
+
+ignores:
+  - "**/generated/**"
+  - "**/vendor/**"
+  - "repos/**"
+
+note: |
+  The callback keeps an element or a field as it is, or drops it, so the
+  flatMap is doing a filter. Write `xs.filter(predicate)` when the element is
+  kept, or `xs.map((x) => x.field).filter(Predicate.isNotNull)` (or
+  `isNotUndefined`, `isNotNullish`) when a field is kept: one step, one job.
+
+  A callback that narrows and projects in one step stays a flatMap, for
+  example `(o) => o._tag === "Unread" ? [o.failure] : []`. `.filter().map()`
+  would need a hand-written type predicate to narrow, and Effect v4's
+  `Array.filterMap` takes `Result.succeed` / `Result.failVoid`, which reads
+  worse than `[x] : []`. This rule matches only the shapes where the rewrite
+  is plainly clearer.

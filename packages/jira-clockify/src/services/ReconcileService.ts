@@ -1435,9 +1435,9 @@ export const layer = Layer.effect(
         }
         const currentEntries = [
           ...recorded.flatMap((candidate) =>
-            candidate.intervals.flatMap(({ entry }) => entry === undefined ? [] : [entry])
+            candidate.intervals.map(({ entry }) => entry).filter(Predicate.isNotUndefined)
           ),
-          ...unlinkedClockify.flatMap(({ entry }) => entry === undefined ? [] : [entry])
+          ...unlinkedClockify.map(({ entry }) => entry).filter(Predicate.isNotUndefined)
         ].filter((entry, index, entries) =>
           entries.findIndex((candidate) => candidate.source === entry.source && candidate.id === entry.id) === index
         )
@@ -2161,10 +2161,8 @@ export const layer = Layer.effect(
         })
       }
       const entries = [
-        ...recorded.flatMap((row) =>
-          row.intervals.flatMap((interval) => interval.entry === undefined ? [] : [interval.entry])
-        ),
-        ...unlinkedClockify.flatMap((slice) => slice.entry === undefined ? [] : [slice.entry])
+        ...recorded.flatMap((row) => row.intervals.map((interval) => interval.entry).filter(Predicate.isNotUndefined)),
+        ...unlinkedClockify.map((slice) => slice.entry).filter(Predicate.isNotUndefined)
       ]
       const providerScopes: ReadonlyArray<readonly ["clockify" | "jira", string | null]> = [
         ["clockify", clockifyScope],

@@ -2,6 +2,7 @@ import type * as Crypto from "effect/Crypto"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -682,7 +683,7 @@ export const materializeRelationshipInference = Effect.fn("RelationshipInference
     : deriveRelationshipInference({ ...inferenceInput, rejectedCandidateIdentityKeys })
   if (inference.truncated) return yield* retireInferenceAtEntityBound(persistence, scope)
   let receipt = emptyReceipt(false)
-  const missingReleaseNodes = inferenceReleases.flatMap(({ node }) => node === null ? [] : [node])
+  const missingReleaseNodes = inferenceReleases.map(({ node }) => node).filter(Predicate.isNotNull)
   if (missingReleaseNodes.length > 0) {
     const current = yield* writeGraph(persistence, scope.workspaceId, {
       entityProjections: [],

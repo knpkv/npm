@@ -365,7 +365,7 @@ export const makeReviewFixture = (
   })
   const discussionRecords = state === "review-ready-readonly-legacy" || state === "read-retained" || conflict
     ? legacy.threads
-    : (saved.threads ?? []).flatMap((thread) => "root" in thread ? [thread] : [])
+    : (saved.threads ?? []).filter((thread) => "root" in thread)
   const discussions = discussionRecords.map((thread) => ({
     id: thread.id,
     source: "codecommit",

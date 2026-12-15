@@ -5,7 +5,7 @@
  * @module
  */
 import type { Domain } from "@knpkv/codecommit-core"
-import { Data, Effect, Schema } from "effect"
+import { Data, Effect, Predicate, Schema } from "effect"
 
 export class NoOpenPullRequest extends Schema.TaggedError<NoOpenPullRequest>()(
   "NoOpenPullRequest",
@@ -81,7 +81,7 @@ export const matchOpenPullRequest = (
   }
 
   const identities = new Set(
-    candidates.flatMap((pr) => pr.account.repoAccountId === undefined ? [] : [pr.account.repoAccountId])
+    candidates.map((pr) => pr.account.repoAccountId).filter(Predicate.isNotUndefined)
   )
   if (identities.size > 1) {
     return OpenPullRequestMatch.Ambiguous({ targets })

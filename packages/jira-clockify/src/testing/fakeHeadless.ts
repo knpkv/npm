@@ -892,7 +892,7 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
   }
   const issuedJiraIds = new Set(
     [jiraLedger, ...jiraLedgersByCloudId.values()].flatMap((ledger) =>
-      [...ledger.values()].flatMap((entries) => entries.flatMap((entry) => entry.id === undefined ? [] : [entry.id]))
+      [...ledger.values()].flatMap((entries) => entries.map((entry) => entry.id).filter(Predicate.isNotUndefined))
     )
   )
   const runningEntry = () => world.runningTimer === null ? null : makeTimeEntry(world.runningTimer, "running-1")

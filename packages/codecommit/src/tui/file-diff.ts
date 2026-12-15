@@ -257,5 +257,5 @@ export const preloadLocalFileDiffs = Effect.fn("preloadLocalFileDiffs")(function
       })
     )
   }, { concurrency: 4 })
-  return new Map(entries.flatMap((entry) => entry === null ? [] : [entry]))
+  return new Map(entries.filter(Predicate.isNotNull))
 })

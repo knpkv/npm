@@ -19,6 +19,7 @@
  *
  * @module
  */
+import * as Predicate from "effect/Predicate"
 import * as EffectRecord from "effect/Record"
 import type { Item, ItemEvent, Notice, Observation } from "./Model.js"
 import { FORGET_AFTER_MS, type ItemState, type State } from "./State.js"
@@ -109,7 +110,7 @@ const planRead = (state: State, source: string, items: ReadonlyArray<Item>, now:
     return { item, known, events, notice }
   })
   return {
-    notices: told.flatMap(({ notice }) => notice === undefined ? [] : [notice]),
+    notices: told.map(({ notice }) => notice).filter(Predicate.isNotUndefined),
     commit: (current, delivered) => {
       const updated = Object.fromEntries(told.map(({ events, item, known, notice }) => {
         const shown = notice === undefined || delivered.has(noticeId(notice))

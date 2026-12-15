@@ -6,7 +6,7 @@
  *
  * @module
  */
-import { Console, Effect, FileSystem, Path } from "effect"
+import { Console, Effect, FileSystem, Path, Predicate } from "effect"
 import type { UiAssets } from "../http.js"
 import { relayIconAssets } from "../relay-icon.js"
 
@@ -16,9 +16,9 @@ export const loadUiAssets = Effect.fn("Hostd.loadUiAssets")(function*(directory:
   const paths = yield* Path.Path
   const stylesheet = yield* fileSystem.readFileString(paths.join(directory, "index.css"))
   const fontNames = new Set(
-    [...stylesheet.matchAll(/url\(["']?\.\/([^"')]+\.woff2)/g)].flatMap((match) =>
-      match[1] === undefined ? [] : [match[1]]
-    )
+    [...stylesheet.matchAll(/url\(["']?\.\/([^"')]+\.woff2)/g)]
+      .map((match) => match[1])
+      .filter(Predicate.isNotUndefined)
   )
   const fonts = yield* Effect.forEach(
     [...fontNames],

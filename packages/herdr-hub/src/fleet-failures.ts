@@ -17,6 +17,7 @@
  */
 import { jobOutcome } from "@knpkv/herdr-fleet/job-outcome"
 import type { JobRecord } from "@knpkv/herdr-fleet/model"
+import { Predicate } from "effect"
 import type { NeedsYouFailureCandidate, NeedsYouFailureReason } from "./module-needs-you.js"
 import { type FleetJobKey, fleetJobKey } from "./needs-you-store.js"
 
@@ -73,7 +74,7 @@ const hostFailures = (
   })
 
 const decisionsOf = (record: JobRecord): ReadonlyArray<number> =>
-  [record.approvedAt, record.rejectedAt].flatMap((at) => at === undefined || at === null ? [] : [at])
+  [record.approvedAt, record.rejectedAt].filter(Predicate.isNotNullish)
 
 /**
  * `since` bounds both the failures and the last decision; records older than it are ignored. `dismissedOrRetried`
