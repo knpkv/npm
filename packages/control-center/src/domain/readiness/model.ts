@@ -1,4 +1,5 @@
 import * as DateTime from "effect/DateTime"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 
 import {
@@ -468,7 +469,7 @@ export const EnvironmentReadinessAssessment = Schema.Struct({
     ({ facts }) =>
       readinessPolicyContractIsV1(
         facts.map(({ definition }) => definition),
-        facts.flatMap(({ observation }) => observation === null ? [] : [observation])
+        facts.map(({ observation }) => observation).filter(Predicate.isNotNull)
       ),
     { expected: "environment readiness assessment to retain the complete V1 policy shape" }
   ),
@@ -563,7 +564,7 @@ export const EnvironmentReadinessSummary = Schema.Struct({
     ({ facts }) =>
       readinessPolicyContractIsV1(
         facts.map(({ definition }) => definition),
-        facts.flatMap(({ observation }) => observation === null ? [] : [observation])
+        facts.map(({ observation }) => observation).filter(Predicate.isNotNull)
       ),
     { expected: "an environment readiness summary to retain the complete V1 policy shape" }
   ),

@@ -1,0 +1,31 @@
+id: no-flatmap-to-filter
+valid:
+  - |
+    const failures = observations.flatMap((observation) => observation._tag === "Unread" ? [observation.failure] : [])
+  - |
+    const pids = listeners.map((listener) => listener.pid).filter(Predicate.isNotNull)
+  - |
+    const pairs = entries.flatMap((entry) => entry.id === undefined ? [] : [[entry.id, entry]])
+  - |
+    const all = groups.flatMap((group) => group.items)
+  - |
+    const ready = jobs.flatMap((job) => job._tag === "Done" && job.ok ? [job] : [])
+invalid:
+  - |
+    const kept = entries.flatMap((entry) => entry === null ? [] : [entry])
+  - |
+    const threads = saved.flatMap((thread) => "root" in thread ? [thread] : [])
+  - |
+    const pids = listeners.flatMap((listener) => listener.pid === null ? [] : [listener.pid])
+  - |
+    const ids = entries.flatMap((entry) => entry.id !== undefined ? [entry.id] : [])
+  - |
+    const decisions = [approvedAt, rejectedAt].flatMap((at) => at === undefined || at === null ? [] : [at])
+  - |
+    const open = entries.flatMap((entry) => entry.closed ? [] : [entry])
+  - |
+    const values = entries.flatMap((entry) => entry.value === undefined ? [] : [entry.value])
+  - |
+    const owners = entries.flatMap((entry) => entry.owner !== null ? [entry.owner] : [])
+  - |
+    const times = entries.flatMap((entry) => entry.at === null || entry.at === undefined ? [] : [entry.at])

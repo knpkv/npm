@@ -163,6 +163,16 @@ or `undefined` names that case before its `default`. Where a whole sub-union goe
 typed mapper, narrow it off with a guard and let the type checker prove the rest
 is covered. The rule has no package waiver: fix a new hit, do not switch it off.
 
+A `flatMap` whose callback returns either its own element or `[]` only drops
+elements. The `no-flatmap-to-filter` ast-grep rule rejects that shape, and
+`x === null ? [] : [x]` with its `undefined` and `||` forms: write `filter`, or
+`map` then `filter(Predicate.isNotNull)` and its siblings. It skips a guard
+joined with `&&`, which infers no type predicate, so `filter` would keep the
+wider element type. A callback that narrows and projects in one step, such as
+`kind === "a" ? [value.a] : []`, stays a `flatMap`: `filter` then `map` would
+need a hand-written type predicate, and Effect's `Array.filterMap` takes a
+`Result`, which reads worse.
+
 Control Center public HTTP contracts must use purpose-built canonical wire
 schemas instead of `Schema.NumberFromString`, whose JavaScript coercion accepts
 ambiguous forms such as whitespace, signs, exponents, and hexadecimal. An
@@ -234,6 +244,10 @@ When writing or refactoring Effect code:
   random bytes, UUIDs, and digests; use `Random` only for non-security
   randomness. Keep direct host APIs at framework or UI boundaries only when the
   framework requires them.
+- Apply `prefer-union-variant-guards` and `derive-tagged-constructors` from
+  `.agents/traits` to code you are already changing. They are not repo-wide
+  sweeps: a commit that only rewrites guards or constructors elsewhere adds
+  churn without a checker to keep it.
 
 ## Non-Goals
 

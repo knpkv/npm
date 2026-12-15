@@ -1,0 +1,65 @@
+id: no-flatmap-to-filter
+snapshots:
+  ? |
+    const decisions = [approvedAt, rejectedAt].flatMap((at) => at === undefined || at === null ? [] : [at])
+  : labels:
+      - source: "[approvedAt, rejectedAt].flatMap((at) => at === undefined || at === null ? [] : [at])"
+        style: primary
+        start: 18
+        end: 103
+  ? |
+    const ids = entries.flatMap((entry) => entry.id !== undefined ? [entry.id] : [])
+  : labels:
+      - source: "entries.flatMap((entry) => entry.id !== undefined ? [entry.id] : [])"
+        style: primary
+        start: 12
+        end: 80
+  ? |
+    const kept = entries.flatMap((entry) => entry === null ? [] : [entry])
+  : labels:
+      - source: "entries.flatMap((entry) => entry === null ? [] : [entry])"
+        style: primary
+        start: 13
+        end: 70
+  ? |
+    const open = entries.flatMap((entry) => entry.closed ? [] : [entry])
+  : labels:
+      - source: "entries.flatMap((entry) => entry.closed ? [] : [entry])"
+        style: primary
+        start: 13
+        end: 68
+  ? |
+    const owners = entries.flatMap((entry) => entry.owner !== null ? [entry.owner] : [])
+  : labels:
+      - source: "entries.flatMap((entry) => entry.owner !== null ? [entry.owner] : [])"
+        style: primary
+        start: 15
+        end: 84
+  ? |
+    const pids = listeners.flatMap((listener) => listener.pid === null ? [] : [listener.pid])
+  : labels:
+      - source: "listeners.flatMap((listener) => listener.pid === null ? [] : [listener.pid])"
+        style: primary
+        start: 13
+        end: 89
+  ? |
+    const threads = saved.flatMap((thread) => "root" in thread ? [thread] : [])
+  : labels:
+      - source: 'saved.flatMap((thread) => "root" in thread ? [thread] : [])'
+        style: primary
+        start: 16
+        end: 75
+  ? |
+    const times = entries.flatMap((entry) => entry.at === null || entry.at === undefined ? [] : [entry.at])
+  : labels:
+      - source: "entries.flatMap((entry) => entry.at === null || entry.at === undefined ? [] : [entry.at])"
+        style: primary
+        start: 14
+        end: 103
+  ? |
+    const values = entries.flatMap((entry) => entry.value === undefined ? [] : [entry.value])
+  : labels:
+      - source: "entries.flatMap((entry) => entry.value === undefined ? [] : [entry.value])"
+        style: primary
+        start: 15
+        end: 89

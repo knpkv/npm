@@ -1,4 +1,5 @@
 import * as DateTime from "effect/DateTime"
+import * as Predicate from "effect/Predicate"
 
 import type { EvidenceId, PluginConnectionId } from "../identifiers.js"
 import type { UtcTimestamp } from "../utcTimestamp.js"
@@ -417,7 +418,8 @@ export const deriveReadinessNextEvaluationAt = (
 ): UtcTimestamp | null =>
   facts
     .flatMap(({ observation }) => observation?.evidence ?? [])
-    .flatMap(({ reevaluateAt }) => reevaluateAt === null ? [] : [reevaluateAt])
+    .map(({ reevaluateAt }) => reevaluateAt)
+    .filter(Predicate.isNotNull)
     .reduce<UtcTimestamp | null>(
       (earliest, boundary) => earliest === null || DateTime.Order(boundary, earliest) < 0 ? boundary : earliest,
       null

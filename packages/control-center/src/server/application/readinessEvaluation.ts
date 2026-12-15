@@ -4,6 +4,7 @@ import * as Crypto from "effect/Crypto"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 
@@ -257,9 +258,9 @@ const makeReadinessEvaluation = Effect.gen(function*() {
             mappings,
             environmentKey: range?.key ?? "",
             evaluatedAt: now,
-            previousObservations: current.record?.assessment.facts.flatMap(({ observation }) =>
-              observation === null ? [] : [observation]
-            ) ?? []
+            previousObservations: current.record?.assessment.facts
+              .map(({ observation }) => observation)
+              .filter(Predicate.isNotNull) ?? []
           })
           const material = yield* Schema.decodeUnknownEffect(Schema.toType(EnvironmentReadinessCandidateMaterial))({
             workspaceId,

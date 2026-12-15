@@ -2,7 +2,20 @@
 import { collectBoundedText } from "@knpkv/bounded-io"
 import type { HostConfiguration } from "@knpkv/herdr-fleet"
 import { runCommand } from "@knpkv/herdr-usage/host"
-import { Clock, Config, Deferred, Effect, FileSystem, Option, Path, Ref, Result, Schema, SchemaGetter } from "effect"
+import {
+  Clock,
+  Config,
+  Deferred,
+  Effect,
+  FileSystem,
+  Option,
+  Path,
+  Predicate,
+  Ref,
+  Result,
+  Schema,
+  SchemaGetter
+} from "effect"
 import {
   type HostResources,
   type ResourceCpu,
@@ -226,7 +239,7 @@ export const makeHostResources = Effect.fn("HostResources.make")(
         labels: readLabels
       }, { concurrency: "unbounded" })
       const listeners = yield* parseListeners(sockets, ip.trim())
-      const pids = [...new Set(listeners.flatMap((listener) => listener.pid === null ? [] : [listener.pid]))]
+      const pids = [...new Set(listeners.map((listener) => listener.pid).filter(Predicate.isNotNull))]
       const binaries = yield* Effect.forEach(pids, (pid) =>
         fs.realPath(paths.join("/proc", String(pid), "exe")).pipe(
           Effect.map((path) => Option.some([pid, path] satisfies readonly [number, string])),
@@ -333,7 +346,7 @@ export const makeHostResources = Effect.fn("HostResources.make")(
                 }
                 return { holder: null, incomplete }
               }), { concurrency: 16 })
-            const retained = holders.flatMap((result) => result.holder === null ? [] : [result.holder])
+            const retained = holders.map((result) => result.holder).filter(Predicate.isNotNull)
             const unknown = retained.length === 0 && (
               Result.isFailure(globalLocks) || holders.some((result) => result.incomplete) ||
               locks.some((lock) => lock.inode === String(Option.getOrNull(info.value.ino)))
