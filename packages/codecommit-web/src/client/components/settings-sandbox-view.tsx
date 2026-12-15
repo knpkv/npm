@@ -24,15 +24,22 @@ export interface SettingsSandboxViewProps {
   readonly saveConfig: (input: ConfigSaveInput) => Promise<string>
 }
 
+/** Where the last save stands: none since the last edit, in flight, just saved, or refused with the server's reason. */
+type SaveState =
+  | { readonly _tag: "Idle" }
+  | { readonly _tag: "Saving" }
+  | { readonly _tag: "Saved" }
+  | { readonly _tag: "Failed"; readonly message: string }
+
+const idle = { _tag: "Idle" } satisfies SaveState
+
 /** Sandbox settings editor with its query and mutation boundaries made explicit. */
 export function SettingsSandboxView({ config, renderConfigUnavailable, saveConfig }: SettingsSandboxViewProps) {
   type ConfigValue = Extract<typeof config, { readonly _tag: "Success" }>["value"]
   const configRef = useRef<ConfigValue | null>(null)
   const [local, setLocal] = useState<SandboxSettings | null>(null)
   const [saved, setSaved] = useState<SandboxSettings | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [saveSucceeded, setSaveSucceeded] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [save, setSave] = useState<SaveState>(idle)
   const savedNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(
@@ -59,17 +66,15 @@ export function SettingsSandboxView({ config, renderConfigUnavailable, saveConfi
   )
 
   const update = useCallback((patch: Partial<SandboxSettings>) => {
-    setSaveSucceeded(false)
-    setSaveError(null)
+    // An edit clears a finished save's notice; a save still in flight keeps showing until it ends.
+    setSave((current) => (current._tag === "Saving" ? current : idle))
     setLocal((prev) => (prev !== null ? { ...prev, ...patch } : prev))
   }, [])
 
   const handleSave = useCallback(async () => {
     const data = configRef.current
     if (data === null || local === null) return
-    setSaving(true)
-    setSaveSucceeded(false)
-    setSaveError(null)
+    setSave({ _tag: "Saving" })
     try {
       await saveConfig({
         payload: {
@@ -85,13 +90,18 @@ export function SettingsSandboxView({ config, renderConfigUnavailable, saveConfi
         }
       })
       setSaved(local)
-      setSaveSucceeded(true)
+      setSave({ _tag: "Saved" })
       if (savedNoticeTimer.current !== null) clearTimeout(savedNoticeTimer.current)
-      savedNoticeTimer.current = setTimeout(() => setSaveSucceeded(false), 600)
+      // The notice fades only if nothing replaced it: a save started meanwhile keeps showing as saving.
+      savedNoticeTimer.current = setTimeout(
+        () => setSave((current) => (current._tag === "Saved" ? idle : current)),
+        600
+      )
     } catch (error) {
-      setSaveError(Predicate.isError(error) ? error.message : "Failed to save sandbox settings")
-    } finally {
-      setSaving(false)
+      setSave({
+        _tag: "Failed",
+        message: Predicate.isError(error) ? error.message : "Failed to save sandbox settings"
+      })
     }
   }, [saveConfig, local])
 
@@ -103,10 +113,15 @@ export function SettingsSandboxView({ config, renderConfigUnavailable, saveConfi
           <p className="text-sm text-muted-foreground">Docker sandbox defaults for code review environments</p>
         </div>
         {local && (
-          <Button size="sm" className="h-8 gap-1.5 px-3" disabled={!dirty || saving} onClick={handleSave}>
-            {saving ? (
+          <Button
+            size="sm"
+            className="h-8 gap-1.5 px-3"
+            disabled={!dirty || save._tag === "Saving"}
+            onClick={handleSave}
+          >
+            {save._tag === "Saving" ? (
               "Saving…"
-            ) : saveSucceeded ? (
+            ) : save._tag === "Saved" ? (
               <>
                 <CheckIcon className="size-3.5" /> Saved
               </>
@@ -116,9 +131,9 @@ export function SettingsSandboxView({ config, renderConfigUnavailable, saveConfi
           </Button>
         )}
       </div>
-      {saveError !== null && (
+      {save._tag === "Failed" && (
         <p role="alert" className="text-sm text-destructive">
-          {saveError}
+          {save.message}
         </p>
       )}
       <Separator />

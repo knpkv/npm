@@ -171,6 +171,97 @@ describe("SettingsSandbox", () => {
     expect(saveButton.textContent).toContain("Saved")
   })
 
+  // One save at a time: it shows until it ends, an edit meanwhile does not hide it, and only a finished
+  // save's notice fades.
+  it("shows a save in flight until it ends and fades only a finished save's notice", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      const saveConfig = vi.fn<Parameters<typeof SettingsSandboxView>[0]["saveConfig"]>()
+      const host = document.createElement("div")
+      root = createRoot(host)
+      await act(async () =>
+        root?.render(createElement(SettingsSandboxView, {
+          config: AsyncResult.success(config),
+          renderConfigUnavailable: () => null,
+          saveConfig
+        }))
+      )
+      const imageInput = host.querySelector<HTMLInputElement>("input[placeholder=\"codercom/code-server@sha256:…\"]")
+      const saveButton = host.querySelector<HTMLButtonElement>("button")
+      expect(imageInput).not.toBeNull()
+      expect(saveButton).not.toBeNull()
+      if (imageInput === null || saveButton === null) return
+      const finishSave = () => {
+        let resolve: (value: "saved") => void = () => undefined
+        saveConfig.mockReturnValueOnce(new Promise((done) => (resolve = done)))
+        return {
+          finish: () =>
+            act(async () => {
+              resolve("saved")
+              await Promise.resolve()
+            })
+        }
+      }
+      const fade = () => act(async () => vi.advanceTimersByTime(600))
+
+      await changeInput(imageInput, alternateDigestImage)
+      const first = finishSave()
+      await act(async () => saveButton.click())
+      expect(saveButton.textContent).toBe("Saving…")
+      expect(saveButton.disabled).toBe(true)
+
+      await changeInput(imageInput, digestImage)
+      expect(saveButton.textContent).toBe("Saving…")
+      expect(saveButton.disabled).toBe(true)
+
+      await first.finish()
+      expect(saveButton.textContent).toContain("Saved")
+
+      // A second save started before the first notice fades is still in flight when the timer fires.
+      const second = finishSave()
+      await act(async () => saveButton.click())
+      await fade()
+      expect(saveButton.textContent).toBe("Saving…")
+
+      await second.finish()
+      expect(saveButton.textContent).toContain("Saved")
+      await fade()
+      expect(saveButton.textContent).toBe("Save")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("clears a refused save's message once the settings are edited", async () => {
+    const saveConfig = vi.fn<Parameters<typeof SettingsSandboxView>[0]["saveConfig"]>()
+    const host = document.createElement("div")
+    root = createRoot(host)
+    await act(async () =>
+      root?.render(createElement(SettingsSandboxView, {
+        config: AsyncResult.success(config),
+        renderConfigUnavailable: () => null,
+        saveConfig
+      }))
+    )
+    const imageInput = host.querySelector<HTMLInputElement>("input[placeholder=\"codercom/code-server@sha256:…\"]")
+    const saveButton = host.querySelector<HTMLButtonElement>("button")
+    expect(imageInput).not.toBeNull()
+    expect(saveButton).not.toBeNull()
+    if (imageInput === null || saveButton === null) return
+
+    await changeInput(imageInput, "codercom/code-server:latest")
+    saveConfig.mockRejectedValueOnce(new Error("Sandbox image must be pinned"))
+    await act(async () => {
+      saveButton.click()
+      await Promise.resolve()
+    })
+    expect(host.querySelector("[role=\"alert\"]")).not.toBeNull()
+
+    await changeInput(imageInput, alternateDigestImage)
+    expect(host.querySelector("[role=\"alert\"]")).toBeNull()
+    expect(saveButton.textContent).toBe("Save")
+  })
+
   // The server names the refused field; the view shows that text rather than a generic failure.
   it("shows the field the server refused", async () => {
     const saveConfig = vi.fn<Parameters<typeof SettingsSandboxView>[0]["saveConfig"]>()
