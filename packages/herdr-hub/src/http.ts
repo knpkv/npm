@@ -911,9 +911,11 @@ const fleetPeers = Effect.fn("HostHttp.fleetPeers")(function*(
   })
 })
 
+/** The fleet's peers as the hub's limits read takes them. */
 const fleetLimitsPeers = (config: HostConfiguration) =>
   Effect.map(fleetPeers(config), (peers) => peers.map(peerLimitsTarget))
 
+/** The fleet's peers as the hub's usage read takes them. */
 const fleetUsagePeers = (config: HostConfiguration) =>
   Effect.map(fleetPeers(config), (peers) => peers.map(peerUsageTarget))
 
