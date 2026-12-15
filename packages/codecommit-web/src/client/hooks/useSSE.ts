@@ -25,7 +25,7 @@ import { useEffect, useRef } from "react"
 import { toast } from "sonner"
 import { decodeSsePayload, type SsePayloadRead } from "../../server/sse-payload.js"
 import type { AppState } from "../atoms/app.js"
-import { codeCommitPullRequestHref } from "../codecommit-route.js"
+import { codeCommitPullRequestHref, hasPullRequestCoordinates } from "../codecommit-route.js"
 import {
   connectionAfterProbe,
   retryDelayMs,
@@ -151,8 +151,7 @@ export function useSSE(
                   id: `notif-${n.id}`,
                   description: n.message,
                   duration: 8000,
-                  action: n.awsAccountId !== "" && n.pullRequestId !== "" &&
-                      n.repositoryName !== "" && n.accountRegion !== ""
+                  action: hasPullRequestCoordinates(n)
                     ? {
                       label: "View",
                       onClick: () =>

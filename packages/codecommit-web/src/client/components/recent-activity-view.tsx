@@ -14,7 +14,7 @@ import {
 } from "lucide-react"
 import { Link } from "react-router"
 import type { NotificationItem } from "../atoms/app.js"
-import { codeCommitPullRequestHref } from "../codecommit-route.js"
+import { codeCommitPullRequestHref, hasPullRequestCoordinates } from "../codecommit-route.js"
 import styles from "./review-queue.module.css"
 
 type ActivityTone = "neutral" | "positive" | "caution" | "critical" | "progress"
@@ -86,18 +86,14 @@ export function RecentActivityView({ notifications, now }: RecentActivityViewPro
         {prItems.map((notification) => {
           const presentation = iconMap[notification.type] ?? defaultIcon
           const Icon = presentation.icon
-          const href =
-            notification.awsAccountId !== "" &&
-            notification.pullRequestId !== "" &&
-            notification.repositoryName !== "" &&
-            notification.accountRegion !== ""
-              ? codeCommitPullRequestHref(
-                  notification.awsAccountId,
-                  notification.pullRequestId,
-                  notification.repositoryName,
-                  notification.accountRegion
-                )
-              : undefined
+          const href = hasPullRequestCoordinates(notification)
+            ? codeCommitPullRequestHref(
+                notification.awsAccountId,
+                notification.pullRequestId,
+                notification.repositoryName,
+                notification.accountRegion
+              )
+            : undefined
           const content = (
             <>
               <span className={`${styles.activityIcon ?? ""} ${toneClassName(presentation.tone)}`}>

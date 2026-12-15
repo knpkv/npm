@@ -27,6 +27,19 @@ export const pullRequestRouteCoordinates = (
   return route
 }
 
+/**
+ * Whether a notification names account, id, repository and region, so its pull request can be
+ * linked exactly. Each caller chooses its own fallback.
+ */
+export const hasPullRequestCoordinates = (notification: {
+  readonly awsAccountId: string
+  readonly pullRequestId: string
+  readonly repositoryName: string
+  readonly accountRegion: string
+}): boolean =>
+  notification.awsAccountId !== "" && notification.pullRequestId !== "" &&
+  notification.repositoryName !== "" && notification.accountRegion !== ""
+
 /** Build a browser route that retains the provider coordinates selected by Relay. */
 export const codeCommitPullRequestHref = (
   accountId: string,
