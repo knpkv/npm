@@ -1,7 +1,7 @@
 /**
- * The provenance questions `PlanReader` asks of a decoded receipt before it renders any row. Each
- * check is pure: `PlanReader` fetches the runs and jobs, these decide whether they vouch for the
- * receipt. A receipt is trusted only when every check holds.
+ * Four of the provenance questions `PlanReader` asks of a decoded receipt before it renders any row.
+ * Each check is pure: `PlanReader` fetches the runs and jobs, these decide whether they vouch for the
+ * receipt. The artifact, digest, publisher and private-run checks stay in `PlanReader`.
  */
 import type { Job, Run } from "./github.js"
 import { type InfraStack, type Receipt, stageFor } from "./receipt.js"

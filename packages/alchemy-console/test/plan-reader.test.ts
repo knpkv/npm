@@ -159,6 +159,10 @@ layer(fixtures)("CI plan reader", (it) => {
         expect((yield* read({ runs: [{ ...producer, path }] }))._tag).toBe("Unverified")
       }))
   }
+  it.effect("rejects a producing run that never called the main plan workflow", () =>
+    Effect.gen(function*() {
+      expect((yield* read({ runs: [{ ...producer, referenced_workflows: [] }] }))._tag).toBe("Unverified")
+    }))
   it.effect("shows only verified normalized resource rows and short source hashes", () =>
     Effect.gen(function*() {
       const state = yield* read()
@@ -341,6 +345,7 @@ layer(fixtures)("CI plan reader", (it) => {
       })
     ],
     ["wrong receipt head", (r) => ({ ...r, head: "f".repeat(40) })],
+    ["another publishing run", (r) => ({ ...r, runId: 999 })],
     ["semantic digest mismatch", (r) => ({ ...r, native: { ...r.native, digest: "f".repeat(64) } })]
   ]
   for (const [name, mutate] of hostileReceipts) {

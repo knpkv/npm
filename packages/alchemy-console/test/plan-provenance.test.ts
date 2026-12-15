@@ -7,7 +7,7 @@ import {
   receiptMatchesPublication
 } from "../src/server/plan/provenance.js"
 import type { Receipt } from "../src/server/plan/receipt.js"
-import { base, head, producer, publisher, receipt } from "./planFixture.js"
+import { base, head, plannedPullRequest, planWorkflow, producer, publisher, receipt } from "./planFixture.js"
 
 const other = "f".repeat(40)
 const planStep: Job["steps"][number] = {
@@ -56,16 +56,19 @@ describe("producingRunVouchesFor", () => {
     expect(producingRunVouchesFor(producer, receipt())).toBe(true)
   })
 
-  const workflow = producer.referenced_workflows?.[0] ?? { path: "", ref: "", sha: "" }
-  const pullRequest = producer.pull_requests[0] ?? { number: 0, head: { sha: "" }, base: { sha: "" } }
+  const workflow = planWorkflow
+  const pullRequest = plannedPullRequest
+  const { referenced_workflows: _, ...withoutWorkflows } = producer
   const mismatches: ReadonlyArray<readonly [string, Run]> = [
     ["a run at another head", { ...producer, head_sha: other }],
     ["a run still in progress", { ...producer, status: "in_progress" }],
     ["a failed run", { ...producer, conclusion: "failure" }],
     ["a run without the plan workflow", { ...producer, referenced_workflows: [] }],
+    ["a run that reports no referenced workflows", withoutWorkflows],
     ["another plan workflow", { ...producer, referenced_workflows: [{ ...workflow, path: "other/plan.yml@main" }] }],
     ["the plan workflow off main", { ...producer, referenced_workflows: [{ ...workflow, ref: "refs/heads/feature" }] }],
     ["the plan workflow at another base", { ...producer, referenced_workflows: [{ ...workflow, sha: other }] }],
+    ["a run for no pull request", { ...producer, pull_requests: [] }],
     ["another pull request", { ...producer, pull_requests: [{ ...pullRequest, number: 7 }] }],
     ["a pull request at another head", { ...producer, pull_requests: [{ ...pullRequest, head: { sha: other } }] }],
     ["a pull request on another base", { ...producer, pull_requests: [{ ...pullRequest, base: { sha: other } }] }]
@@ -122,5 +125,11 @@ describe("publicationJobRecorded", () => {
   ]
   it.each(mismatches)("rejects %s", (_, job) => {
     expect(publicationJobRecorded({ receipt: receipt(), publisher, jobs: [job], stack: "site" })).toBe(false)
+  })
+
+  it("finds the publish job among the run's other jobs, and rejects a run with no jobs", () => {
+    expect(publicationJobRecorded({ receipt: receipt(), publisher, jobs: [nativeJob, publishJob], stack: "site" }))
+      .toBe(true)
+    expect(publicationJobRecorded({ receipt: receipt(), publisher, jobs: [], stack: "site" })).toBe(false)
   })
 })
