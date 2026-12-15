@@ -1,5 +1,15 @@
 # @knpkv/codecommit
 
+## 0.18.13
+
+### Patch Changes
+
+- [#1194](https://github.com/knpkv/npm/pull/1194) [`b5f2b53`](https://github.com/knpkv/npm/commit/b5f2b53a7ca5bf86f68038a228543059f7f2d0d2) Thanks [@konopkov](https://github.com/konopkov)! - Copying a pull request link now works on Linux, on Wayland-only desktops and on Windows, from both the TUI and the web server. `wl-copy` and `xclip` exit at once and leave a background process serving the clipboard. Both apps reported a successful copy, then stopped that process along with the helper, so the clipboard stayed empty. The web server also knew only `pbcopy` and `xclip`, and treated a helper that started but failed as a successful copy. codecommit-core now exports `Clipboard.copyText` and `Clipboard.copyTextWith`, which the TUI and the web server both use. They try `pbcopy`, `wl-copy`, `xclip` and `clip.exe` in turn, keep the serving process of the helper that succeeds, and stop a helper that hangs after two seconds. They fail with `ClipboardUnavailableError` only when no helper copied the text, and the error gives each helper's cause.
+- Updated dependencies [[`71b63e6`](https://github.com/knpkv/npm/commit/71b63e6dc5e865ee8f6042bbd66b45549fc05347), [`c3dc447`](https://github.com/knpkv/npm/commit/c3dc4479793c75b80fa61841f0014feee5c2bdda), [`f7c4b72`](https://github.com/knpkv/npm/commit/f7c4b72a3b2ef3f43d9b4554cad13af42d5230a9), [`4008c6d`](https://github.com/knpkv/npm/commit/4008c6db339c467c6ef43a286bbd5489b366c649), [`5b19715`](https://github.com/knpkv/npm/commit/5b19715ffaf5df861facc237705a7a41a82c7dbc), [`7130d1f`](https://github.com/knpkv/npm/commit/7130d1fccd6de3c1ee0db6b6dc2b5622d58c72d7), [`b5f2b53`](https://github.com/knpkv/npm/commit/b5f2b53a7ca5bf86f68038a228543059f7f2d0d2), [`5938fda`](https://github.com/knpkv/npm/commit/5938fda99c54d6abdaa406a96e77de49932ae615), [`5a8e11e`](https://github.com/knpkv/npm/commit/5a8e11eb5678fae545b66fe003f2e3fee4208ade), [`06c28ce`](https://github.com/knpkv/npm/commit/06c28ce365a79e164c88e5bec7f877a74a04cf97), [`3bfa3ec`](https://github.com/knpkv/npm/commit/3bfa3ec9900af8987cfc81cc29036baea2bbde95), [`a40a2cc`](https://github.com/knpkv/npm/commit/a40a2ccbce9edee92b9b938746e110c7c944a3e5), [`f16f8e6`](https://github.com/knpkv/npm/commit/f16f8e6adc37f61d2ee89b7eac7ce9b0b49c28b0), [`c02211f`](https://github.com/knpkv/npm/commit/c02211fd6ba55bfadd7bbbf821388e6770b74236), [`0775188`](https://github.com/knpkv/npm/commit/0775188ec8262cd92f8a755802d85cdcef732294), [`e8898bf`](https://github.com/knpkv/npm/commit/e8898bf27cd780af64124fe752106baaf4abe3bc), [`77932a2`](https://github.com/knpkv/npm/commit/77932a213ae3a62315d4939d6df88655047cc077)]:
+  - @knpkv/ai-codex@0.5.5
+  - @knpkv/codecommit-core@0.31.0
+  - @knpkv/codecommit-web@0.41.0
+
 ## 0.18.12
 
 ### Patch Changes

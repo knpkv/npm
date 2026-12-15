@@ -1,6 +1,6 @@
 {
   "name": "@knpkv/notify-codecommit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "AWS CodeCommit source for @knpkv/notify-core: comments, approvals, pushes, merges and closes on pull requests you author or review",
   "license": "MIT",
   "repository": {

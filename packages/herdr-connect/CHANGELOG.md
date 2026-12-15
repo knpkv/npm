@@ -1,5 +1,12 @@
 # @knpkv/herdr-connect
 
+## 0.31.7
+
+### Patch Changes
+
+- Updated dependencies [[`1f3ced8`](https://github.com/knpkv/npm/commit/1f3ced8c03bd9c2c73be1534c40370af84d529b0)]:
+  - @knpkv/agent-usage@0.12.0
+
 ## 0.31.6
 
 ### Patch Changes

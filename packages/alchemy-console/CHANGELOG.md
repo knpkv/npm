@@ -1,5 +1,13 @@
 # @knpkv/alchemy-console
 
+## 0.6.4
+
+### Patch Changes
+
+- [#1177](https://github.com/knpkv/npm/pull/1177) [`71b63e6`](https://github.com/knpkv/npm/commit/71b63e6dc5e865ee8f6042bbd66b45549fc05347) Thanks [@konopkov](https://github.com/konopkov)! - Replace hand-rolled `Option.match` and `Object.fromEntries(Object.entries(...))` helpers with Effect `Option` and `Record` combinators.
+
+- [#1214](https://github.com/knpkv/npm/pull/1214) [`3c309ad`](https://github.com/knpkv/npm/commit/3c309adea0b3fa1b77b583f7d86288ec563c3662) Thanks [@konopkov](https://github.com/konopkov)! - Name four of the provenance checks a plan receipt must pass before any row is shown: the receipt matches its publication, the producing run vouches for it, the native plan step succeeded, and the publication job is recorded. Each check is now covered clause by clause by tests. No behaviour change.
+
 ## 0.6.3
 
 ### Patch Changes

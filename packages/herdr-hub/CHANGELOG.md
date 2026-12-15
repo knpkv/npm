@@ -2,6 +2,20 @@
 
 Released as `@knpkv/herdr-approvals` up to 0.18.0; the headings below are that package's history.
 
+## 0.67.2
+
+### Patch Changes
+
+- [#1177](https://github.com/knpkv/npm/pull/1177) [`71b63e6`](https://github.com/knpkv/npm/commit/71b63e6dc5e865ee8f6042bbd66b45549fc05347) Thanks [@konopkov](https://github.com/konopkov)! - Replace hand-rolled `Option.match` and `Object.fromEntries(Object.entries(...))` helpers with Effect `Option` and `Record` combinators.
+- Updated dependencies [[`71b63e6`](https://github.com/knpkv/npm/commit/71b63e6dc5e865ee8f6042bbd66b45549fc05347), [`1f3ced8`](https://github.com/knpkv/npm/commit/1f3ced8c03bd9c2c73be1534c40370af84d529b0), [`3c309ad`](https://github.com/knpkv/npm/commit/3c309adea0b3fa1b77b583f7d86288ec563c3662), [`4008c6d`](https://github.com/knpkv/npm/commit/4008c6db339c467c6ef43a286bbd5489b366c649), [`5b19715`](https://github.com/knpkv/npm/commit/5b19715ffaf5df861facc237705a7a41a82c7dbc), [`b5f2b53`](https://github.com/knpkv/npm/commit/b5f2b53a7ca5bf86f68038a228543059f7f2d0d2), [`5938fda`](https://github.com/knpkv/npm/commit/5938fda99c54d6abdaa406a96e77de49932ae615), [`5a8e11e`](https://github.com/knpkv/npm/commit/5a8e11eb5678fae545b66fe003f2e3fee4208ade), [`06c28ce`](https://github.com/knpkv/npm/commit/06c28ce365a79e164c88e5bec7f877a74a04cf97), [`3bfa3ec`](https://github.com/knpkv/npm/commit/3bfa3ec9900af8987cfc81cc29036baea2bbde95), [`a40a2cc`](https://github.com/knpkv/npm/commit/a40a2ccbce9edee92b9b938746e110c7c944a3e5), [`f16f8e6`](https://github.com/knpkv/npm/commit/f16f8e6adc37f61d2ee89b7eac7ce9b0b49c28b0), [`c02211f`](https://github.com/knpkv/npm/commit/c02211fd6ba55bfadd7bbbf821388e6770b74236), [`0775188`](https://github.com/knpkv/npm/commit/0775188ec8262cd92f8a755802d85cdcef732294), [`e8898bf`](https://github.com/knpkv/npm/commit/e8898bf27cd780af64124fe752106baaf4abe3bc), [`77932a2`](https://github.com/knpkv/npm/commit/77932a213ae3a62315d4939d6df88655047cc077)]:
+  - @knpkv/alchemy-console@0.6.4
+  - @knpkv/herdr-coordinator@0.4.17
+  - @knpkv/sandbox-pool@0.11.2
+  - @knpkv/agent-usage@0.12.0
+  - @knpkv/codecommit-web@0.41.0
+  - @knpkv/herdr-connect@0.31.7
+  - @knpkv/herdr-usage@0.2.4
+
 ## 0.67.1
 
 ### Patch Changes

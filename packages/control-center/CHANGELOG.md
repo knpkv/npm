@@ -1,5 +1,30 @@
 # @knpkv/control-center
 
+## 0.24.0
+
+### Minor Changes
+
+- [#1188](https://github.com/knpkv/npm/pull/1188) [`2834459`](https://github.com/knpkv/npm/commit/2834459e21c1d0f0e16306d8053ea16fff47a2ae) Thanks [@konopkov](https://github.com/konopkov)! - `GovernedActionEnvelopeV1` now refuses release publication metadata on an action that is not a supported release publication, as `GovernedActionEnvelopeMaterialV1` already did. The repository already refused such rows at digest verification; they are now reported as schema-invalid.
+
+- [#1193](https://github.com/knpkv/npm/pull/1193) [`e64f101`](https://github.com/knpkv/npm/commit/e64f101f44042df7f2d007bbddb35b39f1f54b97) Thanks [@konopkov](https://github.com/konopkov)! - Workspace settings no longer warn that the pipeline catalogue, or a saved target's pipeline, is unavailable while the catalogue is still loading, and no longer report changed targets as invalid while a refresh is in flight; saving waits for the catalogue instead. `ReleaseTargetsEditor` takes an optional `catalogueLoading` prop and `SettingsForm` an optional `targetCatalogueLoading` prop; when set, a null catalogue shows "Loading pipeline catalogue" in an always-mounted status region, and saved mappings show "Loading". Both default to false, so existing callers keep the unavailable state.
+
+- [#1210](https://github.com/knpkv/npm/pull/1210) [`7422a20`](https://github.com/knpkv/npm/commit/7422a209c0f3dcce14ecab5eea1079b6fd9be670) Thanks [@konopkov](https://github.com/konopkov)! - Declare each list once. Relationship endpoint kinds derive from the entity-kind schema; readiness staging reads one `readinessStageOfFactKind` map keyed by every fact kind; `isPluginFailure` is exported from the plugin failures module and keyed by every failure tag; readiness invalidation reasons, Timeline row kinds and CodePipeline action kinds decode with their one schema.
+
+### Patch Changes
+
+- [#1177](https://github.com/knpkv/npm/pull/1177) [`71b63e6`](https://github.com/knpkv/npm/commit/71b63e6dc5e865ee8f6042bbd66b45549fc05347) Thanks [@konopkov](https://github.com/konopkov)! - Replace hand-rolled `Option.match` and `Object.fromEntries(Object.entries(...))` helpers with Effect `Option` and `Record` combinators.
+
+- [#1189](https://github.com/knpkv/npm/pull/1189) [`c3dc447`](https://github.com/knpkv/npm/commit/c3dc4479793c75b80fa61841f0014feee5c2bdda) Thanks [@konopkov](https://github.com/konopkov)! - AWS throttles are classified from one list. `@knpkv/codecommit-core/AwsThrottleErrors.js` exports `throttleTags` and `isThrottleCause`, covering `Throttling`, `ThrottlingException`, `TooManyRequestsException`, `SlowDown` and `RequestLimitExceeded`. Control Center's region discovery no longer reports a `SlowDown` or `RequestLimitExceeded` throttle as an outage, and its CodeCommit plugin now treats `Throttling`, `SlowDown` and `RequestLimitExceeded` as rate limits too. Its CodePipeline plugin now also treats `Throttling` and an unknown provider error whose wire tag is a throttle as a rate limit rather than an outage. Resource discovery also matches a throttle by its `name` and by an unknown provider error's wire tag.
+
+- [#1192](https://github.com/knpkv/npm/pull/1192) [`9110daf`](https://github.com/knpkv/npm/commit/9110daf096d0ba4b67f72122d70004ea190a1fed) Thanks [@konopkov](https://github.com/konopkov)! - Release work no longer colours a status by substring. Jira statuses match whole words and skip a phrase right after "not", "non", "never", "not yet" or a "n't" contraction, so "Unresolved", "Unblocked", "Not Done" and "Not yet ready" are neutral rather than green or red. Pull requests, pipelines, pages, deployments and time entries take their tone from their typed state, so a pull request whose review was never requested is neutral rather than in progress.
+
+- [#1212](https://github.com/knpkv/npm/pull/1212) [`9e499dd`](https://github.com/knpkv/npm/commit/9e499ddea462311c83d6e11e060cec02299940f2) Thanks [@konopkov](https://github.com/konopkov)! - Name six domain decisions once, with no change in behaviour: which CodePipeline executions may be retried, what kind of identity a connection test proved, how a re-review classifies each earlier suggestion, when a readiness check or execution is in flight, when a failed readiness fact blocks, and when another tab's Confluence synchronization covers a request.
+- Updated dependencies [[`71b63e6`](https://github.com/knpkv/npm/commit/71b63e6dc5e865ee8f6042bbd66b45549fc05347), [`96b1bfb`](https://github.com/knpkv/npm/commit/96b1bfbf7ded9c89605a8c78564349493ada0920), [`c3dc447`](https://github.com/knpkv/npm/commit/c3dc4479793c75b80fa61841f0014feee5c2bdda), [`f7c4b72`](https://github.com/knpkv/npm/commit/f7c4b72a3b2ef3f43d9b4554cad13af42d5230a9), [`4008c6d`](https://github.com/knpkv/npm/commit/4008c6db339c467c6ef43a286bbd5489b366c649), [`5b19715`](https://github.com/knpkv/npm/commit/5b19715ffaf5df861facc237705a7a41a82c7dbc), [`7130d1f`](https://github.com/knpkv/npm/commit/7130d1fccd6de3c1ee0db6b6dc2b5622d58c72d7), [`b5f2b53`](https://github.com/knpkv/npm/commit/b5f2b53a7ca5bf86f68038a228543059f7f2d0d2), [`3bfa3ec`](https://github.com/knpkv/npm/commit/3bfa3ec9900af8987cfc81cc29036baea2bbde95)]:
+  - @knpkv/ai-codex@0.5.5
+  - @knpkv/codecommit-core@0.31.0
+  - @knpkv/confluence-to-markdown@2.5.6
+  - @knpkv/atlassian-common@1.9.5
+
 ## 0.23.2
 
 ### Patch Changes

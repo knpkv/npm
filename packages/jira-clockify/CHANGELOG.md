@@ -1,5 +1,27 @@
 # @knpkv/jira-clockify
 
+## 1.12.0
+
+### Minor Changes
+
+- [#1209](https://github.com/knpkv/npm/pull/1209) [`25a0c18`](https://github.com/knpkv/npm/commit/25a0c18d310552e87175f4e8beb2d2db8c849410) Thanks [@konopkov](https://github.com/konopkov)! - Declare each list once. `~/.jcf/config.json` is read through one schema with an entry per setting, so a new setting can no longer be saved and then dropped on the next read; an invalid value still falls back to its default alone. `AttributionSignal`, `SupportedAgent` and `SessionOwnership` are now exported literal schemas, and attribution precedence, the `--agent` check and the ownership check read from them. `jcf config set` and `unset`, run bare, list their settings from the subcommands they register.
+
+- [#1211](https://github.com/knpkv/npm/pull/1211) [`33fe075`](https://github.com/knpkv/npm/commit/33fe0752984d97999c42d72cf72ff3593e0a26bd) Thanks [@konopkov](https://github.com/konopkov)! - Name two decisions once. `ownerPhrase` in `services/IssueFacts` is the one line that says who a ticket that is not yours belongs to, now used by both `jcf sync reconcile` and `jcf watch`. `isInReadScope` in `services/ReconcileService` decides whether a source-ledger record belongs to the provider account a read was made under. Output is unchanged.
+
+### Patch Changes
+
+- [#1177](https://github.com/knpkv/npm/pull/1177) [`71b63e6`](https://github.com/knpkv/npm/commit/71b63e6dc5e865ee8f6042bbd66b45549fc05347) Thanks [@konopkov](https://github.com/konopkov)! - Replace hand-rolled `Option.match` and `Object.fromEntries(Object.entries(...))` helpers with Effect `Option` and `Record` combinators.
+
+- [#1185](https://github.com/knpkv/npm/pull/1185) [`1bbe93c`](https://github.com/knpkv/npm/commit/1bbe93c83cb80d5d8cdd7e4becd200b358ddddd6) Thanks [@konopkov](https://github.com/konopkov)! - `jcf config reset` restores every setting to its default. It listed the settings by hand and left `workspaceId` behind.
+
+- [#1184](https://github.com/knpkv/npm/pull/1184) [`833a4b5`](https://github.com/knpkv/npm/commit/833a4b5f9326150634113b299fa64ec5b69d20bf) Thanks [@konopkov](https://github.com/konopkov)! - Block the TUI's global keys while the discard confirmation is open. They fired behind it, so `x` could start a stop and `q` could quit with the popup still showing.
+
+- [#1186](https://github.com/knpkv/npm/pull/1186) [`73431ca`](https://github.com/knpkv/npm/commit/73431ca9dd521968b4dee714384bbeed4b14e704) Thanks [@konopkov](https://github.com/konopkov)! - `jcf watch` no longer calls a ticket "unassigned" when Jira names its assignee by account only, in either the not-written or the skipped line. It now says "assigned to somebody else", as `jcf reconcile` does.
+- Updated dependencies [[`71b63e6`](https://github.com/knpkv/npm/commit/71b63e6dc5e865ee8f6042bbd66b45549fc05347), [`96b1bfb`](https://github.com/knpkv/npm/commit/96b1bfbf7ded9c89605a8c78564349493ada0920)]:
+  - @knpkv/ai-codex@0.5.5
+  - @knpkv/atlassian-common@1.9.5
+  - @knpkv/jira-cli@1.6.14
+
 ## 1.11.1
 
 ### Patch Changes
