@@ -101,6 +101,14 @@ export const zip = (text: string, name = "plan.json", deflated = false): Uint8Ar
   return bytes
 }
 const instant = (millis: number) => DateTime.makeUnsafe(millis)
+/** The main plan workflow the producing run called, at the receipt's base. */
+export const planWorkflow: NonNullable<Run["referenced_workflows"]>[number] = {
+  path: "knpkv/infra/.github/workflows/_infra-plan.yml@refs/heads/main",
+  ref: "refs/heads/main",
+  sha: base
+}
+/** The pull request the producing run planned: the receipt's number, head and base. */
+export const plannedPullRequest: Run["pull_requests"][number] = { number: 42, head: { sha: head }, base: { sha: base } }
 export const producer: Run = {
   id: 100,
   workflow_id: 10,
@@ -116,14 +124,10 @@ export const producer: Run = {
   updated_at: instant(now - 150_000),
   actor: { id: 833092 },
   triggering_actor: { id: 833092 },
-  referenced_workflows: [{
-    path: "knpkv/infra/.github/workflows/_infra-plan.yml@refs/heads/main",
-    ref: "refs/heads/main",
-    sha: base
-  }],
+  referenced_workflows: [planWorkflow],
   repository: { id: 1288997422 },
   head_repository: { id: 1288997422 },
-  pull_requests: [{ number: 42, head: { sha: head }, base: { sha: base } }]
+  pull_requests: [plannedPullRequest]
 }
 export const publisher: Run = {
   ...producer,
