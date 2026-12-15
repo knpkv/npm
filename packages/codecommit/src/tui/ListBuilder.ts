@@ -128,7 +128,9 @@ export const buildListItems = (
                 default:
                   return true
               }
-            default:
+            // Excluded above; listed so a new filter type has to choose its rule.
+            case "all":
+            case "hot":
               return true
           }
         })

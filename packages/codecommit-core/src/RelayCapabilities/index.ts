@@ -134,7 +134,10 @@ const providerUnavailable = (operation: string) => (error: CodeCommitReadError |
         message: `CodeCommit no longer has this pull request (${operation}).`,
         fix: refreshFix
       })
-    default:
+    case "AwsApiError":
+    case "CodeCommitBlobTooLargeError":
+    case "CodeCommitMalformedResponseError":
+    case "CodeCommitReviewConflictError":
       return new CodeCommitUnavailable({
         message: `CodeCommit could not complete ${operation}.`,
         fix: "Try again; if it repeats, open the pull request in the AWS console."

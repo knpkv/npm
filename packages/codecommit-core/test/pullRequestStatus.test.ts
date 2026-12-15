@@ -72,6 +72,7 @@ const answer = (
       return json({ mergeable: true })
     case "EvaluatePullRequestApprovalRules":
       return json({ evaluation: { approved: false, approvalRulesSatisfied: [] } })
+    case undefined:
     default:
       return json({ __type: "UnknownOperationException", message: "unknown" }, 400)
   }

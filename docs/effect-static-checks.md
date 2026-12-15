@@ -152,6 +152,15 @@ assertions such as `value as unknown as Type`, or any variant of `as` to
 override the checker. Model the value, narrow it, decode it, or use
 `satisfies`.
 
+A `switch` over a closed union names every case. oxlint's type-aware
+`typescript/switch-exhaustiveness-check` runs at `error` with its default
+options, so a `default` does not count as covering a closed union: it would hide
+every variant added later. Keep a `default` only for open subjects such as
+`string`. Where a whole sub-union goes to one typed mapper, narrow it off with a
+guard and let the type checker prove the rest is covered. Packages still being
+cleaned up are listed in the rule's override in `oxlint.config.ts`; remove a
+package from that list in the change that fixes its switches.
+
 Control Center public HTTP contracts must use purpose-built canonical wire
 schemas instead of `Schema.NumberFromString`, whose JavaScript coercion accepts
 ambiguous forms such as whitespace, signs, exponents, and hexadecimal. An

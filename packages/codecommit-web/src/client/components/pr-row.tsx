@@ -47,7 +47,7 @@ const scoreClassName = (tier: ReturnType<typeof getScoreTier>): string => {
       return styles.scorePositive ?? ""
     case "yellow":
       return styles.scoreCaution ?? ""
-    default:
+    case "red":
       return styles.scoreCritical ?? ""
   }
 }

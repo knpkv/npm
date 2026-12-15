@@ -15,7 +15,11 @@ const renderTextParts = (
           rendered.push(part.text)
           break
         }
-        default: {
+        case "file":
+        case "tool-approval-request":
+        case "tool-approval-response":
+        case "tool-call":
+        case "tool-result": {
           return yield* invalidInput(
             `Claude CLI does not support ${part.type} prompt parts`,
             method

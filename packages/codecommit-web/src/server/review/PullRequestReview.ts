@@ -427,6 +427,9 @@ const changedLinesFromPatch = (patch: string): ChangedPatchLines => {
             beforeLine += 1
             afterLine += 1
             break
+          // Unreachable for generated patches: their context lines always carry a leading space.
+          case undefined:
+            break
         }
       }
     }

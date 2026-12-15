@@ -34,6 +34,10 @@ export const classifyAgentTask = (facts: AgentTaskFacts): AgentTaskKind => {
       // A running sleep or timer call: the agent is waiting on something, not working.
       case "wait":
         return "waiting"
+      // Running, but not a kind of work we can name: the status checks below decide.
+      case "other":
+      case "unknown":
+        break
     }
   }
   if (facts.ci === "pending" || facts.review === "pending") return "waiting"

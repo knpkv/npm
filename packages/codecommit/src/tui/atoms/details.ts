@@ -359,7 +359,14 @@ const mergePullRequestMessage = (error: ReviewClient.CodeCommitReviewError): str
           return "CodeCommit cannot merge this revision with the selected strategy"
         case "pull-request-closed":
           return "The pull request is already closed"
-        default:
+        case "approval-by-author":
+        case "caller-account-changed":
+        case "destination-commit-changed":
+        case "destination-reference-changed":
+        case "repository-account-changed":
+        case "repository-changed":
+        case "revision-changed":
+        case "source-commit-changed":
           return `The pull-request target changed before merge (${error.reason})`
       }
     case "AwsCredentialError":
