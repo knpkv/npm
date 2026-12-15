@@ -1,5 +1,5 @@
 import { defaultSandboxConfig, type SandboxConfig } from "@knpkv/codecommit-core/ConfigService/internal.js"
-import { Predicate } from "effect"
+import { Data, Predicate } from "effect"
 import type * as Atom from "effect/reactivity/Atom"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { BoxIcon, CheckIcon, PlusIcon, TrashIcon, XIcon } from "lucide-react"
@@ -24,15 +24,26 @@ export interface SettingsSandboxViewProps {
   readonly saveConfig: (input: ConfigSaveInput) => Promise<string>
 }
 
+/** Where the last save stands: nothing to show, in flight, just saved, or refused with the server's reason. */
+type SaveState = Data.TaggedEnum<{
+  Idle: {}
+  Saving: {}
+  Saved: {}
+  Failed: { readonly message: string }
+}>
+
+/** Constructors and guards for {@link SaveState}. */
+const SaveState = Data.taggedEnum<SaveState>()
+const isSaving = SaveState.$is("Saving")
+const isSaved = SaveState.$is("Saved")
+
 /** Sandbox settings editor with its query and mutation boundaries made explicit. */
 export function SettingsSandboxView({ config, renderConfigUnavailable, saveConfig }: SettingsSandboxViewProps) {
   type ConfigValue = Extract<typeof config, { readonly _tag: "Success" }>["value"]
   const configRef = useRef<ConfigValue | null>(null)
   const [local, setLocal] = useState<SandboxSettings | null>(null)
   const [saved, setSaved] = useState<SandboxSettings | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [saveSucceeded, setSaveSucceeded] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [save, setSave] = useState<SaveState>(SaveState.Idle())
   const savedNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(
@@ -59,17 +70,15 @@ export function SettingsSandboxView({ config, renderConfigUnavailable, saveConfi
   )
 
   const update = useCallback((patch: Partial<SandboxSettings>) => {
-    setSaveSucceeded(false)
-    setSaveError(null)
+    // An edit clears a finished save's notice; a save still in flight keeps showing until it ends.
+    setSave((current) => (isSaving(current) ? current : SaveState.Idle()))
     setLocal((prev) => (prev !== null ? { ...prev, ...patch } : prev))
   }, [])
 
   const handleSave = useCallback(async () => {
     const data = configRef.current
     if (data === null || local === null) return
-    setSaving(true)
-    setSaveSucceeded(false)
-    setSaveError(null)
+    setSave(SaveState.Saving())
     try {
       await saveConfig({
         payload: {
@@ -85,13 +94,17 @@ export function SettingsSandboxView({ config, renderConfigUnavailable, saveConfi
         }
       })
       setSaved(local)
-      setSaveSucceeded(true)
+      setSave(SaveState.Saved())
       if (savedNoticeTimer.current !== null) clearTimeout(savedNoticeTimer.current)
-      savedNoticeTimer.current = setTimeout(() => setSaveSucceeded(false), 600)
+      // The notice fades only if nothing replaced it: a save started meanwhile keeps showing as saving.
+      savedNoticeTimer.current = setTimeout(
+        () => setSave((current) => (isSaved(current) ? SaveState.Idle() : current)),
+        600
+      )
     } catch (error) {
-      setSaveError(Predicate.isError(error) ? error.message : "Failed to save sandbox settings")
-    } finally {
-      setSaving(false)
+      setSave(
+        SaveState.Failed({ message: Predicate.isError(error) ? error.message : "Failed to save sandbox settings" })
+      )
     }
   }, [saveConfig, local])
 
@@ -103,24 +116,30 @@ export function SettingsSandboxView({ config, renderConfigUnavailable, saveConfi
           <p className="text-sm text-muted-foreground">Docker sandbox defaults for code review environments</p>
         </div>
         {local && (
-          <Button size="sm" className="h-8 gap-1.5 px-3" disabled={!dirty || saving} onClick={handleSave}>
-            {saving ? (
-              "Saving…"
-            ) : saveSucceeded ? (
-              <>
-                <CheckIcon className="size-3.5" /> Saved
-              </>
-            ) : (
-              "Save"
-            )}
+          <Button size="sm" className="h-8 gap-1.5 px-3" disabled={!dirty || isSaving(save)} onClick={handleSave}>
+            {SaveState.$match(save, {
+              Idle: () => "Save",
+              Saving: () => "Saving…",
+              Saved: () => (
+                <>
+                  <CheckIcon className="size-3.5" /> Saved
+                </>
+              ),
+              Failed: () => "Save"
+            })}
           </Button>
         )}
       </div>
-      {saveError !== null && (
-        <p role="alert" className="text-sm text-destructive">
-          {saveError}
-        </p>
-      )}
+      {SaveState.$match(save, {
+        Idle: () => null,
+        Saving: () => null,
+        Saved: () => null,
+        Failed: ({ message }) => (
+          <p role="alert" className="text-sm text-destructive">
+            {message}
+          </p>
+        )
+      })}
       <Separator />
       {AsyncResult.builder(config)
         .onInitialOrWaiting(() => <p className="text-sm text-muted-foreground">Loading...</p>)
