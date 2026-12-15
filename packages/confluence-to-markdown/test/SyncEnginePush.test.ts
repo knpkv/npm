@@ -16,6 +16,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import * as NodePath from "@effect/platform-node/NodePath"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import * as Ref from "effect/Ref"
@@ -96,6 +97,9 @@ const TestLayer = (params: {
   readonly deleteStatus: number
   readonly remoteAdfAfterWrite: string | undefined
   readonly writtenFrontMatter: Ref.Ref<ReadonlyArray<PageFrontMatter>>
+  readonly creates: Ref.Ref<number>
+  readonly newPage: boolean
+  readonly gitInitialized: boolean
 }) => {
   const filePath = params.filePath
   // Reads before the write see the stored body; reads after it see what
@@ -141,6 +145,7 @@ const TestLayer = (params: {
           Effect.as(remotePage(params.remoteAdfAfterWrite ?? params.remoteAdf))
         ),
       deletePage,
+      createPage: () => Ref.update(params.creates, (n) => n + 1).pipe(Effect.as(remotePage(SAFE_REMOTE_ADF))),
       getPageAttachments: () => Effect.succeed([]),
       setEditorVersion: () => Effect.void
     })
@@ -153,10 +158,10 @@ const TestLayer = (params: {
       readMarkdownFile: () =>
         Effect.succeed({
           path: filePath,
-          frontMatter: frontMatter(params.localContentHash),
+          frontMatter: params.newPage ? null : frontMatter(params.localContentHash),
           content: CONTENT,
           contentHash: params.localContentHash,
-          isNew: false
+          isNew: params.newPage
         }),
       exists: () => Effect.succeed(true),
       writeMarkdownFile: (_path, frontMatter) => Ref.update(params.writtenFrontMatter, (all) => [...all, frontMatter]),
@@ -173,7 +178,7 @@ const TestLayer = (params: {
   const GitLayer = Layer.succeed(
     GitService,
     GitService.of({
-      isInitialized: () => Effect.succeed(true),
+      isInitialized: () => Effect.succeed(params.gitInitialized),
       branchExists: () => Effect.succeed(true),
       logRange: () =>
         Effect.succeed([
@@ -223,6 +228,12 @@ const TestLayer = (params: {
     UserCache.of({ get: () => Effect.die("not used"), clear: () => Effect.void })
   )
 
+  // A new page is created from its raw file, front matter included, which push
+  // reads straight from disk rather than through LocalFileSystem.
+  const FileSystemLayer = params.newPage
+    ? FileSystem.layerNoop({ readFileString: () => Effect.succeed(`---\ntitle: Release notes\n---\n${CONTENT}`) })
+    : NodeFileSystem.layer
+
   const ConfigLayer = ConfluenceConfigLayerFromValues({
     rootPageId: PageId("root"),
     baseUrl: "https://example.atlassian.net",
@@ -241,7 +252,7 @@ const TestLayer = (params: {
       UserCacheLayer,
       ConfigLayer,
       NodePath.layer,
-      NodeFileSystem.layer
+      FileSystemLayer
     ))
   )
 }
@@ -255,12 +266,15 @@ const runPush = (params: {
   readonly force?: boolean
   readonly remoteAdfAfterWrite?: string
   readonly dryRun?: boolean
+  readonly newPage?: boolean
+  readonly gitInitialized?: boolean
 }) =>
   Effect.gen(function*() {
     const gitCalls = yield* Ref.make<GitCalls>({ updateBranch: 0, addAll: 0 })
     const updates = yield* Ref.make(0)
     const deleteCalls = yield* Ref.make<DeleteCalls>({ attempted: [], succeeded: [] })
     const writtenFrontMatter = yield* Ref.make<ReadonlyArray<PageFrontMatter>>([])
+    const creates = yield* Ref.make(0)
     const remoteState = params.remoteState ?? (yield* Ref.make<ReadonlySet<string>>(new Set([DELETED_PAGE_ID])))
 
     // SyncEngine derives docsPath from the process cwd, so the fake file has to
@@ -285,7 +299,10 @@ const runPush = (params: {
         deleteCalls,
         deleteStatus: params.deleteStatus ?? 404,
         remoteAdfAfterWrite: params.remoteAdfAfterWrite,
-        writtenFrontMatter
+        writtenFrontMatter,
+        creates,
+        newPage: params.newPage ?? false,
+        gitInitialized: params.gitInitialized ?? true
       }))
     )
 
@@ -293,6 +310,7 @@ const runPush = (params: {
       result,
       git: yield* Ref.get(gitCalls),
       updates: yield* Ref.get(updates),
+      creates: yield* Ref.get(creates),
       deletes: yield* Ref.get(deleteCalls),
       frontMatter: yield* Ref.get(writtenFrontMatter),
       remoteState
@@ -310,7 +328,9 @@ describe("SyncEngine.push (git mode)", () => {
       })
 
       expect(result.errors).toHaveLength(1)
+      expect(result.errors[0]).toContain("Failed to push")
       expect(result.pushed).toBe(0)
+      expect(result.created).toBe(0)
       expect(updates).toBe(0)
       // The commit stays unpushed, so a retry (or --force) still has something
       // to push instead of reporting "Nothing to push".
@@ -324,6 +344,9 @@ describe("SyncEngine.push (git mode)", () => {
       const { git, result } = yield* runPush({ remoteAdf: SAFE_REMOTE_ADF, localContentHash: hash })
 
       expect(result.errors).toEqual([])
+      // An unchanged page is neither pushed nor created.
+      expect(result.pushed).toBe(0)
+      expect(result.created).toBe(0)
       expect(git.updateBranch).toBe(1)
     }))
 
@@ -373,7 +396,40 @@ describe("SyncEngine.push (git mode)", () => {
 
       expect(result.errors).toEqual([])
       expect(result.pushed).toBe(1)
+      expect(result.created).toBe(0)
       expect(updates).toBe(0)
+    }))
+
+  // A page with no pageId yet is a create, in the preview and the real run
+  // alike; counting it as a push would print a different summary for each.
+  it.effect("creates a new page and counts it as created, not pushed", () =>
+    Effect.gen(function*() {
+      const { creates, result, updates } = yield* runPush({
+        remoteAdf: SAFE_REMOTE_ADF,
+        localContentHash: ContentHash("0".repeat(64)),
+        newPage: true
+      })
+
+      expect(result.errors).toEqual([])
+      expect(result.created).toBe(1)
+      expect(result.pushed).toBe(0)
+      expect(creates).toBe(1)
+      expect(updates).toBe(0)
+    }))
+
+  it.effect("--dry-run counts a new page as created without creating it", () =>
+    Effect.gen(function*() {
+      const { creates, result } = yield* runPush({
+        remoteAdf: SAFE_REMOTE_ADF,
+        localContentHash: ContentHash("0".repeat(64)),
+        newPage: true,
+        dryRun: true
+      })
+
+      expect(result.errors).toEqual([])
+      expect(result.created).toBe(1)
+      expect(result.pushed).toBe(0)
+      expect(creates).toBe(0)
     }))
 
   // Deletions come from the origin/confluence↔HEAD diff, not from the files
@@ -407,6 +463,9 @@ describe("SyncEngine.push (git mode)", () => {
       })
 
       expect(result.deleted).toBe(0)
+      // An unchanged page previews as nothing to write.
+      expect(result.pushed).toBe(0)
+      expect(result.created).toBe(0)
     }))
 
   // --force degrades the unsafe nodes, so the page Confluence ends up holding
@@ -494,5 +553,48 @@ describe("SyncEngine.push (git mode)", () => {
       expect(result.errors).toHaveLength(1)
       expect(result.errors[0]).toContain(DELETED_PAGE_ID)
       expect(git.updateBranch).toBe(0)
+    }))
+})
+
+// Without git, push writes every file's current content and keeps no branch.
+describe("SyncEngine.push (without git)", () => {
+  it.effect("pushes a changed page and counts it as pushed", () =>
+    Effect.gen(function*() {
+      const { result, updates } = yield* runPush({
+        remoteAdf: SAFE_REMOTE_ADF,
+        localContentHash: ContentHash("0".repeat(64)),
+        gitInitialized: false
+      })
+
+      expect(result).toEqual({ pushed: 1, created: 0, deleted: 0, skipped: 0, errors: [] })
+      expect(updates).toBe(1)
+    }))
+
+  it.effect("creates a new page and counts it as created", () =>
+    Effect.gen(function*() {
+      const { creates, result } = yield* runPush({
+        remoteAdf: SAFE_REMOTE_ADF,
+        localContentHash: ContentHash("0".repeat(64)),
+        newPage: true,
+        gitInitialized: false
+      })
+
+      expect(result).toEqual({ pushed: 0, created: 1, deleted: 0, skipped: 0, errors: [] })
+      expect(creates).toBe(1)
+    }))
+
+  it.effect("reports a refused page as an error, neither pushed nor created", () =>
+    Effect.gen(function*() {
+      const { result, updates } = yield* runPush({
+        remoteAdf: UNSAFE_REMOTE_ADF,
+        localContentHash: ContentHash("0".repeat(64)),
+        gitInitialized: false
+      })
+
+      expect(result.pushed).toBe(0)
+      expect(result.created).toBe(0)
+      expect(result.errors).toHaveLength(1)
+      expect(result.errors[0]).toMatch(/^Failed: /)
+      expect(updates).toBe(0)
     }))
 })
