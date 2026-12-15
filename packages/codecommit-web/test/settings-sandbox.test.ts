@@ -13,6 +13,7 @@ import { InvalidSettingsApiError } from "../src/server/Api.js"
 
 const digestImage = "codercom/code-server@sha256:b88ed46a6ace76a0294a17a24f39aa88032ed0a3692c3d8ab5433b47ab57ccbf"
 const alternateDigestImage = `codercom/code-server@sha256:${"a".repeat(64)}`
+const thirdDigestImage = `codercom/code-server@sha256:${"b".repeat(64)}`
 Object.assign(window, { IS_REACT_ACT_ENVIRONMENT: true })
 const config = {
   accounts: [],
@@ -191,9 +192,14 @@ describe("SettingsSandbox", () => {
       expect(imageInput).not.toBeNull()
       expect(saveButton).not.toBeNull()
       if (imageInput === null || saveButton === null) return
-      const finishSave = () => {
+      // Makes the next save wait until `finish` is called.
+      const armSave = () => {
         let resolve: (value: "saved") => void = () => undefined
-        saveConfig.mockReturnValueOnce(new Promise((done) => (resolve = done)))
+        saveConfig.mockReturnValueOnce(
+          new Promise((done) => {
+            resolve = done
+          })
+        )
         return {
           finish: () =>
             act(async () => {
@@ -205,20 +211,24 @@ describe("SettingsSandbox", () => {
       const fade = () => act(async () => vi.advanceTimersByTime(600))
 
       await changeInput(imageInput, alternateDigestImage)
-      const first = finishSave()
+      const first = armSave()
       await act(async () => saveButton.click())
       expect(saveButton.textContent).toBe("Saving…")
       expect(saveButton.disabled).toBe(true)
 
-      await changeInput(imageInput, digestImage)
+      // A third image keeps the form dirty, so only the save in flight disables the button.
+      await changeInput(imageInput, thirdDigestImage)
       expect(saveButton.textContent).toBe("Saving…")
       expect(saveButton.disabled).toBe(true)
 
       await first.finish()
       expect(saveButton.textContent).toContain("Saved")
+      // An edit clears the notice; the first fade is still pending.
+      await changeInput(imageInput, `codercom/code-server@sha256:${"c".repeat(64)}`)
+      expect(saveButton.textContent).toBe("Save")
 
       // A second save started before the first notice fades is still in flight when the timer fires.
-      const second = finishSave()
+      const second = armSave()
       await act(async () => saveButton.click())
       await fade()
       expect(saveButton.textContent).toBe("Saving…")
