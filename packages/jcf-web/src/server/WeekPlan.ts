@@ -81,7 +81,8 @@ export interface HeldPlan {
 
 /**
  * Which plan a read fills: the week, the providers it reads, and the one day of a day run (absent
- * for a whole week). Re-reading a slot replaces its plan.
+ * for a whole week). Re-reading a slot replaces its plan, except that a read without a session scan
+ * never replaces one with a scan.
  */
 export const sameSlot = (
   a: { readonly monday: string; readonly scope: WeekScopeName; readonly day?: string | undefined },

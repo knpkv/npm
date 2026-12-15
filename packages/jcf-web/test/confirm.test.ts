@@ -1048,6 +1048,67 @@ it.effect("keeps an unconsumed block at zero after a provider-only reread", () =
     })
   }))
 
+it.effect("keeps each bound provider scope: the new read's where bound, the held scan's otherwise", () =>
+  Effect.gen(function*() {
+    const fake = makeFakeHeadless(baseOptions())
+    const retained = yield* Effect.gen(function*() {
+      const plans = yield* WeekPlans
+      yield* plans.keep(
+        { ...(yield* readPlan), boundScopes: { clockify: "workspace-a", jira: "site-b" } },
+        yield* plans.readGeneration
+      )
+      return yield* plans.keep(
+        { ...(yield* readJiraOnlyPlan), boundScopes: { clockify: null, jira: "site-c" } },
+        yield* plans.readGeneration
+      )
+    }).pipe(
+      Effect.provide(weekPlansLayer.pipe(Layer.provideMerge(fake.layer), Layer.provideMerge(NodeCrypto.layer)))
+    )
+
+    expect(retained.boundScopes).toEqual({ clockify: "workspace-a", jira: "site-c" })
+  }))
+
+it.effect("keeps a read without a session scan when only another week has one", () =>
+  Effect.gen(function*() {
+    const fake = makeFakeHeadless(baseOptions())
+    const kept = yield* Effect.gen(function*() {
+      const plans = yield* WeekPlans
+      const scanned = yield* readPlan
+      yield* plans.keep(scanned, yield* plans.readGeneration)
+      const recordedOnly: HeldPlan = {
+        ...scanned,
+        planId: "plan-recorded",
+        plan: { ...scanned.plan, monday: "2020-01-06", sessionScanAvailable: false }
+      }
+      return yield* plans.keep(recordedOnly, yield* plans.readGeneration)
+    }).pipe(
+      Effect.provide(weekPlansLayer.pipe(Layer.provideMerge(fake.layer), Layer.provideMerge(NodeCrypto.layer)))
+    )
+
+    expect(kept.planId).toBe("plan-recorded")
+  }))
+
+it.effect("replaces a re-read week rather than pushing other weeks out of the window", () =>
+  Effect.gen(function*() {
+    const fake = makeFakeHeadless(baseOptions())
+    const otherWeek = yield* Effect.gen(function*() {
+      const plans = yield* WeekPlans
+      const scanned = yield* readPlan
+      yield* plans.keep(
+        { ...scanned, planId: "plan-other-week", plan: { ...scanned.plan, monday: "2020-01-06" } },
+        yield* plans.readGeneration
+      )
+      for (const reread of [1, 2, 3, 4, 5, 6]) {
+        yield* plans.keep({ ...scanned, planId: `plan-reread-${reread}` }, yield* plans.readGeneration)
+      }
+      return yield* plans.forWeek("2020-01-06", scanned.plan.scope, undefined)
+    }).pipe(
+      Effect.provide(weekPlansLayer.pipe(Layer.provideMerge(fake.layer), Layer.provideMerge(NodeCrypto.layer)))
+    )
+
+    expect(otherWeek?.planId).toBe("plan-other-week")
+  }))
+
 it.effect("updates the freshly read provider without losing retained consumption", () =>
   Effect.gen(function*() {
     const fake = makeFakeHeadless(baseOptions())

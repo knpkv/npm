@@ -395,9 +395,7 @@ export const layer = Layer.effect(
               // Re-reading the same week (or the same day run) replaces its plan rather than filling the
               // window with copies. A day run and its week are held side by side.
               ...held.filter(({ plan: existing }) =>
-                existing.planId !== plan.planId &&
-                (existing.plan.monday !== plan.plan.monday || existing.plan.scope !== plan.plan.scope ||
-                  existing.plan.day !== plan.plan.day)
+                existing.planId !== plan.planId && !sameSlot(existing.plan, plan.plan)
               )
             ].slice(0, RETAINED_PLANS)
           ]

@@ -9,6 +9,10 @@ describe("sameSlot", () => {
     expect(sameSlot({ ...week, day: "2026-10-06" }, { ...week, day: "2026-10-06" })).toBe(true)
   })
 
+  it("treats a whole week with no day key like one whose day is undefined", () => {
+    expect(sameSlot({ monday: week.monday, scope: week.scope }, week)).toBe(true)
+  })
+
   it.each(
     [
       ["another week", { ...week, monday: "2026-10-12" }],
