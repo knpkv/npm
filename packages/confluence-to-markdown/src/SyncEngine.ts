@@ -4,6 +4,7 @@
  * @module
  */
 import * as Context from "effect/Context"
+import * as Data from "effect/Data"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
@@ -128,6 +129,25 @@ type SyncError =
   | RoundTripUnsafeError
 
 const syncErrorMessage = (error: SyncError): string => `${error._tag}: ${String(error.message)}`
+
+/**
+ * What pushing one file did to Confluence, or would do in a dry run. A file
+ * is exactly one of these, so the summary counts each of them once.
+ */
+type PushOutcome = Data.TaggedEnum<{
+  Unchanged: {}
+  Updated: {}
+  Created: {}
+  Failed: { readonly message: string }
+}>
+const PushOutcome = Data.taggedEnum<PushOutcome>()
+
+/** The push summary's counts: updated pages are `pushed`, failures their messages in order. */
+const tallyOutcomes = (outcomes: ReadonlyArray<PushOutcome>) => ({
+  pushed: outcomes.filter(PushOutcome.$is("Updated")).length,
+  created: outcomes.filter(PushOutcome.$is("Created")).length,
+  errors: outcomes.filter(PushOutcome.$is("Failed")).map((outcome) => outcome.message)
+})
 
 /**
  * Whether a failed deletion means the page is already gone.
@@ -880,17 +900,17 @@ export const layer: Layer.Layer<
     const previewFile = (
       filePath: string,
       force: boolean
-    ): Effect.Effect<{ readonly pushed: boolean; readonly created: boolean }, SyncError> =>
+    ): Effect.Effect<PushOutcome, SyncError> =>
       Effect.gen(function*() {
         const localFile = yield* localFs.readMarkdownFile(filePath)
         // A new page has nothing live to compare against yet. It is reported the
         // way `pushFile` reports it — as a create, not a push — or the preview
         // and the real run print different counts for the same workspace.
-        if (localFile.isNew || !localFile.frontMatter) return { pushed: false, created: true }
+        if (localFile.isNew || localFile.frontMatter === null) return PushOutcome.Created()
 
         const fm = localFile.frontMatter
         const currentHash = yield* computeHash(localFile.content).pipe(Effect.provide(HashServiceLive))
-        if (currentHash === fm.contentHash) return { pushed: false, created: false }
+        if (currentHash === fm.contentHash) return PushOutcome.Unchanged()
 
         const remotePage = yield* client.getPage(fm.pageId)
         const hydratedContent = yield* hydrateMarkdownForFile(filePath, localFile.content)
@@ -904,30 +924,18 @@ export const layer: Layer.Layer<
           force
         })
 
-        return { pushed: true, created: false }
+        return PushOutcome.Updated()
       })
 
     const previewAll = (files: ReadonlyArray<string>, force: boolean) =>
-      Effect.gen(function*() {
-        const errors: Array<string> = []
-        let pushed = 0
-        let created = 0
-        for (const filePath of files) {
-          const result = yield* previewFile(filePath, force).pipe(
-            Effect.catch((error) =>
-              Effect.succeed({
-                pushed: false,
-                created: false,
-                error: `Would fail to push ${filePath}: ${syncErrorMessage(error)}`
-              })
+      Effect.forEach(files, (filePath) =>
+        previewFile(filePath, force).pipe(
+          Effect.catch((error) =>
+            Effect.succeed(
+              PushOutcome.Failed({ message: `Would fail to push ${filePath}: ${syncErrorMessage(error)}` })
             )
           )
-          if ("error" in result && result.error !== undefined) errors.push(result.error)
-          if (result.pushed) pushed++
-          if (result.created) created++
-        }
-        return { pushed, created, errors }
-      })
+        )).pipe(Effect.map(tallyOutcomes))
 
     /**
      * Push a single file's content to Confluence.
@@ -939,10 +947,7 @@ export const layer: Layer.Layer<
       spaceId: string,
       pageIdMap: Map<string, string>,
       force: boolean
-    ): Effect.Effect<
-      { pushed: boolean; created: boolean; newPageId?: string; error?: string },
-      SyncError
-    > =>
+    ): Effect.Effect<PushOutcome, SyncError> =>
       Effect.gen(function*() {
         const localFile = yield* localFs.readMarkdownFile(filePath)
 
@@ -1013,14 +1018,14 @@ export const layer: Layer.Layer<
           const key = relativePath.replace(/\.md$/, "")
           pageIdMap.set(key, createdPage.id)
 
-          return { pushed: false, created: true, newPageId: createdPage.id }
+          return PushOutcome.Created()
         }
 
         const fm = localFile.frontMatter
         const currentHash = yield* computeHash(localFile.content).pipe(Effect.provide(HashServiceLive))
 
         if (currentHash === fm.contentHash) {
-          return { pushed: false, created: false }
+          return PushOutcome.Unchanged()
         }
 
         // Fetch current version to avoid conflicts
@@ -1081,7 +1086,7 @@ export const layer: Layer.Layer<
         }
         yield* writePreparedMarkdownWithAdfMetadata(filePath, newFrontMatter, preparedCanonicalMarkdown)
 
-        return { pushed: true, created: false }
+        return PushOutcome.Updated()
       })
 
     /**
@@ -1218,10 +1223,6 @@ export const layer: Layer.Layer<
 
         if (!gitInitialized) {
           // Non-git mode: just push current content
-          let pushed = 0
-          let created = 0
-          const errors: Array<string> = []
-
           if (options.dryRun) {
             const preview = yield* previewAll(sortedFiles, options.force ?? false)
             return {
@@ -1233,8 +1234,9 @@ export const layer: Layer.Layer<
             }
           }
 
-          for (const filePath of sortedFiles) {
-            const result = yield* pushFile(
+          // One file at a time, in depth order: see the git-mode loop below.
+          const outcomes = yield* Effect.forEach(sortedFiles, (filePath) =>
+            pushFile(
               filePath,
               options.message ?? "Updated via confluence-to-markdown",
               spaceId,
@@ -1242,27 +1244,17 @@ export const layer: Layer.Layer<
               options.force ?? false
             ).pipe(
               Effect.catch((error) =>
-                Effect.succeed({
-                  pushed: false,
-                  created: false,
-                  error: `Failed: ${syncErrorMessage(error)}`
-                })
+                Effect.succeed(PushOutcome.Failed({ message: `Failed: ${syncErrorMessage(error)}` }))
               )
-            )
-            if (result.error) errors.push(result.error)
-            if (result.pushed) pushed++
-            if (result.created) created++
-          }
+            ))
 
-          return { pushed, created, deleted: 0, skipped: 0, errors }
+          return { ...tallyOutcomes(outcomes), deleted: 0, skipped: 0 }
         }
 
         // Git mode: push current HEAD state to Confluence
         // For simplicity, we push the final state as a single Confluence version
         // with the most recent commit message
-        const errors: Array<string> = []
-        let pushed = 0
-        let created = 0
+        const deleteErrors: Array<string> = []
         let deleted = 0
 
         // Get the most recent unpushed commit message for the revision
@@ -1312,27 +1304,25 @@ export const layer: Layer.Layer<
                   `Page ${pending.pageId} (${pending.path}) was already gone; treating the deletion as applied.`
                 )),
               Effect.catch((error) => {
-                errors.push(`Failed to delete page ${pending.pageId}: ${error.message}`)
+                deleteErrors.push(`Failed to delete page ${pending.pageId}: ${error.message}`)
                 return Effect.void
               })
             )
           }
         }
 
-        for (const filePath of sortedFiles) {
-          const result = yield* pushFile(filePath, revisionMessage, spaceId, pageIdMap, options.force ?? false).pipe(
+        // One file at a time, in depth order: pushFile records each created page in
+        // pageIdMap, which a child page reads to find its parent.
+        const outcomes = yield* Effect.forEach(sortedFiles, (filePath) =>
+          pushFile(filePath, revisionMessage, spaceId, pageIdMap, options.force ?? false).pipe(
             Effect.catch((error) =>
-              Effect.succeed({
-                pushed: false,
-                created: false,
-                error: `Failed to push ${filePath}: ${syncErrorMessage(error)}`
-              })
+              Effect.succeed(
+                PushOutcome.Failed({ message: `Failed to push ${filePath}: ${syncErrorMessage(error)}` })
+              )
             )
-          )
-          if (result.error) errors.push(result.error)
-          if (result.pushed) pushed++
-          if (result.created) created++
-        }
+          ))
+        const { created, errors: pushErrors, pushed } = tallyOutcomes(outcomes)
+        const errors = [...deleteErrors, ...pushErrors]
 
         // Amend the last commit with canonical content
         yield* git.addAll()
