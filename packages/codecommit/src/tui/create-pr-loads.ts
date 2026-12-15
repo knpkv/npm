@@ -22,15 +22,17 @@ export const listedBranches = (list: BranchList): ReadonlyArray<string> =>
   BranchList.$is("Loaded")(list) ? list.branches : noBranches
 
 /**
- * Applies a branch request result to the list. An initial result keeps the
- * list as it is; any other result loads its branches, or none when it has no
- * value.
+ * Applies a branch request result to the list. An initial or waiting result
+ * keeps the list as it is: a new request first reports the previous
+ * repository's branches as waiting, and those must not be offered for the
+ * repository just picked. A settled result loads its branches, or none when it
+ * has no value.
  */
 export const settleBranchList = <E>(
   list: BranchList,
   result: AsyncResult.AsyncResult<ReadonlyArray<string>, E>
 ): BranchList =>
-  AsyncResult.isInitial(result)
+  AsyncResult.isInitial(result) || AsyncResult.isWaiting(result)
     ? list
     : BranchList.Loaded({ branches: AsyncResult.getOrElse(result, (): ReadonlyArray<string> => []) })
 

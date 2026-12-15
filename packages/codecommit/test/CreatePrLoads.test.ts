@@ -30,10 +30,14 @@ describe("create-PR branch list", () => {
     expect(listedBranches(list)).toEqual(["main", "feature"])
   })
 
-  it("loads the branches a refetching request still holds", () => {
-    expect(settleBranchList(BranchList.Loading(), AsyncResult.success(["previous"], { waiting: true }))).toEqual(
-      BranchList.Loaded({ branches: ["previous"] })
-    )
+  it("keeps loading while a new repository's request still holds the previous repository's branches", () => {
+    const loading = BranchList.Loading()
+    expect(settleBranchList(loading, AsyncResult.success(["previous"], { waiting: true }))).toBe(loading)
+  })
+
+  it("keeps loading while the first request is in flight", () => {
+    const loading = BranchList.Loading()
+    expect(settleBranchList(loading, AsyncResult.initial(true))).toBe(loading)
   })
 
   it("loads no branches from a failed request", () => {
