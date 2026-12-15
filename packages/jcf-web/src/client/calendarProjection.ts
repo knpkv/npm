@@ -32,7 +32,7 @@ export const defaultCalendarLayers: CalendarLayers = {
 }
 
 /** Whether blocks of one kind are drawn: a provider's saved entries, or suggestions with or without overlap. */
-export const showsLayer = (layers: CalendarLayers, layer: "jira" | "clockify" | "available" | "overlapping") =>
+export const showsLayer = (layers: CalendarLayers, layer: Exclude<LayerChoice, "all">) =>
   layer === "jira" || layer === "clockify"
     ? layers[layer]
     : layers.suggestions === "all" || layers.suggestions === layer
