@@ -791,6 +791,32 @@ testLayer(NodeServices.layer, { excludeTestServices: true })("relay", (it) => {
         expect(fromOther).toMatchObject([{ _tag: "RelayDecisionNotPending", state: { _tag: "Unknown" } }])
         expect(commentCalls).toEqual([])
       }).pipe(Effect.scoped))
+
+    // Both sessions exist and both wait: another session's dock neither sees this card nor answers it.
+    it.effect("keeps a waiting confirmation to its own session while another session waits too", () =>
+      Effect.gen(function*() {
+        commentCalls.length = 0
+        const store = yield* tempStore
+        const model = toolThenAnswer("post_comment", { pr: "42", body: "LGTM" })
+        const relay = yield* relayIn(harnessLayer(model.layer, store))
+        const otherPr = ObjectRef.make({ product: "codecommit", kind: "pull-request", id: "acct/repo/43" })
+        const untilAsked = (ref: ObjectRef) =>
+          relay.events(ref).pipe(Stream.takeUntil((event) => event._tag === "ConfirmationRequired"))
+        const own = yield* sendAndCollect(untilAsked(pr), relay.send(pr, "Comment LGTM", "req-own"))
+        const ownCall = own.find((event) => event._tag === "ConfirmationRequired")?.call ?? ""
+        const other = yield* sendAndCollect(
+          untilAsked(otherPr),
+          relay.send(otherPr, "Comment LGTM", "req-other")
+        )
+        const shownToOther = other.flatMap((event) => (event._tag === "ConfirmationRequired" ? [event.call] : []))
+        expect(shownToOther).toHaveLength(1)
+        expect(shownToOther).not.toContain(ownCall)
+        const refused = yield* relay.decide(otherPr, ownCall, true).pipe(Effect.flip)
+        expect(refused).toMatchObject({ _tag: "RelayDecisionNotPending", state: { _tag: "Unknown" } })
+        yield* relay.decide(pr, ownCall, false)
+        yield* relay.decide(otherPr, shownToOther[0] ?? "", false)
+        expect(commentCalls).toEqual([])
+      }).pipe(Effect.scoped))
   })
 
   describe("backends", () => {
