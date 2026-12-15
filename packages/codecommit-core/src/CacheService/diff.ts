@@ -15,7 +15,7 @@
  *
  * @module
  */
-import type { ApprovalRule, CommentThread, PRCommentLocation } from "../Domain.js"
+import type { ApprovalRule, CommentThread, PRCommentLocation, PullRequestStatus } from "../Domain.js"
 
 export interface NewNotification {
   readonly pullRequestId: string
@@ -35,7 +35,7 @@ export interface DiffablePR {
   readonly repositoryName: string
   readonly accountProfile: string
   readonly accountRegion?: string
-  readonly status: string
+  readonly status: PullRequestStatus
   readonly isApproved: boolean | number
   /** Set (non-null) when the approval evaluation failed: `isApproved` is then only the last known value. */
   readonly approvalUnknownReason?: string | null | undefined
