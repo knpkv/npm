@@ -10,8 +10,16 @@ import { appStateAtom } from "../atoms/app.js"
 import { creatingPrAtom } from "../atoms/ui.js"
 import { useDialog } from "../context/dialog.js"
 import { useTheme } from "../context/theme.js"
+import {
+  BranchList,
+  listedBranches,
+  scannedTemplates,
+  settleBranchList,
+  settleTemplateScan,
+  TemplateScan
+} from "../create-pr-loads.js"
 import { textFromKeyboardKey } from "../keyboard-text.js"
-import { getCurrentBranch, type PRTemplate, scanPRTemplates } from "../utils/prTemplates.js"
+import { getCurrentBranch, scanPRTemplates } from "../utils/prTemplates.js"
 
 type Step = "repo" | "source" | "dest" | "template" | "details" | "preview"
 
@@ -45,9 +53,8 @@ export function DialogCreatePR() {
   // Form state
   const [selectedRepo, setSelectedRepo] = useState<RepoOption | null>(null)
   const [repoFilter, setRepoFilter] = useState("")
-  const [branches, setBranches] = useState<Array<string>>([])
+  const [branchList, setBranchList] = useState<BranchList>(BranchList.Loaded({ branches: [] }))
   const [branchFilter, setBranchFilter] = useState("")
-  const [branchesLoading, setBranchesLoading] = useState(false)
   const [sourceBranch, setSourceBranch] = useState("")
   const [destBranch, setDestBranch] = useState("")
   const [currentGitBranch, setCurrentGitBranch] = useState("")
@@ -56,8 +63,9 @@ export function DialogCreatePR() {
   const [focusedField, setFocusedField] = useState<"title" | "desc">("title")
 
   // Template state
-  const [templates, setTemplates] = useState<Array<PRTemplate>>([])
-  const [templatesLoaded, setTemplatesLoaded] = useState(false)
+  const [templateScan, setTemplateScan] = useState<TemplateScan>(TemplateScan.Scanning())
+  const branches = listedBranches(branchList)
+  const templates = scannedTemplates(templateScan)
 
   // Get unique repos from PRs
   const repos = useMemo(() => {
@@ -93,20 +101,13 @@ export function DialogCreatePR() {
       .then(setCurrentGitBranch)
       .catch(() => setCurrentGitBranch(""))
 
-    Effect.runPromise(scanPRTemplates)
-      .then((t) => {
-        setTemplates(t)
-        setTemplatesLoaded(true)
-      })
-      .catch(() => setTemplatesLoaded(true))
+    // An exit never rejects: a failed scan settles to no templates.
+    void Effect.runPromise(Effect.exit(scanPRTemplates)).then((exit) => setTemplateScan(settleTemplateScan(exit)))
   }, [])
 
   // Update branches when result changes
   useEffect(() => {
-    if (AsyncResult.isInitial(branchesResult)) return
-    const value = AsyncResult.getOrElse(branchesResult, () => [])
-    setBranches(value)
-    setBranchesLoading(false)
+    setBranchList((list) => settleBranchList(list, branchesResult))
   }, [branchesResult])
 
   // Scroll management
@@ -143,10 +144,10 @@ export function DialogCreatePR() {
   }
 
   // Find default branch (main or master)
-  const findDefaultBranch = (branchList: Array<string>) => {
-    if (branchList.includes("main")) return "main"
-    if (branchList.includes("master")) return "master"
-    return branchList[0] ?? ""
+  const findDefaultBranch = (names: ReadonlyArray<string>) => {
+    if (names.includes("main")) return "main"
+    if (names.includes("master")) return "master"
+    return names[0] ?? ""
   }
 
   useKeyboard((key: { name: string; char?: string; shift?: boolean }) => {
@@ -183,8 +184,7 @@ export function DialogCreatePR() {
         if (repo) {
           setSelectedRepo(repo)
           setRepoFilter("")
-          setBranchesLoading(true)
-          setBranches([])
+          setBranchList(BranchList.Loading())
           fetchBranches({ repositoryName: repo.name, account: repo.account })
           setStep("source")
           setSelectedIndex(0)
@@ -204,7 +204,7 @@ export function DialogCreatePR() {
 
     // Step: Source branch selection
     if (step === "source") {
-      if (branchesLoading) return
+      if (BranchList.$is("Loading")(branchList)) return
       if (key.name === "down") {
         setSelectedIndex((i) => Math.min(i + 1, filteredBranches.length - 1))
       } else if (key.name === "up") {
@@ -437,7 +437,7 @@ export function DialogCreatePR() {
             <text fg={theme.primary}>|</text>
             <text fg={theme.textMuted}>{` (${filteredBranches.length}/${branches.length})`}</text>
           </box>
-          {branchesLoading ? (
+          {BranchList.$is("Loading")(branchList) ? (
             <box style={{ height: 1, paddingLeft: 1 }}>
               <text fg={theme.textMuted}>Loading branches...</text>
             </box>
@@ -470,7 +470,7 @@ export function DialogCreatePR() {
 
       {step === "template" && (
         <scrollbox ref={scrollRef} style={{ flexGrow: 1, width: "100%" }}>
-          {!templatesLoaded ? (
+          {TemplateScan.$is("Scanning")(templateScan) ? (
             <box style={{ height: 1, paddingLeft: 1 }}>
               <text fg={theme.textMuted}>Loading templates...</text>
             </box>

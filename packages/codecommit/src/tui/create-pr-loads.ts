@@ -1,0 +1,57 @@
+import * as Data from "effect/Data"
+import * as Exit from "effect/Exit"
+import * as AsyncResult from "effect/reactivity/AsyncResult"
+import type { PRTemplate } from "./utils/prTemplates.js"
+
+/**
+ * The create-PR dialog's branch list: loading after a repository is picked,
+ * loaded once the branch request settles. The dialog starts as an empty
+ * loaded list.
+ */
+export type BranchList = Data.TaggedEnum<{
+  Loading: {}
+  Loaded: { readonly branches: ReadonlyArray<string> }
+}>
+
+export const BranchList = Data.taggedEnum<BranchList>()
+
+/** One empty list, so a loading dialog hands its memos the same value every render. */
+const noBranches: ReadonlyArray<string> = []
+
+/** The branches to list and count: none while loading. */
+export const listedBranches = (list: BranchList): ReadonlyArray<string> =>
+  BranchList.$is("Loaded")(list) ? list.branches : noBranches
+
+/**
+ * Applies a branch request result to the list. An initial result keeps the
+ * list as it is; any other result loads its branches. A failed request loads
+ * the branches it last held, or none when it never held any.
+ */
+export const settleBranchList = <E>(
+  list: BranchList,
+  result: AsyncResult.AsyncResult<ReadonlyArray<string>, E>
+): BranchList =>
+  AsyncResult.isInitial(result)
+    ? list
+    : BranchList.Loaded({ branches: AsyncResult.getOrElse(result, (): ReadonlyArray<string> => []) })
+
+/**
+ * The create-PR dialog's `.prs/*.md` templates: scanning on open, then
+ * scanned. A failed scan counts as scanned with no templates.
+ */
+export type TemplateScan = Data.TaggedEnum<{
+  Scanning: {}
+  Scanned: { readonly templates: ReadonlyArray<PRTemplate> }
+}>
+
+export const TemplateScan = Data.taggedEnum<TemplateScan>()
+
+const noTemplates: ReadonlyArray<PRTemplate> = []
+
+/** Applies a finished scan: its templates, or none when the scan failed. */
+export const settleTemplateScan = <E>(exit: Exit.Exit<ReadonlyArray<PRTemplate>, E>): TemplateScan =>
+  TemplateScan.Scanned({ templates: Exit.isSuccess(exit) ? exit.value : noTemplates })
+
+/** The templates to offer: none while scanning. */
+export const scannedTemplates = (scan: TemplateScan): ReadonlyArray<PRTemplate> =>
+  TemplateScan.$is("Scanned")(scan) ? scan.templates : noTemplates
