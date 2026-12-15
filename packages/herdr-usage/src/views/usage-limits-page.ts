@@ -9,6 +9,7 @@
 import {
   type Agent,
   agentName,
+  isWholeAgentFailure,
   type LimitSnapshot,
   summarizeLimits,
   type UnknownReason,
@@ -288,9 +289,10 @@ const unreadable = (
   agentProblem: string | undefined
 ): Unreadable => {
   const own = latest.filter((snapshot) => snapshot.agent === agent)
+  // `windowName` names no window for a whole-agent failure, so the first find sees windows only.
   const reading = (
-    own.find((snapshot) => snapshot.label !== "*" && windowName(snapshot) === primaryWindow[agent]) ??
-      own.find((snapshot) => snapshot.label === "*")
+    own.find((snapshot) => windowName(snapshot) === primaryWindow[agent]) ??
+      own.find(isWholeAgentFailure)
   )?.reading
   if (reading?._tag === "Unknown" && signInReasons.has(reading.reason)) return { _tag: "SignIn" }
   return { _tag: "Cause", words: primary?.problem ?? agentProblem ?? "nothing reported yet" }

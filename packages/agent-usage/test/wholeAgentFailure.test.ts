@@ -14,3 +14,11 @@ describe("isWholeAgentFailure", () => {
     expect(isWholeAgentFailure({ label })).toBe(false)
   })
 })
+
+// Browser bundles such as herdr-usage read limits through `@knpkv/agent-usage/limits`, not the package root.
+describe("the limits entry", () => {
+  it("exports the same source-wide failure rule", async () => {
+    const limits = await import("../src/limits/index.js")
+    expect(limits.isWholeAgentFailure).toBe(isWholeAgentFailure)
+  })
+})
