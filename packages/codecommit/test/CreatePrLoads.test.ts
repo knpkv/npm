@@ -1,10 +1,14 @@
 import { describe, expect, it } from "@effect/vitest"
+import * as Cause from "effect/Cause"
+import * as Exit from "effect/Exit"
+import * as Option from "effect/Option"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import {
   BranchList,
   listedBranches,
   scannedTemplates,
   settleBranchList,
+  settleTemplateScan,
   TemplateScan
 } from "../src/tui/create-pr-loads.js"
 
@@ -36,6 +40,24 @@ describe("create-PR branch list", () => {
     )
   })
 
+  it("keeps a loaded list while a request has not settled", () => {
+    const loaded = BranchList.Loaded({ branches: ["main"] })
+    expect(settleBranchList(loaded, AsyncResult.initial(true))).toBe(loaded)
+  })
+
+  it("replaces a loaded list with a newer request's branches", () => {
+    expect(settleBranchList(BranchList.Loaded({ branches: ["main"] }), AsyncResult.success(["develop"]))).toEqual(
+      BranchList.Loaded({ branches: ["develop"] })
+    )
+  })
+
+  it("loads the branches a failed request last held", () => {
+    const failed = AsyncResult.failure<ReadonlyArray<string>, string>(Cause.fail("boom"), {
+      previousSuccess: Option.some(AsyncResult.success(["previous"]))
+    })
+    expect(settleBranchList(BranchList.Loading(), failed)).toEqual(BranchList.Loaded({ branches: ["previous"] }))
+  })
+
   it("loads no branches from a failed request", () => {
     expect(settleBranchList(BranchList.Loading(), AsyncResult.fail("boom"))).toEqual(
       BranchList.Loaded({ branches: [] })
@@ -46,6 +68,15 @@ describe("create-PR branch list", () => {
 describe("create-PR template scan", () => {
   it("offers no templates while scanning", () => {
     expect(scannedTemplates(TemplateScan.Scanning())).toEqual([])
+  })
+
+  it("settles a finished scan to its templates", () => {
+    expect(settleTemplateScan(Exit.succeed([template]))).toEqual(TemplateScan.Scanned({ templates: [template] }))
+  })
+
+  it("settles a failed scan as scanned with no templates", () => {
+    expect(settleTemplateScan(Exit.fail("unreadable"))).toEqual(TemplateScan.Scanned({ templates: [] }))
+    expect(settleTemplateScan(Exit.die("crashed"))).toEqual(TemplateScan.Scanned({ templates: [] }))
   })
 
   it("offers the scanned templates", () => {

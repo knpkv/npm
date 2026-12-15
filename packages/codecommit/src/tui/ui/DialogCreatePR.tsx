@@ -8,9 +8,16 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { createPrAtom, type CreatePRInput, listBranchesAtom } from "../atoms/actions.js"
 import { appStateAtom } from "../atoms/app.js"
 import { creatingPrAtom } from "../atoms/ui.js"
-import { BranchList, listedBranches, scannedTemplates, settleBranchList, TemplateScan } from "../create-pr-loads.js"
 import { useDialog } from "../context/dialog.js"
 import { useTheme } from "../context/theme.js"
+import {
+  BranchList,
+  listedBranches,
+  scannedTemplates,
+  settleBranchList,
+  settleTemplateScan,
+  TemplateScan
+} from "../create-pr-loads.js"
 import { textFromKeyboardKey } from "../keyboard-text.js"
 import { getCurrentBranch, scanPRTemplates } from "../utils/prTemplates.js"
 
@@ -94,9 +101,8 @@ export function DialogCreatePR() {
       .then(setCurrentGitBranch)
       .catch(() => setCurrentGitBranch(""))
 
-    Effect.runPromise(scanPRTemplates)
-      .then((t) => setTemplateScan(TemplateScan.Scanned({ templates: t })))
-      .catch(() => setTemplateScan(TemplateScan.Scanned({ templates: [] })))
+    // An exit never rejects: a failed scan settles to no templates.
+    void Effect.runPromise(Effect.exit(scanPRTemplates)).then((exit) => setTemplateScan(settleTemplateScan(exit)))
   }, [])
 
   // Update branches when result changes
