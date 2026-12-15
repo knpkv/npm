@@ -166,10 +166,12 @@ is covered. The rule has no package waiver: fix a new hit, do not switch it off.
 A `flatMap` whose callback returns either its own element or `[]` only drops
 elements. The `no-flatmap-to-filter` ast-grep rule rejects that shape, and
 `x === null ? [] : [x]` with its `undefined` and `||` forms: write `filter`, or
-`map` then `filter(Predicate.isNotNull)` and its siblings. A callback that
-narrows and projects in one step, such as `kind === "a" ? [value.a] : []`,
-stays a `flatMap`: `filter` then `map` would need a hand-written type
-predicate, and Effect's `Array.filterMap` takes a `Result`, which reads worse.
+`map` then `filter(Predicate.isNotNull)` and its siblings. It skips a guard
+joined with `&&`, which infers no type predicate, so `filter` would keep the
+wider element type. A callback that narrows and projects in one step, such as
+`kind === "a" ? [value.a] : []`, stays a `flatMap`: `filter` then `map` would
+need a hand-written type predicate, and Effect's `Array.filterMap` takes a
+`Result`, which reads worse.
 
 Control Center public HTTP contracts must use purpose-built canonical wire
 schemas instead of `Schema.NumberFromString`, whose JavaScript coercion accepts

@@ -8,6 +8,8 @@ valid:
     const pairs = entries.flatMap((entry) => entry.id === undefined ? [] : [[entry.id, entry]])
   - |
     const all = groups.flatMap((group) => group.items)
+  - |
+    const ready = jobs.flatMap((job) => job._tag === "Done" && job.ok ? [job] : [])
 invalid:
   - |
     const kept = entries.flatMap((entry) => entry === null ? [] : [entry])
@@ -19,3 +21,11 @@ invalid:
     const ids = entries.flatMap((entry) => entry.id !== undefined ? [entry.id] : [])
   - |
     const decisions = [approvedAt, rejectedAt].flatMap((at) => at === undefined || at === null ? [] : [at])
+  - |
+    const open = entries.flatMap((entry) => entry.closed ? [] : [entry])
+  - |
+    const values = entries.flatMap((entry) => entry.value === undefined ? [] : [entry.value])
+  - |
+    const owners = entries.flatMap((entry) => entry.owner !== null ? [entry.owner] : [])
+  - |
+    const times = entries.flatMap((entry) => entry.at === null || entry.at === undefined ? [] : [entry.at])
