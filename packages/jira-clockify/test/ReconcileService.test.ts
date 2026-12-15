@@ -7,6 +7,7 @@ import {
   isInReadScope,
   localDay,
   parseTicketKey,
+  providerAccountChanged,
   stripTicketPrefix
 } from "../src/services/ReconcileService.js"
 
@@ -330,5 +331,43 @@ describe("isInReadScope", () => {
 
   it("drops every record of a provider that was not read", () => {
     expect(isInReadScope({ provider: "jira", scope: "jira-site" }, { ...scopes, jira: null })).toBe(false)
+  })
+})
+
+describe("providerAccountChanged", () => {
+  const planned = { clockify: "clockify-workspace", jira: "jira-site" }
+  const both = { clockify: true, jira: true }
+
+  it("is a change when a written side now reads under another known account", () => {
+    expect(providerAccountChanged(both, planned, { ...planned, clockify: "other-workspace" })).toBe(true)
+    expect(providerAccountChanged(both, planned, { ...planned, jira: "other-site" })).toBe(true)
+  })
+
+  it("is no change when every written side reads under the same account", () => {
+    expect(providerAccountChanged(both, planned, planned)).toBe(false)
+  })
+
+  // A plan from before scopes were recorded has nothing to compare against.
+  it("is no change when the plan recorded no scopes", () => {
+    expect(providerAccountChanged(both, undefined, { clockify: "other-workspace", jira: "other-site" })).toBe(false)
+  })
+
+  it("ignores a side this write does not touch", () => {
+    const changed = { clockify: "other-workspace", jira: "other-site" }
+    expect(providerAccountChanged({ clockify: false, jira: true }, planned, { ...changed, jira: "jira-site" }))
+      .toBe(false)
+    expect(
+      providerAccountChanged({ clockify: true, jira: false }, planned, { ...changed, clockify: "clockify-workspace" })
+    )
+      .toBe(false)
+  })
+
+  // An account either read could not establish is unknown, not different.
+  it("is no change when either read has no account for a side", () => {
+    expect(providerAccountChanged(both, { ...planned, clockify: null }, { ...planned, clockify: "other-workspace" }))
+      .toBe(false)
+    expect(providerAccountChanged(both, planned, { ...planned, clockify: null })).toBe(false)
+    expect(providerAccountChanged(both, { ...planned, jira: null }, { ...planned, jira: "other-site" })).toBe(false)
+    expect(providerAccountChanged(both, planned, { ...planned, jira: null })).toBe(false)
   })
 })
