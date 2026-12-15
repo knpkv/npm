@@ -25,9 +25,11 @@
  */
 import * as codecommit from "@distilled.cloud/aws/codecommit"
 import { Effect, Schema, SchemaGetter } from "effect"
+import { PullRequestStatus } from "../Domain.js"
 import {
   approverFields,
   buildApprovalRules,
+  decodePullRequestStatus,
   evaluateApproval,
   fetchApprovers,
   fetchMergeStatus,
@@ -44,21 +46,20 @@ import {
 
 const EpochFallback = new Date(0)
 
-// Bidirectional Schema: raw AWS GetPullRequest response ↔ PullRequestDetail
+// Bidirectional Schema: raw AWS GetPullRequest response, with its status already read, ↔ PullRequestDetail
 const RawGetPullRequestResponse = Schema.Struct({
+  status: PullRequestStatus,
   pullRequest: Schema.optional(Schema.Struct({
     revisionId: Schema.optional(Schema.String),
     title: Schema.optional(Schema.String),
     description: Schema.optional(Schema.String),
     authorArn: Schema.optional(Schema.String),
-    pullRequestStatus: Schema.optional(Schema.String),
     pullRequestTargets: Schema.optional(Schema.Array(Schema.Struct({
       repositoryName: Schema.optional(Schema.String),
       sourceReference: Schema.optional(Schema.String),
       destinationReference: Schema.optional(Schema.String),
       sourceCommit: Schema.optional(Schema.String),
       mergeMetadata: Schema.optional(Schema.Struct({
-        isMerged: Schema.optional(Schema.Boolean),
         mergedBy: Schema.optional(Schema.String)
       }))
     }))),
@@ -72,7 +73,6 @@ const RawToPullRequestDetail = RawGetPullRequestResponse.pipe(
     decode: SchemaGetter.transform((raw) => {
       const pr = raw.pullRequest
       const target = pr?.pullRequestTargets?.[0]
-      const isMerged = target?.mergeMetadata?.isMerged === true
       const mergedByArn = target?.mergeMetadata?.mergedBy
       return {
         revisionId: pr?.revisionId ?? "",
@@ -80,7 +80,7 @@ const RawToPullRequestDetail = RawGetPullRequestResponse.pipe(
         title: pr?.title ?? "",
         description: pr?.description,
         author: pr?.authorArn ? normalizeAuthor(pr.authorArn) : "unknown",
-        status: isMerged ? "MERGED" : (pr?.pullRequestStatus ?? "UNKNOWN"),
+        status: raw.status,
         repositoryName: target?.repositoryName ?? "",
         sourceBranch: target?.sourceReference?.replace(/^refs\/heads\//, "") ?? "",
         destinationBranch: target?.destinationReference?.replace(/^refs\/heads\//, "") ?? "",
@@ -93,12 +93,12 @@ const RawToPullRequestDetail = RawGetPullRequestResponse.pipe(
       }
     }),
     encode: SchemaGetter.transform((detail) => ({
+      status: detail.status,
       pullRequest: {
         revisionId: detail.revisionId,
         title: detail.title,
         description: detail.description,
         authorArn: detail.author,
-        pullRequestStatus: detail.status,
         pullRequestTargets: [{
           repositoryName: detail.repositoryName,
           sourceReference: detail.sourceBranch,
@@ -123,10 +123,15 @@ const callGetPullRequest = (params: GetPullRequestParams) =>
     if (resp.pullRequest === undefined) {
       return yield* new MissingPullRequestResponse({ pullRequestId: params.pullRequestId })
     }
+    const status = yield* decodePullRequestStatus(
+      params.pullRequestId,
+      resp.pullRequest.pullRequestStatus,
+      resp.pullRequest.pullRequestTargets?.[0]?.mergeMetadata?.isMerged === true
+    )
     const revisionId = resp.pullRequest.revisionId ?? ""
     const repoName = resp.pullRequest.pullRequestTargets?.[0]?.repositoryName ?? ""
     const [detail, approvers, evaluation, repoAccountId, isMergeable] = yield* Effect.all([
-      decodePullRequestDetail(resp),
+      decodePullRequestDetail({ ...resp, status }),
       fetchApprovers(params.pullRequestId, revisionId),
       evaluateApproval(params.pullRequestId, revisionId),
       fetchRepoAccountId(repoName),

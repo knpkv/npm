@@ -50,7 +50,7 @@ import {
   codecommitConsoleUrl,
   normalizeAccountId,
   PullRequest,
-  type PullRequestStatus
+  PullRequestStatus
 } from "../Domain.js"
 import type { AwsClientError } from "../Errors.js"
 import { parseRuleContent } from "./approvalRuleContent.js"
@@ -85,9 +85,36 @@ const decodeApprovalRule = Schema.decodeSync(ApprovalRule)
 
 const EpochFallback = new Date(0)
 
-const decodeRawStatus = (rawStatus: string | undefined, isMerged: boolean): PullRequestStatus => {
-  if (isMerged) return "MERGED"
-  return rawStatus === "OPEN" ? "OPEN" : "CLOSED"
+/** CodeCommit reported a pull request status this client does not know, or none at all. */
+export class UnknownPullRequestStatus extends Schema.TaggedError<UnknownPullRequestStatus>()(
+  "UnknownPullRequestStatus",
+  {
+    pullRequestId: Schema.String,
+    status: Schema.optional(Schema.String)
+  }
+) {
+  override get message() {
+    const reported = this.status === undefined ? "no status" : `status ${this.status}`
+    return `CodeCommit reported ${reported} for pull request ${this.pullRequestId}, which this version does not know`
+  }
+}
+
+const isPullRequestStatus = Schema.is(PullRequestStatus)
+
+/**
+ * Read CodeCommit's status for one pull request. Merge metadata wins: CodeCommit reports a merged pull
+ * request as `CLOSED`. Any other value must be a known status, so a status CodeCommit adds later fails
+ * the read rather than passing for one this client knows.
+ */
+export const decodePullRequestStatus = (
+  pullRequestId: string,
+  status: string | undefined,
+  isMerged: boolean
+): Effect.Effect<PullRequestStatus, UnknownPullRequestStatus> => {
+  if (isMerged) return Effect.succeed("MERGED")
+  return isPullRequestStatus(status)
+    ? Effect.succeed(status)
+    : Effect.fail(new UnknownPullRequestStatus({ pullRequestId, status }))
 }
 
 /**
@@ -231,6 +258,11 @@ const fetchPRDetails = (id: string, repoName: string) =>
     const resp = yield* codecommit.getPullRequest({ pullRequestId: id })
     const pr = resp.pullRequest
     if (pr === undefined) return yield* new MissingPullRequestResponse({ pullRequestId: id })
+    const status = yield* decodePullRequestStatus(
+      id,
+      pr.pullRequestStatus,
+      pr.pullRequestTargets?.[0]?.mergeMetadata?.isMerged === true
+    )
 
     const revisionId = pr.revisionId ?? ""
     const [evaluation, isMergeable, approvers] = yield* Effect.all([
@@ -242,6 +274,7 @@ const fetchPRDetails = (id: string, repoName: string) =>
     const approvalRules = yield* buildApprovalRules(pr.approvalRules ?? [], evaluation.satisfiedNames)
     return {
       ...pr,
+      status,
       repoName,
       isApproved: evaluation.isApproved,
       approvalUnknown: evaluation.approvalUnknown,
@@ -328,13 +361,10 @@ const RawPullRequest = Schema.Struct({
   authorArn: Schema.optional(Schema.String),
   lastActivityDate: Schema.optional(Schema.Date),
   creationDate: Schema.optional(Schema.Date),
-  pullRequestStatus: Schema.optional(Schema.String),
+  status: PullRequestStatus,
   pullRequestTargets: Schema.optional(Schema.Array(Schema.Struct({
     sourceReference: Schema.optional(Schema.String),
-    destinationReference: Schema.optional(Schema.String),
-    mergeMetadata: Schema.optional(Schema.Struct({
-      isMerged: Schema.optional(Schema.Boolean)
-    }))
+    destinationReference: Schema.optional(Schema.String)
   }))),
   repoName: Schema.String,
   isApproved: Schema.Boolean,
@@ -355,7 +385,6 @@ const RawToPullRequest = RawPullRequest.pipe(
       const target = raw.pullRequestTargets?.[0]
       const sourceBranch = target?.sourceReference?.replace(/^refs\/heads\//, "") ?? "unknown"
       const destinationBranch = target?.destinationReference?.replace(/^refs\/heads\//, "") ?? "unknown"
-      const isMerged = target?.mergeMetadata?.isMerged === true
       return {
         id: raw.pullRequestId ?? "",
         title: raw.title ?? "",
@@ -372,7 +401,7 @@ const RawToPullRequest = RawPullRequest.pipe(
           region: raw.accountRegion,
           repoAccountId: raw.repoAccountId
         }),
-        status: decodeRawStatus(raw.pullRequestStatus, isMerged),
+        status: raw.status,
         sourceBranch,
         destinationBranch,
         isMergeable: raw.isMergeable,
@@ -392,7 +421,7 @@ const RawToPullRequest = RawPullRequest.pipe(
       authorArn: pr.author,
       lastActivityDate: pr.lastModifiedDate,
       creationDate: pr.creationDate,
-      pullRequestStatus: pr.status,
+      status: pr.status,
       pullRequestTargets: [{
         sourceReference: pr.sourceBranch,
         destinationReference: pr.destinationBranch
@@ -451,7 +480,10 @@ const listPullRequestIds = (
 /**
  * Stream every pull request of one account. A pull request whose approval rules cannot be evaluated is
  * still listed, with `approvalUnknown` set. Any other failure (listing, reading, decoding) fails the
- * stream with an `AwsApiError`.
+ * stream with an `AwsApiError`. That includes a status this client does not know
+ * (`UnknownPullRequestStatus`), on purpose: the pull requests after it in the stream are not read, and
+ * the refresh keeps that scope's cached rows and reports the error until the client knows the status,
+ * rather than recording a pull request under a status it does not have.
  */
 export const getPullRequests = (
   account: AccountParams,

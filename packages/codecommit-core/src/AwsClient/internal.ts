@@ -31,7 +31,13 @@ import { Duration, Effect, Schedule, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import * as Predicate from "effect/Predicate"
 import { AwsClientConfig, type AwsClientConfigContract, type AwsCredentialIdentity } from "../AwsClientConfig.js"
-import { type Account, ApprovalUnknownReason, type AwsProfileName, type AwsRegion } from "../Domain.js"
+import {
+  type Account,
+  ApprovalUnknownReason,
+  type AwsProfileName,
+  type AwsRegion,
+  PullRequestStatus
+} from "../Domain.js"
 import { AwsApiError, AwsCredentialError } from "../Errors.js"
 
 export { AwsApiError, AwsCredentialError } from "../Errors.js"
@@ -257,7 +263,7 @@ export class PullRequestDetail extends Schema.Class<PullRequestDetail>("PullRequ
   title: Schema.String,
   description: Schema.optional(Schema.String),
   author: Schema.String,
-  status: Schema.String,
+  status: PullRequestStatus,
   repositoryName: Schema.String,
   sourceBranch: Schema.String,
   destinationBranch: Schema.String,

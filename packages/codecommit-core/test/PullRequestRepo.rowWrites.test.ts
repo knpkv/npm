@@ -19,6 +19,7 @@ import {
   UpsertInput,
   versionsOf
 } from "../src/CacheService/repos/PullRequestRepo/index.js"
+import type { PullRequestStatus } from "../src/Domain.js"
 import { decodeCachedPR, PullRequestToUpsertInput } from "../src/PRService/internal.js"
 
 const account = "123456789012"
@@ -69,7 +70,7 @@ type Group = "row" | "approval"
 
 /** A provider re-read of the pull request, whole, at `lastActivity`. */
 const reread = (lastActivity: Date, tag: Tag, read: {
-  readonly status?: "OPEN" | "CLOSED"
+  readonly status?: PullRequestStatus
   readonly unknown?: "Throttled" | "NotPermitted"
 }) => ({
   title: `Re-read ${tag}`,
@@ -473,8 +474,7 @@ describe("pull-request row writes", () => {
       const repo = yield* PullRequestRepo
       yield* seed(repo)
       const merged = {
-        ...reread(older, "newer", { status: "CLOSED" }),
-        status: "MERGED",
+        ...reread(older, "newer", { status: "MERGED" }),
         mergedBy: "merger"
       }
       yield* repo.writeRead(account, "60", merged, yield* repo.observe(), coordinates)

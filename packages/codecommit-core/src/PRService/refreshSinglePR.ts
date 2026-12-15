@@ -32,7 +32,6 @@ import {
   codecommitConsoleUrl,
   type PRCommentLocation,
   type PullRequestId,
-  PullRequestStatus,
   type RepositoryName
 } from "../Domain.js"
 import { AccountSwitchedOff, AccountUnknown, type AwsClientError, RefreshError } from "../Errors.js"
@@ -46,7 +45,6 @@ interface ResolvedAccount {
 
 const decodeAwsProfileName = Schema.decodeUnknownSync(AwsProfileName)
 const decodeAwsRegion = Schema.decodeUnknownSync(AwsRegion)
-const decodePullRequestStatus = Schema.decodeUnknownSync(PullRequestStatus)
 
 const resolvedAccount = (profile: string, region: string): ResolvedAccount => ({
   profile: decodeAwsProfileName(profile),
@@ -289,7 +287,7 @@ export const makeRefreshSinglePR = (
       repositoryName: coordinates?.repositoryName ?? detail.repositoryName,
       creationDate: detail.creationDate.toISOString(),
       lastModifiedDate,
-      status: decodePullRequestStatus(detail.status),
+      status: detail.status,
       sourceBranch: detail.sourceBranch,
       destinationBranch: detail.destinationBranch,
       // From this read, so its row group is whole: a cached value would carry an older revision's.
