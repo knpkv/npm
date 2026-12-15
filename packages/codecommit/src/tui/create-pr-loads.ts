@@ -1,4 +1,5 @@
 import * as Data from "effect/Data"
+import * as Exit from "effect/Exit"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import type { PRTemplate } from "./utils/prTemplates.js"
 
@@ -25,8 +26,8 @@ export const listedBranches = (list: BranchList): ReadonlyArray<string> =>
  * Applies a branch request result to the list. An initial or waiting result
  * keeps the list as it is: a new request first reports the previous
  * repository's branches as waiting, and those must not be offered for the
- * repository just picked. A settled result loads its branches, or none when it
- * has no value.
+ * repository just picked. A settled result loads its branches; a failed one
+ * loads the branches it last held, or none when it never held any.
  */
 export const settleBranchList = <E>(
   list: BranchList,
@@ -50,5 +51,9 @@ export const TemplateScan = Data.taggedEnum<TemplateScan>()
 const noTemplates: ReadonlyArray<PRTemplate> = []
 
 /** The templates to offer: none while scanning. */
+/** Applies a finished scan: its templates, or none when the scan failed. */
+export const settleTemplateScan = <E>(exit: Exit.Exit<ReadonlyArray<PRTemplate>, E>): TemplateScan =>
+  TemplateScan.Scanned({ templates: Exit.isSuccess(exit) ? exit.value : noTemplates })
+
 export const scannedTemplates = (scan: TemplateScan): ReadonlyArray<PRTemplate> =>
   TemplateScan.$is("Scanned")(scan) ? scan.templates : noTemplates
