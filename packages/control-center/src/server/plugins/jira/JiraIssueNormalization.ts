@@ -294,7 +294,8 @@ const renderAdfBlock = (value: Schema.Json): string => {
   const record = decodedJsonRecord(value)
   if (record === null) return ""
   const content = adfContent(record)
-  switch (record.type) {
+  const nodeType = Predicate.isString(record.type) ? record.type : null
+  switch (nodeType) {
     case "doc":
       return content
         .map(renderAdfBlock)
@@ -342,6 +343,8 @@ const renderAdfBlock = (value: Schema.Json): string => {
       return "---"
     case "hardBreak":
       return "\n"
+    // No type, or a node type this renderer does not name: its text, else its children.
+    case null:
     default:
       return Predicate.isString(record.text)
         ? adfText(record)

@@ -191,7 +191,7 @@ const catalogValueAt = <const Catalog extends RelayCatalog>(
       return catalog[13]
     case 14:
       return catalog[14]
-    default:
+    case 15:
       return catalog[15]
   }
 }

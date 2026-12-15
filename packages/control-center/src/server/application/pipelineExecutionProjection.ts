@@ -148,6 +148,8 @@ export const pipelineStatus = (
     case "cancelled":
     case "canceled":
       return "stopped"
+    // No status, or one no provider mapping names yet.
+    case undefined:
     default:
       return "queued"
   }

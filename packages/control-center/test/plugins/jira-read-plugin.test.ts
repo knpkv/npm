@@ -1630,6 +1630,36 @@ describe("JiraReadPlugin", () => {
       assert.strictEqual(attributes.description, `Before\n\n\`\`\`\n${code}\`\`\`\n\nAfter`)
     }))
 
+  it.effect("renders Jira nodes without a string type, or of an unnamed type, as their text or children", () =>
+    Effect.gen(function*() {
+      const provider = baseProvider({
+        getIssue: () =>
+          Effect.succeed(Option.some({
+            ...issue,
+            fields: {
+              ...issue.fields,
+              description: {
+                type: "doc",
+                content: [
+                  { type: 5, text: "Numbered" },
+                  { content: [{ type: "paragraph", content: [{ type: "text", text: "Untyped child" }] }] },
+                  { type: "panel", content: [{ type: "paragraph", content: [{ type: "text", text: "Panel" }] }] }
+                ]
+              }
+            }
+          }))
+      })
+
+      const result = yield* withConnection(
+        provider,
+        PluginConnection.pipe(Effect.flatMap((connection) => connection.readEntity(issueReference("10042"))))
+      )
+      if (result._tag !== "found") return assert.fail("expected Jira issue to be found")
+      const attributes = Schema.decodeUnknownSync(ExpectedAttributes)(result.event.attributes)
+
+      assert.strictEqual(attributes.description, "Numbered\n\nUntyped child\n\nPanel")
+    }))
+
   it.effect("preserves safe Jira smart-link cards and omits unsafe card URLs", () =>
     Effect.gen(function*() {
       const provider = baseProvider({

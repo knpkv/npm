@@ -338,6 +338,8 @@ const reviewState = (
       return "approved"
     case "merged":
       return "merged"
+    // No value, or one the provider spells another way.
+    case undefined:
     default:
       return "not-requested"
   }
@@ -351,6 +353,8 @@ const pullRequestLifecycle = (value: string | null | undefined): "closed" | "mer
       return "closed"
     case "merged":
       return "merged"
+    // No value, or one the provider spells another way.
+    case undefined:
     default:
       return null
   }

@@ -981,7 +981,14 @@ const makeAgentJobRepository = Effect.gen(function*() {
             runs.set(row.jobId, { ...current, state: "cancelled" })
           }
           break
-        default:
+        // Thread activity that changes neither the request nor the run outcome.
+        case "assistant-output":
+        case "job-queued":
+        case "job-started":
+        case "progress":
+        case "review-suggestion-published":
+        case "review-suggestion-revised":
+        case "usage":
           break
       }
     }

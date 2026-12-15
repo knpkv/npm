@@ -268,6 +268,8 @@ const classifyTurnFailure = <UnparsedInput,>(failure: UnparsedInput): TurnFailur
       return "rate-limited"
     case "RequestTimedOutApiError":
       return "timed-out"
+    // No tag, or one this page does not name: a plain failure.
+    case null:
     default:
       return "failed"
   }

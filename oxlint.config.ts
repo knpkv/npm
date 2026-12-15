@@ -62,13 +62,6 @@ export default defineConfig({
         "eslint/no-restricted-properties": "off"
       }
     },
-    // Switches not yet made exhaustive: remove each package as its cleanup lands.
-    {
-      files: ["packages/control-center/**"],
-      rules: {
-        "typescript/switch-exhaustiveness-check": "off"
-      }
-    },
     // Clean-package lock for effect/dispatch-unions-exhaustively: add packages as cleanup lands.
     {
       files: [
