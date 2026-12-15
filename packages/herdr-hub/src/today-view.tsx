@@ -48,15 +48,11 @@ const destinationHref = (destination: NeedsYouDestination): string => {
   }
 }
 
+// The two sandbox kinds have their own titles; every other kind is a job kind, and its title comes from the job.
 const rowTitle = (kind: NeedsYouItem["kind"]): string => {
-  switch (kind) {
-    case "sandbox-quarantined":
-      return "Quarantined sandbox"
-    case "sandbox-budget-hold":
-      return "Sandbox budget hold"
-    default:
-      return jobKindTitle(kind)
-  }
+  if (kind === "sandbox-quarantined") return "Quarantined sandbox"
+  if (kind === "sandbox-budget-hold") return "Sandbox budget hold"
+  return jobKindTitle(kind)
 }
 
 const expiryLabel = (expiresAt: number | null, now: number): string => {

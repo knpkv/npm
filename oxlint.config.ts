@@ -64,7 +64,7 @@ export default defineConfig({
     },
     // Switches not yet made exhaustive: remove each package as its cleanup lands.
     {
-      files: ["packages/control-center/**", "packages/herdr-hub/**"],
+      files: ["packages/control-center/**"],
       rules: {
         "typescript/switch-exhaustiveness-check": "off"
       }
