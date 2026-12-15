@@ -312,6 +312,8 @@ export const payloadFrom = Effect.fn("Fleetctl.payloadFrom")(function*(args: Rea
     case "sandbox.reset":
     case "sandbox.budget.lift":
       return yield* sandboxPayload(kind, args)
+    // No kind given, or one fleetctl does not know.
+    case undefined:
     default:
       return yield* new FleetValidationError({ detail: unknownKindDetail(kind) })
   }

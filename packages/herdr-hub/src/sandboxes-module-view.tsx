@@ -1857,7 +1857,10 @@ const stepOutcome = (
         return "matches"
       case "dry run":
         return count === null ? "scan complete" : `${count} to remove, scan complete`
-      default:
+      // Page 14 8c writes no second line for these once done.
+      case "nuke":
+      case "verify":
+      case "budget hold":
         return null
     }
   }

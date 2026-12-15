@@ -296,7 +296,23 @@ const targetOf = (screen: typeof state): Target => {
     case "8c":
     case "8c-viewer":
       return { page: "runs", search: { id: "999999999991", run: "release-7f3a" } }
-    default:
+    case "1a":
+    case "2a-refused":
+    case "3a":
+    case "4a":
+    case "4b":
+    case "5b":
+    case "7a":
+    case "7b":
+    case "8a":
+    case "8e":
+    case "8e-late":
+    case "8f":
+    case "8f-host":
+    case "8g":
+    case "attention-1a":
+    case "observe":
+    case "signin-flow":
       return { page: "overview", search: {} }
   }
 }
