@@ -5,7 +5,7 @@ import { HttpClient, HttpClientResponse } from "effect/http"
 import { getPullRequest } from "../src/AwsClient/getPullRequest.js"
 import { getPullRequests } from "../src/AwsClient/getPullRequests.js"
 import { AwsProfileName, AwsRegion } from "../src/Domain.js"
-import type { AwsClientError } from "../src/Errors.js"
+import { type AwsClientError, describeAwsClientError } from "../src/Errors.js"
 import { codeCommitMockAwsClientConfig } from "../src/MockTransport.js"
 
 const account = {
@@ -104,10 +104,10 @@ describe("pull request status at the AWS client boundary", () => {
 
   // A status CodeCommit adds later, or none, must not be read as one we know: the read fails and names it.
   const unknown = [
-    { status: "ARCHIVED", label: "ARCHIVED" },
-    { status: undefined, label: "no status" }
+    { status: "ARCHIVED", label: "ARCHIVED", words: "status ARCHIVED" },
+    { status: undefined, label: "no status", words: "no status" }
   ]
-  for (const { label, status } of unknown) {
+  for (const { label, status, words } of unknown) {
     it.layer(codeCommit({ status, isMerged: false }))((it) => {
       it.effect(`fails the list and the detail read with UnknownPullRequestStatus on ${label}`, () =>
         Effect.gen(function*() {
@@ -115,6 +115,8 @@ describe("pull request status at the AWS client boundary", () => {
           const detail = yield* Effect.flip(getPullRequest({ account, pullRequestId: "7" }))
           const expected = { _tag: "UnknownPullRequestStatus", pullRequestId: "7", status }
           expect([unknownStatus(listed), unknownStatus(detail)]).toMatchObject([expected, expected])
+          // The refresh notification names the pull request and what CodeCommit said, not only the tag.
+          expect(describeAwsClientError(listed)).toContain(`CodeCommit reported ${words} for pull request 7`)
         }))
     })
   }

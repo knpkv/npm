@@ -92,7 +92,12 @@ export class UnknownPullRequestStatus extends Schema.TaggedError<UnknownPullRequ
     pullRequestId: Schema.String,
     status: Schema.optional(Schema.String)
   }
-) {}
+) {
+  override get message() {
+    const reported = this.status === undefined ? "no status" : `status ${this.status}`
+    return `CodeCommit reported ${reported} for pull request ${this.pullRequestId}, which this version does not know`
+  }
+}
 
 const isPullRequestStatus = Schema.is(PullRequestStatus)
 
