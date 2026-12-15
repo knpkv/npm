@@ -131,7 +131,12 @@ export const profileFromToken = (token: OAuthToken, now: Date): AuthProfile => {
   }
 }
 
-const activeProfileFromStore = (store: AuthProfilesFile): AuthProfile | null => {
+/**
+ * The one rule for which stored profile is active: the profile `activeProfileId` names, or the first
+ * profile when the id is missing, empty or names no profile. Auth, inspection and refresh all use it,
+ * so they never disagree about whose token is in play. Package-internal: not re-exported.
+ */
+export const activeProfileFromStore = (store: AuthProfilesFile): AuthProfile | null => {
   if (store.profiles.length === 0) return null
   if (!store.activeProfileId) return store.profiles[0] ?? null
   return store.profiles.find((profile) => profile.id === store.activeProfileId) ?? store.profiles[0] ?? null
