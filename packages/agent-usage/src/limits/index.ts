@@ -12,6 +12,7 @@ export {
   Balance,
   BalanceReading,
   failureCovers,
+  isWholeAgentFailure,
   LimitReading,
   LimitSnapshot,
   UnknownReason

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { limitTrackTone, type RlyLimitTrackTone } from "@knpkv/rly/primitives"
-import type { LimitSnapshot } from "../src/core/Model.js"
+import type { Agent, LimitSnapshot } from "../src/core/Model.js"
 import { formatInstant } from "../src/limits/format.js"
 import {
   describeProjection,
@@ -270,6 +270,24 @@ describe("windowName", () => {
     expect(codex(30)).toBe("30-minute")
     expect(windowName({ agent: "claude", label: "spend", windowMinutes: null })).toBe("Spend")
   })
+
+  // A whole-agent failure is no window, whatever length it carries: callers rely on this to keep it
+  // out of a window lookup (herdr-usage's limits page does).
+  it.each(
+    [
+      { agent: "claude", windowMinutes: null },
+      { agent: "claude", windowMinutes: 300 },
+      { agent: "claude", windowMinutes: 10_080 },
+      { agent: "codex", windowMinutes: null },
+      { agent: "codex", windowMinutes: 300 },
+      { agent: "codex", windowMinutes: 10_080 }
+    ] satisfies ReadonlyArray<{ readonly agent: Agent; readonly windowMinutes: number | null }>
+  )(
+    "names no window for a whole-agent failure ($agent, $windowMinutes minutes)",
+    ({ agent, windowMinutes }) => {
+      expect(windowName({ agent, label: "*", windowMinutes })).toBeNull()
+    }
+  )
 })
 
 describe("summarizeLimits with the series behind the latest readings", () => {
