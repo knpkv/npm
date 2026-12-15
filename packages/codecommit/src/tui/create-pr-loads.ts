@@ -48,10 +48,10 @@ export const TemplateScan = Data.taggedEnum<TemplateScan>()
 
 const noTemplates: ReadonlyArray<PRTemplate> = []
 
-/** The templates to offer: none while scanning. */
 /** Applies a finished scan: its templates, or none when the scan failed. */
 export const settleTemplateScan = <E>(exit: Exit.Exit<ReadonlyArray<PRTemplate>, E>): TemplateScan =>
   TemplateScan.Scanned({ templates: Exit.isSuccess(exit) ? exit.value : noTemplates })
 
+/** The templates to offer: none while scanning. */
 export const scannedTemplates = (scan: TemplateScan): ReadonlyArray<PRTemplate> =>
   TemplateScan.$is("Scanned")(scan) ? scan.templates : noTemplates
