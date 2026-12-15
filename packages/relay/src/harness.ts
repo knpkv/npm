@@ -501,13 +501,14 @@ const build = Effect.fn("RelayHarness.build")(function*<Requirements>(options: R
   )
   const models = relayModels(providers)
 
-  // Confirmations waiting for a person, with the event that shows them, so a dock that reconnects
-  // mid-confirmation sees the card again after its Snapshot.
-  const pending = new Map<string, { readonly decision: Deferred.Deferred<boolean>; readonly event: Unsequenced }>()
-  // How each confirmation this process asked for ended, so a late or repeated answer learns why it is refused.
-  const outcomes = new Map<string, DecisionState>()
+  // Every confirmation this process asked for. A waiting one keeps the event that shows it, so a dock that
+  // reconnects mid-confirmation sees the card again after its Snapshot; an ended one keeps how it ended, so a
+  // late or repeated answer learns why it is refused.
+  const asked = new Map<string, Confirmation>()
   const pendingFor = (session: string): ReadonlyArray<Unsequenced> =>
-    [...pending.values()].flatMap(({ event }) => (event.session === session ? [event] : []))
+    [...asked.values()].flatMap((entry) =>
+      entry._tag === "Waiting" && entry.event.session === session ? [entry.event] : []
+    )
   const confirmations = yield* PubSub.unbounded<{ readonly conversationId: string; readonly event: Unsequenced }>()
   const broker: ConfirmationBroker = {
     ask: (request, signal) =>
@@ -521,16 +522,16 @@ const build = Effect.fn("RelayHarness.build")(function*<Requirements>(options: R
             action: request.action,
             reversible: request.reversible
           }
-          pending.set(request.callId, { decision, event })
+          asked.set(request.callId, { _tag: "Waiting", decision, event })
           yield* PubSub.publish(confirmations, { conversationId: request.conversationId, event })
           return yield* Deferred.await(decision)
         }).pipe(
           // A cancelled run aborts the call: the card goes away with it, answered or not, and the dock
           // hears how it ended.
           Effect.ensuring(Effect.suspend(() => {
-            pending.delete(request.callId)
-            const outcome = outcomes.get(request.callId) ?? { _tag: "Expired" }
-            outcomes.set(request.callId, outcome)
+            const entry = asked.get(request.callId)
+            const outcome: Ended = entry === undefined || entry._tag === "Waiting" ? { _tag: "Expired" } : entry
+            asked.set(request.callId, outcome)
             const event: Unsequenced = {
               _tag: "ConfirmationResolved",
               session: request.conversationId,
@@ -638,14 +639,17 @@ const build = Effect.fn("RelayHarness.build")(function*<Requirements>(options: R
     decide: (ref, callId, allow) =>
       Effect.gen(function*() {
         const session = yield* existingSession(ref)
-        const waiting = pending.get(callId)
-        if (waiting === undefined || session === undefined || waiting.event.session !== String(session)) {
-          const outcome = waiting === undefined ? outcomes.get(callId) : undefined
-          return yield* new RelayDecisionNotPending({ callId, state: outcome ?? { _tag: "Unknown" } })
+        const entry = asked.get(callId)
+        if (entry === undefined || entry._tag !== "Waiting") {
+          return yield* new RelayDecisionNotPending({ callId, state: entry ?? { _tag: "Unknown" } })
         }
-        outcomes.set(callId, { _tag: "Decided", allow })
-        pending.delete(callId)
-        yield* Deferred.succeed(waiting.decision, allow)
+        // A call still waiting in another session is not this session's to answer or describe. An ended call's
+        // state is answered to any session, as before.
+        if (session === undefined || entry.event.session !== String(session)) {
+          return yield* new RelayDecisionNotPending({ callId, state: { _tag: "Unknown" } })
+        }
+        asked.set(callId, { _tag: "Decided", allow })
+        yield* Deferred.succeed(entry.decision, allow)
       }),
     cancel: (ref, runId) =>
       Effect.gen(function*() {
@@ -690,6 +694,14 @@ const decodeDetails = Schema.decodeUnknownOption(
 
 /** How the dock shows one capability's calls. */
 type Display = (capability: string) => Pick<RegisteredCapability<unknown>, "label" | "summarize"> | undefined
+
+/** How a confirmation this process asked for ended. */
+type Ended = Extract<DecisionState, { readonly _tag: "Decided" | "Expired" }>
+
+/** A confirmation this process asked for: waiting for a person, or how it ended. */
+type Confirmation =
+  | { readonly _tag: "Waiting"; readonly decision: Deferred.Deferred<boolean>; readonly event: Unsequenced }
+  | Ended
 
 /** A Relay event before the stream numbers it. */
 type Unsequenced = RelayEvent extends infer Event ? Event extends RelayEvent ? Omit<Event, "seq"> : never : never
