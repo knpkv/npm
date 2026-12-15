@@ -184,7 +184,7 @@ const SendState = Data.taggedEnum<SendState>()
 const isSending = SendState.$is("Sending")
 const isRefused = SendState.$is("Refused")
 /** Whether the draft still holds the id of a send that didn't land. */
-const isRetryable = (send: SendState) => send._tag !== "Idle" && send.retryable
+const isRetryable = (send: SendState) => (isSending(send) || isRefused(send)) && send.retryable
 /** The same send after the draft was edited: its id is gone, so it is no longer retryable. */
 const edited = SendState.$match({
   Idle: (idle) => idle,

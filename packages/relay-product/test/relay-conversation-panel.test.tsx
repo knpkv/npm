@@ -521,8 +521,19 @@ describe("RelayConversationPanel", () => {
     expect(decisions.map(({ call }) => call)).toEqual(["c1", "c2"])
     // The 409 settles only the card it was for; the failed one can still be answered.
     expect(confirm("worker-2")).toBeUndefined()
-    expect(confirm("worker-1")).toBeDefined()
     expect(cardOf("worker-2").querySelector('[role="alert"]')).toBeNull()
+    expect(cardOf("worker-1").querySelector('[role="alert"]')?.textContent).toBe(
+      "The server didn't answer. Answer again."
+    )
+    // Card 1 fails again: it remounts (a new button) and still says why.
+    const pressed = confirm("worker-1")
+    expect(pressed).toBeDefined()
+    await act(async () => pressed?.click())
+    expect(confirm("worker-1")).not.toBe(pressed)
+    expect(cardOf("worker-1").querySelector('[role="alert"]')?.textContent).toBe(
+      "The server didn't answer. Answer again."
+    )
+    expect(confirm("worker-2")).toBeUndefined()
     await panel.unmount()
   })
 
