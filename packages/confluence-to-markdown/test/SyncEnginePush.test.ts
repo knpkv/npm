@@ -16,6 +16,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import * as NodePath from "@effect/platform-node/NodePath"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import * as Ref from "effect/Ref"
@@ -74,8 +75,16 @@ interface DeleteCalls {
   readonly succeeded: ReadonlyArray<string>
 }
 
-const frontMatter = (contentHash: ContentHash): PageFrontMatter => ({
-  pageId: PAGE_ID,
+/** Another file in the workspace: a tracked page, or a new one when `pageId` is null. */
+interface ExtraFile {
+  readonly path: string
+  readonly pageId: PageId | null
+  readonly localContentHash: ContentHash
+  readonly remoteAdf: string
+}
+
+const frontMatter = (contentHash: ContentHash, pageId: PageId = PAGE_ID): PageFrontMatter => ({
+  pageId,
   version: 7,
   title: "Release notes",
   updated: new Date("2026-01-01T00:00:00.000Z"),
@@ -96,6 +105,10 @@ const TestLayer = (params: {
   readonly deleteStatus: number
   readonly remoteAdfAfterWrite: string | undefined
   readonly writtenFrontMatter: Ref.Ref<ReadonlyArray<PageFrontMatter>>
+  readonly creates: Ref.Ref<number>
+  readonly newPage: boolean
+  readonly gitInitialized: boolean
+  readonly extraFiles: ReadonlyArray<ExtraFile>
 }) => {
   const filePath = params.filePath
   // Reads before the write see the stored body; reads after it see what
@@ -125,12 +138,15 @@ const TestLayer = (params: {
     ConfluenceClient.of({
       ...notCalledConfluenceClient("not used"),
       getSpaceId: () => Effect.succeed("space-1"),
-      getPage: () =>
-        Effect.succeed(
+      getPage: (id) => {
+        const extra = params.extraFiles.find((file) => file.pageId === id)
+        if (extra !== undefined) return Effect.succeed(remotePage(extra.remoteAdf))
+        return Effect.succeed(
           remotePage(
             written && params.remoteAdfAfterWrite !== undefined ? params.remoteAdfAfterWrite : params.remoteAdf
           )
-        ),
+        )
+      },
       updatePage: () =>
         Ref.update(params.updates, (n) => n + 1).pipe(
           Effect.tap(() =>
@@ -141,6 +157,7 @@ const TestLayer = (params: {
           Effect.as(remotePage(params.remoteAdfAfterWrite ?? params.remoteAdf))
         ),
       deletePage,
+      createPage: () => Ref.update(params.creates, (n) => n + 1).pipe(Effect.as(remotePage(SAFE_REMOTE_ADF))),
       getPageAttachments: () => Effect.succeed([]),
       setEditorVersion: () => Effect.void
     })
@@ -149,15 +166,26 @@ const TestLayer = (params: {
   const LocalFsLayer = Layer.succeed(
     LocalFileSystem,
     LocalFileSystem.of({
-      listMarkdownFiles: () => Effect.succeed([filePath]),
-      readMarkdownFile: () =>
-        Effect.succeed({
+      listMarkdownFiles: () => Effect.succeed([filePath, ...params.extraFiles.map((file) => file.path)]),
+      readMarkdownFile: (path) => {
+        const extra = params.extraFiles.find((file) => file.path === path)
+        if (extra !== undefined) {
+          return Effect.succeed({
+            path,
+            frontMatter: extra.pageId === null ? null : frontMatter(extra.localContentHash, extra.pageId),
+            content: CONTENT,
+            contentHash: extra.localContentHash,
+            isNew: extra.pageId === null
+          })
+        }
+        return Effect.succeed({
           path: filePath,
-          frontMatter: frontMatter(params.localContentHash),
+          frontMatter: params.newPage ? null : frontMatter(params.localContentHash),
           content: CONTENT,
           contentHash: params.localContentHash,
-          isNew: false
-        }),
+          isNew: params.newPage
+        })
+      },
       exists: () => Effect.succeed(true),
       writeMarkdownFile: (_path, frontMatter) => Ref.update(params.writtenFrontMatter, (all) => [...all, frontMatter]),
       ensureDir: () => Effect.void,
@@ -173,7 +201,7 @@ const TestLayer = (params: {
   const GitLayer = Layer.succeed(
     GitService,
     GitService.of({
-      isInitialized: () => Effect.succeed(true),
+      isInitialized: () => Effect.succeed(params.gitInitialized),
       branchExists: () => Effect.succeed(true),
       logRange: () =>
         Effect.succeed([
@@ -223,6 +251,12 @@ const TestLayer = (params: {
     UserCache.of({ get: () => Effect.die("not used"), clear: () => Effect.void })
   )
 
+  // A new page is created from its raw file, front matter included, which push
+  // reads straight from disk rather than through LocalFileSystem.
+  const FileSystemLayer = params.newPage || params.extraFiles.some((file) => file.pageId === null)
+    ? FileSystem.layerNoop({ readFileString: () => Effect.succeed(`---\ntitle: Release notes\n---\n${CONTENT}`) })
+    : NodeFileSystem.layer
+
   const ConfigLayer = ConfluenceConfigLayerFromValues({
     rootPageId: PageId("root"),
     baseUrl: "https://example.atlassian.net",
@@ -241,7 +275,7 @@ const TestLayer = (params: {
       UserCacheLayer,
       ConfigLayer,
       NodePath.layer,
-      NodeFileSystem.layer
+      FileSystemLayer
     ))
   )
 }
@@ -255,12 +289,17 @@ const runPush = (params: {
   readonly force?: boolean
   readonly remoteAdfAfterWrite?: string
   readonly dryRun?: boolean
+  readonly newPage?: boolean
+  readonly gitInitialized?: boolean
+  /** More files after the main one, by name under the docs folder, pushed in this order. */
+  readonly extraFiles?: ReadonlyArray<Omit<ExtraFile, "path"> & { readonly name: string }>
 }) =>
   Effect.gen(function*() {
     const gitCalls = yield* Ref.make<GitCalls>({ updateBranch: 0, addAll: 0 })
     const updates = yield* Ref.make(0)
     const deleteCalls = yield* Ref.make<DeleteCalls>({ attempted: [], succeeded: [] })
     const writtenFrontMatter = yield* Ref.make<ReadonlyArray<PageFrontMatter>>([])
+    const creates = yield* Ref.make(0)
     const remoteState = params.remoteState ?? (yield* Ref.make<ReadonlySet<string>>(new Set([DELETED_PAGE_ID])))
 
     // SyncEngine derives docsPath from the process cwd, so the fake file has to
@@ -285,7 +324,14 @@ const runPush = (params: {
         deleteCalls,
         deleteStatus: params.deleteStatus ?? 404,
         remoteAdfAfterWrite: params.remoteAdfAfterWrite,
-        writtenFrontMatter
+        writtenFrontMatter,
+        creates,
+        newPage: params.newPage ?? false,
+        gitInitialized: params.gitInitialized ?? true,
+        extraFiles: (params.extraFiles ?? []).map(({ name, ...file }) => ({
+          ...file,
+          path: pathService.join(pathService.resolve("."), DOCS_PATH, name)
+        }))
       }))
     )
 
@@ -293,6 +339,7 @@ const runPush = (params: {
       result,
       git: yield* Ref.get(gitCalls),
       updates: yield* Ref.get(updates),
+      creates: yield* Ref.get(creates),
       deletes: yield* Ref.get(deleteCalls),
       frontMatter: yield* Ref.get(writtenFrontMatter),
       remoteState
@@ -310,7 +357,9 @@ describe("SyncEngine.push (git mode)", () => {
       })
 
       expect(result.errors).toHaveLength(1)
+      expect(result.errors[0]).toContain("Failed to push")
       expect(result.pushed).toBe(0)
+      expect(result.created).toBe(0)
       expect(updates).toBe(0)
       // The commit stays unpushed, so a retry (or --force) still has something
       // to push instead of reporting "Nothing to push".
@@ -324,6 +373,9 @@ describe("SyncEngine.push (git mode)", () => {
       const { git, result } = yield* runPush({ remoteAdf: SAFE_REMOTE_ADF, localContentHash: hash })
 
       expect(result.errors).toEqual([])
+      // An unchanged page is neither pushed nor created.
+      expect(result.pushed).toBe(0)
+      expect(result.created).toBe(0)
       expect(git.updateBranch).toBe(1)
     }))
 
@@ -373,7 +425,40 @@ describe("SyncEngine.push (git mode)", () => {
 
       expect(result.errors).toEqual([])
       expect(result.pushed).toBe(1)
+      expect(result.created).toBe(0)
       expect(updates).toBe(0)
+    }))
+
+  // A page with no pageId yet is a create, in the preview and the real run
+  // alike; counting it as a push would print a different summary for each.
+  it.effect("creates a new page and counts it as created, not pushed", () =>
+    Effect.gen(function*() {
+      const { creates, result, updates } = yield* runPush({
+        remoteAdf: SAFE_REMOTE_ADF,
+        localContentHash: ContentHash("0".repeat(64)),
+        newPage: true
+      })
+
+      expect(result.errors).toEqual([])
+      expect(result.created).toBe(1)
+      expect(result.pushed).toBe(0)
+      expect(creates).toBe(1)
+      expect(updates).toBe(0)
+    }))
+
+  it.effect("--dry-run counts a new page as created without creating it", () =>
+    Effect.gen(function*() {
+      const { creates, result } = yield* runPush({
+        remoteAdf: SAFE_REMOTE_ADF,
+        localContentHash: ContentHash("0".repeat(64)),
+        newPage: true,
+        dryRun: true
+      })
+
+      expect(result.errors).toEqual([])
+      expect(result.created).toBe(1)
+      expect(result.pushed).toBe(0)
+      expect(creates).toBe(0)
     }))
 
   // Deletions come from the origin/confluence↔HEAD diff, not from the files
@@ -407,6 +492,9 @@ describe("SyncEngine.push (git mode)", () => {
       })
 
       expect(result.deleted).toBe(0)
+      // An unchanged page previews as nothing to write.
+      expect(result.pushed).toBe(0)
+      expect(result.created).toBe(0)
     }))
 
   // --force degrades the unsafe nodes, so the page Confluence ends up holding
@@ -494,5 +582,126 @@ describe("SyncEngine.push (git mode)", () => {
       expect(result.errors).toHaveLength(1)
       expect(result.errors[0]).toContain(DELETED_PAGE_ID)
       expect(git.updateBranch).toBe(0)
+    }))
+})
+
+// Without git, push writes every file's current content and keeps no branch.
+describe("SyncEngine.push (without git)", () => {
+  it.effect("pushes a changed page and counts it as pushed", () =>
+    Effect.gen(function*() {
+      const { result, updates } = yield* runPush({
+        remoteAdf: SAFE_REMOTE_ADF,
+        localContentHash: ContentHash("0".repeat(64)),
+        gitInitialized: false
+      })
+
+      expect(result).toEqual({ pushed: 1, created: 0, deleted: 0, skipped: 0, errors: [] })
+      expect(updates).toBe(1)
+    }))
+
+  it.effect("creates a new page and counts it as created", () =>
+    Effect.gen(function*() {
+      const { creates, result } = yield* runPush({
+        remoteAdf: SAFE_REMOTE_ADF,
+        localContentHash: ContentHash("0".repeat(64)),
+        newPage: true,
+        gitInitialized: false
+      })
+
+      expect(result).toEqual({ pushed: 0, created: 1, deleted: 0, skipped: 0, errors: [] })
+      expect(creates).toBe(1)
+    }))
+
+  it.effect("reports a refused page as an error, neither pushed nor created", () =>
+    Effect.gen(function*() {
+      const { result, updates } = yield* runPush({
+        remoteAdf: UNSAFE_REMOTE_ADF,
+        localContentHash: ContentHash("0".repeat(64)),
+        gitInitialized: false
+      })
+
+      expect(result.pushed).toBe(0)
+      expect(result.created).toBe(0)
+      expect(result.errors).toHaveLength(1)
+      expect(result.errors[0]).toMatch(/^Failed: /)
+      expect(updates).toBe(0)
+    }))
+})
+
+/**
+ * One workspace holding a changed page, a new page and a refused page, in that
+ * order: each mode must count one push and one create and report the refusal
+ * with its own prefix, after any deletion failure.
+ */
+const REFUSED_PAGE_ID = PageId("777666")
+const mixedWorkspace = (hash: ContentHash) => ({
+  remoteAdf: SAFE_REMOTE_ADF,
+  localContentHash: ContentHash("0".repeat(64)),
+  extraFiles: [
+    { name: "new-page.md", pageId: null, localContentHash: hash, remoteAdf: SAFE_REMOTE_ADF },
+    { name: "refused.md", pageId: REFUSED_PAGE_ID, localContentHash: hash, remoteAdf: UNSAFE_REMOTE_ADF }
+  ]
+})
+
+describe("SyncEngine.push (several files)", () => {
+  // The refused page's local hash must differ from its front matter to be a push candidate.
+  const changed = ContentHash("1".repeat(64))
+
+  it.effect("git mode: deletion failures come first, then push failures", () =>
+    Effect.gen(function*() {
+      const remoteState = yield* Ref.make<ReadonlySet<string>>(new Set())
+      const { creates, git, result, updates } = yield* runPush({
+        ...mixedWorkspace(changed),
+        deletedFiles: [DELETED_PATH],
+        remoteState,
+        deleteStatus: 403
+      })
+
+      expect(result.pushed).toBe(1)
+      expect(result.created).toBe(1)
+      expect(result.errors).toHaveLength(2)
+      expect(result.errors[0]).toMatch(new RegExp(`^Failed to delete page ${DELETED_PAGE_ID}: `))
+      expect(result.errors[1]).toMatch(/^Failed to push .*refused\.md: /)
+      expect(updates).toBe(1)
+      expect(creates).toBe(1)
+      expect(git.updateBranch).toBe(0)
+    }))
+
+  it.effect("git mode dry run: counts each page and names the refusal", () =>
+    Effect.gen(function*() {
+      const { creates, result, updates } = yield* runPush({ ...mixedWorkspace(changed), dryRun: true })
+
+      expect(result.pushed).toBe(1)
+      expect(result.created).toBe(1)
+      expect(result.errors).toHaveLength(1)
+      expect(result.errors[0]).toMatch(/^Would fail to push .*refused\.md: /)
+      expect(updates).toBe(0)
+      expect(creates).toBe(0)
+    }))
+
+  it.effect("without git: counts each page and reports the refusal", () =>
+    Effect.gen(function*() {
+      const { creates, result, updates } = yield* runPush({ ...mixedWorkspace(changed), gitInitialized: false })
+
+      expect(result).toMatchObject({ pushed: 1, created: 1, deleted: 0, skipped: 0 })
+      expect(result.errors).toHaveLength(1)
+      expect(result.errors[0]).toMatch(/^Failed: /)
+      expect(updates).toBe(1)
+      expect(creates).toBe(1)
+    }))
+
+  it.effect("without git, dry run: counts each page and names the refusal", () =>
+    Effect.gen(function*() {
+      const { creates, result, updates } = yield* runPush({
+        ...mixedWorkspace(changed),
+        gitInitialized: false,
+        dryRun: true
+      })
+
+      expect(result).toMatchObject({ pushed: 1, created: 1, deleted: 0, skipped: 0 })
+      expect(result.errors).toHaveLength(1)
+      expect(result.errors[0]).toMatch(/^Would fail to push .*refused\.md: /)
+      expect(updates).toBe(0)
+      expect(creates).toBe(0)
     }))
 })
