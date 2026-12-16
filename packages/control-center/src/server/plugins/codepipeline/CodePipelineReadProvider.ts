@@ -379,7 +379,8 @@ export const mapCodePipelineAwsFailure = Effect.fn("CodePipelineReadProvider.map
     })
   }
   if (isThrottleCause(cause)) {
-    const retryAt = DateTime.add(yield* DateTime.now, { seconds: RETRY_DELAY_SECONDS })
+    const now = yield* DateTime.now
+    const retryAt = DateTime.add(now, { seconds: RETRY_DELAY_SECONDS })
     return yield* new PluginRateLimitFailure({ operation, retryAt })
   }
   if (hasTag(cause, ["TimeoutError", "RequestTimeoutException", "RequestExpired"])) {

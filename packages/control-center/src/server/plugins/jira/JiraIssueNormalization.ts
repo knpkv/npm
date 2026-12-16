@@ -885,44 +885,42 @@ export const normalizeJiraIssueEvents = Effect.fn("JiraIssueNormalization.normal
     const avatarUrl = collaborator.avatarUrl === null
       ? null
       : Schema.decodeUnknownResult(SourceUrl)(collaborator.avatarUrl)
-    events.push(
-      yield* normalizedEvent({
-        _tag: "UpsertPerson",
-        eventId: `jira:person:${collaborator.sourcePersonId}:${issueEvent.vendorImmutableId}:${issueEvent.revision}`,
-        observedAt: issueEvent.observedAt,
-        revision: issueEvent.revision,
-        vendorPersonId: collaborator.sourcePersonId,
-        displayName: collaborator.displayName.slice(0, 200),
-        avatarUrl: avatarUrl === null || Result.isFailure(avatarUrl) ? null : avatarUrl.success,
-        active: collaborator.active
-      })
-    )
+    const personEvent = yield* normalizedEvent({
+      _tag: "UpsertPerson",
+      eventId: `jira:person:${collaborator.sourcePersonId}:${issueEvent.vendorImmutableId}:${issueEvent.revision}`,
+      observedAt: issueEvent.observedAt,
+      revision: issueEvent.revision,
+      vendorPersonId: collaborator.sourcePersonId,
+      displayName: collaborator.displayName.slice(0, 200),
+      avatarUrl: avatarUrl === null || Result.isFailure(avatarUrl) ? null : avatarUrl.success,
+      active: collaborator.active
+    })
+    events.push(personEvent)
   }
 
   const activitySummary = [
     `comments ${String(attributes.commentTotal ?? 0)}${attributes.commentsTruncated ? "+" : ""}`,
     `history ${String(attributes.historyTotal ?? 0)}${attributes.historyTruncated ? "+" : ""}`
   ].join(", ")
-  events.push(
-    yield* normalizedEvent({
-      _tag: "AppendEvidence",
-      eventId: `jira:evidence:${issueEvent.vendorImmutableId}:activity:${issueEvent.revision}`,
-      observedAt: issueEvent.observedAt,
-      revision: issueEvent.revision,
-      evidenceId: `jira:issue:${issueEvent.vendorImmutableId}:activity:${issueEvent.revision}`,
-      subject: {
-        entityType: issueEvent.entityType,
-        vendorImmutableId: issueEvent.vendorImmutableId
-      },
-      evidenceType: "status-observed",
-      summary: `Jira activity freshness: ${activitySummary}`,
-      capturedAt: issueEvent.observedAt,
-      data: {
-        predicate: "status-observed",
-        value: { _tag: "state", value: activitySummary }
-      }
-    })
-  )
+  const activityEvent = yield* normalizedEvent({
+    _tag: "AppendEvidence",
+    eventId: `jira:evidence:${issueEvent.vendorImmutableId}:activity:${issueEvent.revision}`,
+    observedAt: issueEvent.observedAt,
+    revision: issueEvent.revision,
+    evidenceId: `jira:issue:${issueEvent.vendorImmutableId}:activity:${issueEvent.revision}`,
+    subject: {
+      entityType: issueEvent.entityType,
+      vendorImmutableId: issueEvent.vendorImmutableId
+    },
+    evidenceType: "status-observed",
+    summary: `Jira activity freshness: ${activitySummary}`,
+    capturedAt: issueEvent.observedAt,
+    data: {
+      predicate: "status-observed",
+      value: { _tag: "state", value: activitySummary }
+    }
+  })
+  events.push(activityEvent)
 
   for (const version of attributes.fixVersions ?? []) {
     if (version.sourceId === null || version.name === null) continue
@@ -931,74 +929,71 @@ export const normalizeJiraIssueEvents = Effect.fn("JiraIssueNormalization.normal
     const projectKey = attributes.project?.key
     const fixVersionEvidenceId =
       `jira:issue:${issueEvent.vendorImmutableId}:fix-version:${version.sourceId}:${issueEvent.revision}`
-    events.push(
-      yield* normalizedEvent({
-        _tag: "UpsertEntity",
-        eventId: `jira:version:${version.sourceId}:issue:${issueEvent.vendorImmutableId}:${issueEvent.revision}`,
-        observedAt: issueEvent.observedAt,
-        revision,
+    const releaseEvent = yield* normalizedEvent({
+      _tag: "UpsertEntity",
+      eventId: `jira:version:${version.sourceId}:issue:${issueEvent.vendorImmutableId}:${issueEvent.revision}`,
+      observedAt: issueEvent.observedAt,
+      revision,
+      entityType: "release",
+      vendorImmutableId: releaseVendorId,
+      sourceUrl: projectKey === null || projectKey === undefined
+        ? null
+        : new URL(
+          `plugins/servlet/project-config/${encodeURIComponent(projectKey)}/versions`,
+          input.webBaseUrl
+        ),
+      title: `${attributes.project?.name ?? projectKey ?? "Jira"} · ${version.name}`.slice(0, 500),
+      attributes: {
+        schemaVersion: 1,
+        source: "jira-fix-version",
+        projectId: attributes.project?.sourceId ?? null,
+        projectKey: projectKey ?? null,
+        serviceName: (attributes.project?.name ?? projectKey ?? "Jira").slice(0, 200),
+        version: version.name.slice(0, 100),
+        lifecycle: version.released ? "released" : "candidate",
+        releaseDate: version.releaseDate,
+        fixVersionId: version.sourceId
+      }
+    })
+    events.push(releaseEvent)
+    const fixVersionEvent = yield* normalizedEvent({
+      _tag: "AppendEvidence",
+      eventId: `jira:evidence:${issueEvent.vendorImmutableId}:fix-version:${version.sourceId}:${issueEvent.revision}`,
+      observedAt: issueEvent.observedAt,
+      revision: issueEvent.revision,
+      evidenceId: fixVersionEvidenceId,
+      subject: {
+        entityType: issueEvent.entityType,
+        vendorImmutableId: issueEvent.vendorImmutableId
+      },
+      evidenceType: "relationship-observed",
+      summary: `Jira fix version ${version.name}`.slice(0, 500),
+      capturedAt: issueEvent.observedAt,
+      data: {
+        predicate: "relationship-observed",
+        value: { _tag: "state", value: version.name.slice(0, 500) }
+      }
+    })
+    events.push(fixVersionEvent)
+    const relationshipEvent = yield* normalizedEvent({
+      _tag: "ProposeRelationship",
+      eventId: `jira:relationship:${releaseVendorId}:contains:${issueEvent.vendorImmutableId}:${issueEvent.revision}`,
+      observedAt: issueEvent.observedAt,
+      revision: issueEvent.revision,
+      relationshipId: `${releaseVendorId}:contains:${issueEvent.vendorImmutableId}`,
+      from: {
         entityType: "release",
-        vendorImmutableId: releaseVendorId,
-        sourceUrl: projectKey === null || projectKey === undefined
-          ? null
-          : new URL(
-            `plugins/servlet/project-config/${encodeURIComponent(projectKey)}/versions`,
-            input.webBaseUrl
-          ),
-        title: `${attributes.project?.name ?? projectKey ?? "Jira"} · ${version.name}`.slice(0, 500),
-        attributes: {
-          schemaVersion: 1,
-          source: "jira-fix-version",
-          projectId: attributes.project?.sourceId ?? null,
-          projectKey: projectKey ?? null,
-          serviceName: (attributes.project?.name ?? projectKey ?? "Jira").slice(0, 200),
-          version: version.name.slice(0, 100),
-          lifecycle: version.released ? "released" : "candidate",
-          releaseDate: version.releaseDate,
-          fixVersionId: version.sourceId
-        }
-      })
-    )
-    events.push(
-      yield* normalizedEvent({
-        _tag: "AppendEvidence",
-        eventId: `jira:evidence:${issueEvent.vendorImmutableId}:fix-version:${version.sourceId}:${issueEvent.revision}`,
-        observedAt: issueEvent.observedAt,
-        revision: issueEvent.revision,
-        evidenceId: fixVersionEvidenceId,
-        subject: {
-          entityType: issueEvent.entityType,
-          vendorImmutableId: issueEvent.vendorImmutableId
-        },
-        evidenceType: "relationship-observed",
-        summary: `Jira fix version ${version.name}`.slice(0, 500),
-        capturedAt: issueEvent.observedAt,
-        data: {
-          predicate: "relationship-observed",
-          value: { _tag: "state", value: version.name.slice(0, 500) }
-        }
-      })
-    )
-    events.push(
-      yield* normalizedEvent({
-        _tag: "ProposeRelationship",
-        eventId: `jira:relationship:${releaseVendorId}:contains:${issueEvent.vendorImmutableId}:${issueEvent.revision}`,
-        observedAt: issueEvent.observedAt,
-        revision: issueEvent.revision,
-        relationshipId: `${releaseVendorId}:contains:${issueEvent.vendorImmutableId}`,
-        from: {
-          entityType: "release",
-          vendorImmutableId: releaseVendorId
-        },
-        to: {
-          entityType: issueEvent.entityType,
-          vendorImmutableId: issueEvent.vendorImmutableId
-        },
-        relationshipType: "contains",
-        confidence: 1,
-        evidenceIds: [fixVersionEvidenceId]
-      })
-    )
+        vendorImmutableId: releaseVendorId
+      },
+      to: {
+        entityType: issueEvent.entityType,
+        vendorImmutableId: issueEvent.vendorImmutableId
+      },
+      relationshipType: "contains",
+      confidence: 1,
+      evidenceIds: [fixVersionEvidenceId]
+    })
+    events.push(relationshipEvent)
   }
 
   return events

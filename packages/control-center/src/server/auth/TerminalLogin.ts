@@ -22,7 +22,8 @@ const makeTerminalLogin = Effect.fn("TerminalLogin.make")(function*(identity: Te
   const repository = yield* AuthRepository
   const cryptoService = yield* Crypto.Crypto
   const mint = Effect.gen(function*() {
-    const createdAt = DateTime.makeUnsafe(yield* Clock.currentTimeMillis)
+    const createdAtMillis = yield* Clock.currentTimeMillis
+    const createdAt = DateTime.makeUnsafe(createdAtMillis)
     const pairingCodeId = yield* cryptoService.randomUUIDv7.pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(PairingCodeId)),
       Effect.mapError(() => new AuthCryptoError())

@@ -183,7 +183,8 @@ const makeTerminalRecovery = Effect.fn("TerminalRecovery.make")(function*(
         return yield* new TerminalRecoveryRefusedError({ reason: "confirmation-rejected" })
       }
 
-      const createdAt = DateTime.makeUnsafe(yield* Clock.currentTimeMillis)
+      const createdAtMillis = yield* Clock.currentTimeMillis
+      const createdAt = DateTime.makeUnsafe(createdAtMillis)
       const pairingCodeIdValue = yield* cryptoService.randomUUIDv7.pipe(
         Effect.mapError(() => new AuthCryptoError()),
         Effect.flatMap((value) =>

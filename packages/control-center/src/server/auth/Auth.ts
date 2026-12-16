@@ -278,7 +278,8 @@ const makeAuth = Effect.gen(function*() {
 
     logout: Effect.fn("Auth.logout")(function*(sessionToken: Redacted.Redacted<SessionToken>) {
       const tokenHash = yield* hashCredential(sessionToken)
-      yield* repository.logout(tokenHash, yield* now)
+      const loggedOutAt = yield* now
+      yield* repository.logout(tokenHash, loggedOutAt)
     }),
 
     listPairingCodes: Effect.fn("Auth.listPairingCodes")(function*(

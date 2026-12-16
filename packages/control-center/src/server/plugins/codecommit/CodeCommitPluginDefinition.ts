@@ -1648,10 +1648,8 @@ const makeConnection = Effect.fn("CodeCommitPlugin.makeConnection")(function*(
           diagnosticCode: "codecommit-reconciliation-authorized-action-missing"
         })
         : yield* decodeAuthorizedAction(account, configuration.repositoryName, request.authorizedAction)
-      : actionFromLocator(
-        account,
-        configuration.repositoryName,
-        yield* decodeReconciliationLocator(request.reconciliationKey)
+      : yield* decodeReconciliationLocator(request.reconciliationKey).pipe(
+        Effect.map((locator) => actionFromLocator(account, configuration.repositoryName, locator))
       )
     const result = yield* reviewClient.reconcile(action).pipe(
       Effect.catch((error) => failReview("reconcile", error, null))

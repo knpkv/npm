@@ -59,30 +59,26 @@ const program = Effect.gen(function*() {
   ).pipe(Effect.mapError(() => new PrecommitError({ reason: "could not read staged paths" })))
   const staged = parseStagedNameStatus(stagedOutput)
   if (staged === null) return yield* new PrecommitError({ reason: "could not decode staged paths" })
-  const mode = Option.getOrUndefined(
-    yield* Config.option(Config.String("PRECOMMIT_MODE")).pipe(
-      Effect.mapError((cause) => new PrecommitError({ reason: "could not read PRECOMMIT_MODE", cause }))
-    )
+  const mode = yield* Config.option(Config.String("PRECOMMIT_MODE")).pipe(
+    Effect.mapError((cause) => new PrecommitError({ reason: "could not read PRECOMMIT_MODE", cause })),
+    Effect.map(Option.getOrUndefined)
   )
   if (mode !== undefined && mode !== "changed" && mode !== "full") {
     return yield* new PrecommitError({ reason: "PRECOMMIT_MODE must be changed or full" })
   }
-  const workersOverride = Option.getOrUndefined(
-    yield* Config.option(Config.String("PRECOMMIT_MAX_WORKERS")).pipe(
-      Effect.mapError((cause) => new PrecommitError({ reason: "could not read PRECOMMIT_MAX_WORKERS", cause }))
-    )
+  const workersOverride = yield* Config.option(Config.String("PRECOMMIT_MAX_WORKERS")).pipe(
+    Effect.mapError((cause) => new PrecommitError({ reason: "could not read PRECOMMIT_MAX_WORKERS", cause })),
+    Effect.map(Option.getOrUndefined)
   )
-  const maxWorkers = precommitMaxWorkers(yield* Effect.sync(availableParallelism), workersOverride)
+  const parallelism = yield* Effect.sync(availableParallelism)
+  const maxWorkers = precommitMaxWorkers(parallelism, workersOverride)
   if (maxWorkers === null) {
     return yield* new PrecommitError({ reason: "PRECOMMIT_MAX_WORKERS must be a positive integer" })
   }
   const initialPlan = planPrecommit(staged.stagedFiles, { PRECOMMIT_MODE: mode }, maxWorkers)
   const plan = initialPlan.mode === "changed"
-    ? planPrecommit(
-      staged.stagedFiles,
-      { PRECOMMIT_MODE: mode },
-      maxWorkers,
-      yield* crossPackageInputs(spawner, workspaceRoot)
+    ? yield* crossPackageInputs(spawner, workspaceRoot).pipe(
+      Effect.map((inputs) => planPrecommit(staged.stagedFiles, { PRECOMMIT_MODE: mode }, maxWorkers, inputs))
     )
     : initialPlan
 

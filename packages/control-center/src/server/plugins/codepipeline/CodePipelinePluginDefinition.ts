@@ -693,8 +693,12 @@ const snapshotEvents = Effect.fn("CodePipelinePlugin.snapshotEvents")(function*(
     ? snapshot.summary === null ? yield* sampledAt : formatDate(snapshot.summary.startedAt)
     : formatDate(updatedAt)
   const events: Array<NormalizedPluginEventV1> = []
-  if (includePipeline) events.push(yield* pipelineEvent(configuration, pipeline))
-  events.push(yield* executionEvent(configuration, pipeline, snapshot, fallbackObservedAt))
+  if (includePipeline) {
+    const pipelineChange = yield* pipelineEvent(configuration, pipeline)
+    events.push(pipelineChange)
+  }
+  const executionChange = yield* executionEvent(configuration, pipeline, snapshot, fallbackObservedAt)
+  events.push(executionChange)
   const byStage = new Map<string, Array<CodePipelineActionExecution>>()
   for (const action of snapshot.actionCollection.actions) {
     const stage = byStage.get(action.stageName)
@@ -702,24 +706,24 @@ const snapshotEvents = Effect.fn("CodePipelinePlugin.snapshotEvents")(function*(
     else stage.push(action)
   }
   for (const [stageName, actions] of [...byStage.entries()].sort(([left], [right]) => left.localeCompare(right))) {
-    events.push(
-      yield* stageEvent(
-        configuration,
-        pipeline,
-        snapshot.execution.executionId,
-        stageName,
-        actions,
-        snapshot.actionCollection.truncated,
-        fallbackObservedAt
-      )
+    const stageChange = yield* stageEvent(
+      configuration,
+      pipeline,
+      snapshot.execution.executionId,
+      stageName,
+      actions,
+      snapshot.actionCollection.truncated,
+      fallbackObservedAt
     )
+    events.push(stageChange)
   }
   for (
     const action of [...snapshot.actionCollection.actions].sort((left, right) =>
       left.actionExecutionId.localeCompare(right.actionExecutionId)
     )
   ) {
-    events.push(yield* actionEvent(configuration, pipeline, action, fallbackObservedAt))
+    const actionChange = yield* actionEvent(configuration, pipeline, action, fallbackObservedAt)
+    events.push(actionChange)
   }
   return events
 })

@@ -465,7 +465,8 @@ const makeAuthRepository = Effect.gen(function*() {
         if (Result.isSuccess(decoded)) {
           summaries.push(sessionSummary(decoded.success))
         } else {
-          yield* quarantineSession(row, workspaceId, yield* DateTime.now).pipe(
+          const observedAt = yield* DateTime.now
+          yield* quarantineSession(row, workspaceId, observedAt).pipe(
             Effect.mapError(() => new AuthPersistenceError({ operation: "list-sessions" }))
           )
         }
@@ -501,7 +502,8 @@ const makeAuthRepository = Effect.gen(function*() {
         if (Result.isSuccess(decoded)) {
           summaries.push(pairingSummary(decoded.success))
         } else {
-          yield* quarantinePairingCode(row, workspaceId, yield* DateTime.now).pipe(
+          const observedAt = yield* DateTime.now
+          yield* quarantinePairingCode(row, workspaceId, observedAt).pipe(
             Effect.mapError(() => new AuthPersistenceError({ operation: "list-pairing-codes" }))
           )
         }

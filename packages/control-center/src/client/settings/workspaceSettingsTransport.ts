@@ -66,9 +66,8 @@ export const browserWorkspaceSettingsTransport: WorkspaceSettingsTransport = {
     Effect.runPromise(
       Effect.gen(function*() {
         const cryptoService = yield* Crypto.Crypto
-        return yield* Schema.decodeUnknownEffect(
-          WorkspaceSettingsMutationId
-        )(yield* cryptoService.randomUUIDv7)
+        const uuid = yield* cryptoService.randomUUIDv7
+        return yield* Schema.decodeUnknownEffect(WorkspaceSettingsMutationId)(uuid)
       }).pipe(Effect.provide(BrowserCrypto.layer))
     ),
   update: (request, signal) =>

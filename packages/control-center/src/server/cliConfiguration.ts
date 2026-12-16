@@ -784,16 +784,14 @@ export const prepareControlCenterDataRoot = Effect.fn("prepareControlCenterDataR
   const markerPath = path.join(operationalPaths.dataRoot, DATA_ROOT_MARKER_NAME)
   const hasMarker = yield* mapConfigurationError(fileSystem.exists(markerPath))
   const existingMarker = hasMarker
-    ? Option.some(
-      yield* validateMarkerForClaim(
-        fileSystem,
-        path,
-        markerPath,
-        rootInfo,
-        claimBasename,
-        targetBasename
-      )
-    )
+    ? yield* validateMarkerForClaim(
+      fileSystem,
+      path,
+      markerPath,
+      rootInfo,
+      claimBasename,
+      targetBasename
+    ).pipe(Effect.map(Option.some))
     : Option.none<DataRootMarker>()
   yield* verifyProcessOwnership({
     cryptoService,

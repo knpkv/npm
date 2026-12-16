@@ -540,9 +540,8 @@ const makeAgentJobWorker = Effect.gen(function*() {
     runOnce: Effect.fn("AgentJobWorker.runOnce")(function*(workspaceId: WorkspaceId) {
       const leaseDuration = Duration.fromInputUnsafe(options.leaseDuration)
       const claimedAt = yield* DateTime.now
-      const leaseToken = AgentLeaseToken.make(
-        Hex.encode(yield* cryptoService.randomBytes(32))
-      )
+      const leaseBytes = yield* cryptoService.randomBytes(32)
+      const leaseToken = AgentLeaseToken.make(Hex.encode(leaseBytes))
       const claim = yield* jobs.claimNext({
         workspaceId,
         taskTags: taskExecutor.taskTags,

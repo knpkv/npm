@@ -227,7 +227,8 @@ export const browserConnectionTestTransport: ConnectionTestTransport = {
     Effect.runPromise(
       Effect.gen(function*() {
         const cryptoService = yield* Crypto.Crypto
-        return yield* Schema.decodeUnknownEffect(PluginConnectionId)(yield* cryptoService.randomUUIDv7)
+        const uuid = yield* cryptoService.randomUUIDv7
+        return yield* Schema.decodeUnknownEffect(PluginConnectionId)(uuid)
       }).pipe(Effect.provide(BrowserCrypto.layer))
     ),
   setEnabled: (pluginConnectionId, isEnabled, signal) =>
