@@ -28,7 +28,8 @@ export const loadUiAssets = Effect.fn("Hostd.loadUiAssets")(function*(directory:
       )
   )
   const iconFiles = new Set(relayIconAssets.map(({ file }) => file))
-  const run = Effect.runPromiseWith(yield* Effect.context<never>())
+  const context = yield* Effect.context<never>()
+  const run = Effect.runPromiseWith(context)
   // Read per request, so a missing or unreadable PNG answers 404 and never stops hostd: the manifest's
   // SVG icon covers it, and the install can be repaired without a restart.
   const icon = (file: string): Promise<Uint8Array | null> =>

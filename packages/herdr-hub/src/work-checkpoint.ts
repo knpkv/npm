@@ -55,7 +55,8 @@ export const workPullRequestAttachUrl = Effect.fn("Fleetctl.workPullRequestAttac
   config: HostConfiguration,
   target: string
 ) {
-  return new URL(workPullRequestAttachPath, yield* workLocalBaseUrl(config, target)).href
+  const base = yield* workLocalBaseUrl(config, target)
+  return new URL(workPullRequestAttachPath, base).href
 })
 
 /**
@@ -135,14 +136,16 @@ export const workCheckpointUrl = Effect.fn("Fleetctl.workCheckpointUrl")(functio
   config: HostConfiguration,
   target: string
 ) {
-  return new URL(workCheckpointPath, yield* workLocalBaseUrl(config, target)).href
+  const base = yield* workLocalBaseUrl(config, target)
+  return new URL(workCheckpointPath, base).href
 })
 
 export const workSnapshotUrl = Effect.fn("Fleetctl.workSnapshotUrl")(function*(
   config: HostConfiguration,
   target: string
 ) {
-  return new URL(workSnapshotPath, yield* workLocalBaseUrl(config, target)).href
+  const base = yield* workLocalBaseUrl(config, target)
+  return new URL(workSnapshotPath, base).href
 })
 
 const workPreflightBaseUrl = Effect.fn("Fleetctl.workPreflightBaseUrl")(function*(
@@ -161,7 +164,8 @@ export const workRecoveryContextUrl = Effect.fn("Fleetctl.workRecoveryContextUrl
   const id = yield* Schema.decodeUnknownEffect(WorkGoalId)(goalId).pipe(
     Effect.mapError(() => new FleetValidationError({ detail: "invalid Work goal ID" }))
   )
-  const url = new URL(workRecoveryContextPath, yield* workPreflightBaseUrl(config, target))
+  const base = yield* workPreflightBaseUrl(config, target)
+  const url = new URL(workRecoveryContextPath, base)
   url.searchParams.set("goalId", id)
   return url.href
 })
@@ -170,12 +174,14 @@ export const workAdmissionPreflightUrl = Effect.fn("Fleetctl.workAdmissionPrefli
   config: HostConfiguration,
   target: string
 ) {
-  return new URL(workAdmissionPreflightPath, yield* workPreflightBaseUrl(config, target)).href
+  const base = yield* workPreflightBaseUrl(config, target)
+  return new URL(workAdmissionPreflightPath, base).href
 })
 
 export const workRecoveryPreflightUrl = Effect.fn("Fleetctl.workRecoveryPreflightUrl")(function*(
   config: HostConfiguration,
   target: string
 ) {
-  return new URL(workRecoveryPreflightPath, yield* workPreflightBaseUrl(config, target)).href
+  const base = yield* workPreflightBaseUrl(config, target)
+  return new URL(workRecoveryPreflightPath, base).href
 })

@@ -341,7 +341,8 @@ export const makeAwsSignIn = Effect.fn("AwsSignIn.make")(function*(options: AwsS
       if (answer._tag === "Success") {
         const stored = yield* read
         yield* removePending
-        yield* write({ ...stored, token: grant(yield* Clock.currentTimeMillis, answer.success, null), ended: false })
+        const grantedAt = yield* Clock.currentTimeMillis
+        yield* write({ ...stored, token: grant(grantedAt, answer.success, null), ended: false })
         return
       }
       const failure = answer.failure

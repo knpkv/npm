@@ -255,9 +255,9 @@ When writing or refactoring Effect code:
   test rather than rewriting every caller's test.
 - Bind `const x = yield* eff` before passing `x` to a call. Oxlint's
   `effecttsgo/yield-in-call-argument` is an error in package source
-  (`oxlint.config.ts`), except control-center and herdr-hub until their
-  cleanup lands. Tests keep it as a warning, because `expect(yield* x)` reads
-  as one assertion and binding it first only adds a line. Tests means files
+  (`oxlint.config.ts`), except control-center until its cleanup lands. Tests
+  keep it as a warning, because `expect(yield* x)` reads as one assertion and
+  binding it first only adds a line. Tests means files
   under `test/`, `e2e/` or `dtslint/`, or named `*.test.*` or `*.spec.*`;
   helpers elsewhere, such as `src/testing/`, are source. When the call sat
   behind `&&`, `||`, `??` or `?:`, keep the bound `yield*` behind the same

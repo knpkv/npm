@@ -196,15 +196,14 @@ const program = Effect.scoped(
         reason: `Clean staged manifest packed unexpected files: ${JSON.stringify({ cleanExpected, cleanListing })}`
       })
     }
-    const cleanManifest = yield* Schema.decodeUnknownEffect(PackageManifest)(
-      yield* run(
-        spawner,
-        "read clean staging manifest",
-        "tar",
-        ["-xOf", cleanArchive, "package/package.json"],
-        cleanWorkspace
-      )
-    ).pipe(
+    const cleanManifestText = yield* run(
+      spawner,
+      "read clean staging manifest",
+      "tar",
+      ["-xOf", cleanArchive, "package/package.json"],
+      cleanWorkspace
+    )
+    const cleanManifest = yield* Schema.decodeUnknownEffect(PackageManifest)(cleanManifestText).pipe(
       Effect.mapError((cause) =>
         new HerdrPackContractError({ cause, reason: "Could not decode clean packed manifest" })
       )

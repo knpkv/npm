@@ -304,7 +304,8 @@ export const makeSupervisor = Effect.fn("AppSupervisor.make")(function*(options:
     const endpoint = endpointFor(endpointPlace, entry.id, nonce)
     const token = yield* options.tokens.issue(entry.id, nonce)
     yield* Effect.addFinalizer(() => options.tokens.revoke(entry.id, nonce))
-    const secret = Redacted.make(Base64Url.encode(yield* cryptoService.randomBytes(32)))
+    const secretBytes = yield* cryptoService.randomBytes(32)
+    const secret = Redacted.make(Base64Url.encode(secretBytes))
     const handshake = `${
       JSON.stringify({
         v: 1,

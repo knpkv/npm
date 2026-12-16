@@ -91,7 +91,8 @@ export class BlockedPushStore {
       UPDATE blocked_push_episodes SET missing_since = NULL, missing_reads = 0;
     `)
     }).pipe(Effect.mapError(failure("open")))
-    return new BlockedPushStore(path, opened, yield* Semaphore.make(1))
+    const writes = yield* Semaphore.make(1)
+    return new BlockedPushStore(path, opened, writes)
   })
 
   readonly #transaction = <A>(operation: string, run: (db: DatabaseSync) => A) =>

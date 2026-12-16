@@ -30,8 +30,10 @@ export const writeCliToken = Effect.fn("CliToken.write")(function*(directory: st
   const path = yield* Path.Path
   const cryptoService = yield* Crypto.Crypto
   yield* ownPrivateDirectory(directory, uid, true)
-  const token = Base64Url.encode(yield* cryptoService.randomBytes(32))
-  const temp = path.join(directory, `.token-${Hex.encode(yield* cryptoService.randomBytes(8))}`)
+  const tokenBytes = yield* cryptoService.randomBytes(32)
+  const token = Base64Url.encode(tokenBytes)
+  const tempId = yield* cryptoService.randomBytes(8)
+  const temp = path.join(directory, `.token-${Hex.encode(tempId)}`)
   yield* fileSystem.writeFileString(temp, token, { flag: "wx", mode: 0o600 })
   // best-effort: a temp file left behind is a dot file nothing reads, in a directory only this user can enter.
   const dropTemp = Effect.ignore(fileSystem.remove(temp, { force: true }))

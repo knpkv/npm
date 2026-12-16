@@ -61,10 +61,17 @@ describe("session routes", () => {
         expect(login?.setCookie).toMatch(
           new RegExp(`^${sessionCookieName}=[0-9a-f]{64}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=691200$`)
         )
-        const token = cookieValue(login?.setCookie)
+        const token = cookieValue(login?.setCookie) ?? ""
         const after = yield* route({ listener: "serve", method: "GET", pathname: "/v1/session", cookieToken: token })
-        expect(after?.body).toMatchObject({ signedIn: true, kind: "tailscale", login: "owner@example.test" })
-        expect(after?.body).toHaveProperty("csrf")
+        const csrf = yield* csrfFor(token)
+        expect(after?.body).toEqual({
+          signedIn: true,
+          kind: "tailscale",
+          login: "owner@example.test",
+          device: "owner-phone",
+          expiresAt: expect.any(Number),
+          csrf: Redacted.value(csrf)
+        })
       })))
 
     // The login gate draws its state from the read: a session that ended, and a fleet machine, each say so.
@@ -113,7 +120,13 @@ describe("session routes", () => {
           cookieToken: token,
           identity: Effect.succeed({ login: "owner@example.test", nodeId: "node-laptop", device: undefined })
         })
-        expect(elsewhere?.body).toMatchObject({ signedIn: false })
+        expect(elsewhere?.body).toEqual({
+          signedIn: false,
+          kind: "tailscale",
+          login: "owner@example.test",
+          fleetHost: false,
+          ended: false
+        })
         expect((yield* sessions.read(token))?.expiresAt).toBe(opened)
         yield* route({ listener: "serve", method: "GET", pathname: "/v1/session", cookieToken: token })
         expect((yield* sessions.read(token))?.expiresAt).toBeGreaterThan(opened ?? 0)

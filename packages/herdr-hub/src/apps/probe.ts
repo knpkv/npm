@@ -40,15 +40,18 @@ export const probeApp = Effect.fn("AppProbe.run")(function*(options: ProbeOption
   const cryptoService = yield* Crypto.Crypto
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const failed = (detail: string) => new AppInstallFailed({ package: options.package, stage: "probe", detail })
-  const nonce = Hex.encode(yield* cryptoService.randomBytes(16))
+  const nonceBytes = yield* cryptoService.randomBytes(16)
+  const nonce = Hex.encode(nonceBytes)
   const endpoint = endpointFor(options.place, probeId, nonce)
-  const secret = Base64Url.encode(yield* cryptoService.randomBytes(32))
+  const secretBytes = yield* cryptoService.randomBytes(32)
+  const secret = Base64Url.encode(secretBytes)
+  const hubTokenBytes = yield* cryptoService.randomBytes(32)
   const handshake = `${
     JSON.stringify({
       v: 1,
       endpoint,
       hubUrl: "http://127.0.0.1:9",
-      hubToken: Base64Url.encode(yield* cryptoService.randomBytes(32)),
+      hubToken: Base64Url.encode(hubTokenBytes),
       appSecret: secret
     })
   }\n`

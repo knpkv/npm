@@ -107,7 +107,8 @@ export const makeHostResources = Effect.fn("HostResources.make")(
   function*(config: Pick<HostConfiguration, "host" | "herdrCommand" | "tailscaleCommand" | "heavyGate">) {
     const fs = yield* FileSystem.FileSystem
     const paths = yield* Path.Path
-    const home = Option.getOrNull(yield* Config.option(Config.String("HOME")))
+    const homeConfig = yield* Config.option(Config.String("HOME"))
+    const home = Option.getOrNull(homeConfig)
     const boundedText = (path: string, limit = textLimit) => collectBoundedText(fs.stream(path), limit)
     const command = (argv: readonly [string, ...Array<string>], limit = textLimit) =>
       runCommand(argv, limit).pipe(Effect.timeout("3 seconds"))
@@ -131,7 +132,8 @@ export const makeHostResources = Effect.fn("HostResources.make")(
         Effect.mapError((cause) => new CpuSourceError({ cause })),
         Effect.flatMap(parseCpuTicks)
       )
-      const percent = cpuPercent(yield* Ref.getAndSet(ticks, current), current)
+      const previousTicks = yield* Ref.getAndSet(ticks, current)
+      const percent = cpuPercent(previousTicks, current)
       const load = yield* boundedText("/proc/loadavg").pipe(
         Effect.mapError((cause) => new CpuSourceError({ cause })),
         Effect.flatMap(parseLoad)
@@ -464,12 +466,10 @@ export const makeHostResources = Effect.fn("HostResources.make")(
         names: readNames.pipe(Effect.result)
       }, { concurrency: "unbounded" })
       const memoryTrend = memory._tag === "Reading"
-        ? reading(
-          yield* Ref.updateAndGet(
-            trend,
-            (points) => appendTrend(points, { sampledAt, availableBytes: memory.value.availableBytes })
-          )
-        )
+        ? yield* Ref.updateAndGet(
+          trend,
+          (points) => appendTrend(points, { sampledAt, availableBytes: memory.value.availableBytes })
+        ).pipe(Effect.map((points) => reading(points)))
         : memory
       const nameMap = Result.isSuccess(names) ? names.success : new Map<string, string>()
       const { gateAndJobs, previews } = yield* Effect.all({

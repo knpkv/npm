@@ -131,7 +131,8 @@ export const makeInstaller = Effect.fn("AppInstaller.make")(function*(options: I
     if (!isTrusted(config.trust.scopes, resolved.package)) {
       return yield* new AppNotTrusted({ package: resolved.package })
     }
-    const staging = path.join(appsRoot, `.staging-${Hex.encode(yield* cryptoService.randomBytes(8))}`)
+    const stagingId = yield* cryptoService.randomBytes(8)
+    const staging = path.join(appsRoot, `.staging-${Hex.encode(stagingId)}`)
     // best-effort: a staging directory left behind is a dot directory nothing reads.
     const dropStaging = Effect.ignore(fileSystem.remove(staging, { recursive: true, force: true }))
     return yield* Effect.gen(function*() {
@@ -149,7 +150,8 @@ export const makeInstaller = Effect.fn("AppInstaller.make")(function*(options: I
       // install scripts" flag can be missing) the tree is checked against what was shown, and only then do its
       // scripts run.
       yield* options.npm.install(staging, resolved)
-      yield* options.say(signatureLine(yield* options.npm.auditSignatures(staging, resolved.package)))
+      const signatures = yield* options.npm.auditSignatures(staging, resolved.package)
+      yield* options.say(signatureLine(signatures))
       if (scripts !== null) {
         const unshown = (yield* options.npm.unpackedScripts(staging, resolved.package))
           .filter((name) => !scripts.includes(name))

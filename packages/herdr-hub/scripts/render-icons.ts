@@ -40,8 +40,9 @@ const program = Effect.gen(function*() {
       ["--width", String(asset.size), "--height", String(asset.size), "--output", target, source],
       packageRoot
     )
+    const png = yield* fileSystem.readFile(target)
     entries[asset.file] = {
-      pngSha256: yield* sha256(yield* fileSystem.readFile(target)),
+      pngSha256: yield* sha256(png),
       size: asset.size,
       sourceSha256: yield* sha256(new TextEncoder().encode(svg))
     }
