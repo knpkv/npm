@@ -188,12 +188,12 @@ const evidenceFor = Effect.fn("RelationshipInferenceMaterialization.evidenceFor"
   { readonly claim: EvidenceClaim; readonly item: EvidenceItem },
   IdentityError | PersistenceOperationFailure
 > {
-  const evidenceId = EvidenceId.make(
-    yield* identity(evidenceIdentity(scope.workspaceId, candidate.identityKey, candidate.observationKey, "item"))
-  )
-  const evidenceClaimId = EvidenceClaimId.make(
-    yield* identity(evidenceIdentity(scope.workspaceId, candidate.identityKey, candidate.observationKey, "claim"))
-  )
+  const evidenceId = yield* identity(
+    evidenceIdentity(scope.workspaceId, candidate.identityKey, candidate.observationKey, "item")
+  ).pipe(Effect.map(EvidenceId.make))
+  const evidenceClaimId = yield* identity(
+    evidenceIdentity(scope.workspaceId, candidate.identityKey, candidate.observationKey, "claim")
+  ).pipe(Effect.map(EvidenceClaimId.make))
   const source = entity.sourceRevision
   const sourceStreamKey = yield* Schema.decodeUnknownEffect(PluginStreamKey)(
     firstPartySyncStreamKey(source.providerId)
@@ -561,11 +561,8 @@ export const materializeRelationshipInference = Effect.fn("RelationshipInference
   for (const item of projectionResult.value.items) {
     const entity = entityById.get(item.projection.entityId)
     if (entity === undefined) continue
-    entities.push({
-      projection: item.projection,
-      releaseIds: item.releaseIds,
-      nodeId: GraphNodeId.make(yield* identity(entityNodeIdentity(scope.workspaceId, entity)))
-    })
+    const nodeId = yield* identity(entityNodeIdentity(scope.workspaceId, entity)).pipe(Effect.map(GraphNodeId.make))
+    entities.push({ projection: item.projection, releaseIds: item.releaseIds, nodeId })
   }
   // Version ambiguity is workspace-wide, so derive once after exhausting the bounded keyset pages.
   const releasePages = yield* Stream.paginate<
@@ -590,16 +587,14 @@ export const materializeRelationshipInference = Effect.fn("RelationshipInference
   for (const { release } of releases) {
     const candidates = yield* Effect.forEach(release.sourceRevisions, (source) =>
       Effect.gen(function*() {
-        const nodeId = GraphNodeId.make(
-          yield* identity(
-            releaseNodeIdentity(
-              scope.workspaceId,
-              source.pluginConnectionId,
-              source.providerId,
-              source.vendorImmutableId
-            )
+        const nodeId = yield* identity(
+          releaseNodeIdentity(
+            scope.workspaceId,
+            source.pluginConnectionId,
+            source.providerId,
+            source.vendorImmutableId
           )
-        )
+        ).pipe(Effect.map(GraphNodeId.make))
         return { exists: yield* nodeExists(persistence, scope.workspaceId, nodeId), nodeId }
       }))
     const selected = candidates.find(({ exists }) => exists) ?? candidates[0]

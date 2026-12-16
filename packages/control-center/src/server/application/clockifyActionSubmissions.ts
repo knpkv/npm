@@ -301,7 +301,9 @@ const makeService = Effect.gen(function*() {
         )
       )
       if (DateTime.Order(authorizedAt, expiresAt) >= 0) return yield* failure("conflict")
-      const authorizationId = GovernedActionAuthorizationId.make(yield* cryptoService.randomUUIDv7)
+      const authorizationId = yield* cryptoService.randomUUIDv7.pipe(
+        Effect.map(GovernedActionAuthorizationId.make)
+      )
       const authorization = GovernedActionAuthorizationV1.make({
         schemaVersion: 1,
         authorizationId,
@@ -325,10 +327,12 @@ const makeService = Effect.gen(function*() {
         authorizedAt,
         expiresAt
       })
+      const transitionId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(GovernedActionTransitionId.make))
+      const auditEventId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(DomainEventId.make))
       const commit = GovernedActionCommitInput.make({
         envelope,
         expectedHeadTransitionId,
-        transitionId: GovernedActionTransitionId.make(yield* cryptoService.randomUUIDv7),
+        transitionId,
         commandId: GovernedActionCommandId.make(`clockify:${envelope.actionId}:authorize`),
         command: { _tag: "authorize", authorizationId },
         cause,
@@ -336,7 +340,7 @@ const makeService = Effect.gen(function*() {
         causationId: null,
         correlationId: null,
         companion: { _tag: "authorization", authorization },
-        auditEventId: DomainEventId.make(yield* cryptoService.randomUUIDv7)
+        auditEventId
       })
       return commit
     })
@@ -369,9 +373,8 @@ const makeService = Effect.gen(function*() {
     ) {
       if (!existingMatches(record, expectedIdempotencyKey)) return yield* failure("conflict")
       if (record.head.state === "proposed") {
-        yield* persistence.governedActions.commit(
-          yield* prepareAuthorization(record.envelope, record.headTransition.transitionId)
-        )
+        const authorization = yield* prepareAuthorization(record.envelope, record.headTransition.transitionId)
+        yield* persistence.governedActions.commit(authorization)
       } else if (!canAdvance(record.head.state)) {
         return {
           actionId: record.envelope.actionId,
@@ -408,10 +411,8 @@ const makeService = Effect.gen(function*() {
         }
         if (!existingMatches(existing.value, idempotencyKey)) return yield* failure("conflict")
         if (existing.value.head.state !== "failed") {
-          return {
-            idempotencyKey,
-            reused: Option.some(yield* reuseExisting(existing.value, idempotencyKey))
-          }
+          const reused = yield* reuseExisting(existing.value, idempotencyKey)
+          return { idempotencyKey, reused: Option.some(reused) }
         }
         idempotencyKey = yield* clockifyActionRetryIdempotencyKey({
           previousActionId: existing.value.envelope.actionId,
@@ -441,8 +442,8 @@ const makeService = Effect.gen(function*() {
       }
       return yield* Context.get(lease.context, PluginConnection).proposeAction(request).pipe(mapFailure)
     }))
-    const actionId = GovernedActionId.make(yield* cryptoService.randomUUIDv7)
-    const proposalTransitionId = GovernedActionTransitionId.make(yield* cryptoService.randomUUIDv7)
+    const actionId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(GovernedActionId.make))
+    const proposalTransitionId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(GovernedActionTransitionId.make))
     const evidence: GovernedActionEvidenceSet = []
     const evidenceSetDigest = yield* digestGovernedActionEvidenceSet(evidence).pipe(
       Effect.provideService(Crypto.Crypto, cryptoService)
@@ -485,6 +486,7 @@ const makeService = Effect.gen(function*() {
     const envelope = (yield* makeGovernedActionEnvelope(material).pipe(
       Effect.provideService(Crypto.Crypto, cryptoService)
     )).envelope
+    const proposalAuditId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(DomainEventId.make))
     const proposal = GovernedActionCommitInput.make({
       envelope,
       expectedHeadTransitionId: null,
@@ -496,7 +498,7 @@ const makeService = Effect.gen(function*() {
       causationId: null,
       correlationId: null,
       companion: { _tag: "none" },
-      auditEventId: DomainEventId.make(yield* cryptoService.randomUUIDv7)
+      auditEventId: proposalAuditId
     })
     const committed = yield* commitCurrent(Effect.gen(function*() {
       const existing = yield* persistence.governedActions.readByIdempotencyKey({
@@ -516,9 +518,8 @@ const makeService = Effect.gen(function*() {
       }
 
       yield* persistence.governedActions.commit(proposal)
-      yield* persistence.governedActions.commit(
-        yield* prepareAuthorization(envelope, proposalTransitionId)
-      )
+      const authorization = yield* prepareAuthorization(envelope, proposalTransitionId)
+      yield* persistence.governedActions.commit(authorization)
       return {
         actionId,
         response: Option.none<SubmitClockifyActionResponse>()

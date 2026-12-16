@@ -186,13 +186,11 @@ export const assembleReadinessFacts = Effect.fn("ReadinessEvaluation.assembleFac
         const { nodeId, projection, record } = contribution
         const source = record.sourceRevision
         sourceConnections.set(source.pluginConnectionId, source.providerId)
-        const evidenceId = EvidenceId.make(
-          yield* identity(
-            `${source.pluginConnectionId}\u0000${projection.entityId}\u0000${source.revision}\u0000${factId}\u0000${binding}\u0000${
-              JSON.stringify(state)
-            }`
-          )
-        )
+        const evidenceId = yield* identity(
+          `${source.pluginConnectionId}\u0000${projection.entityId}\u0000${source.revision}\u0000${factId}\u0000${binding}\u0000${
+            JSON.stringify(state)
+          }`
+        ).pipe(Effect.map(EvidenceId.make))
         const runtime = yield* persistence.pluginRuntime.getRuntime(workspaceId, source.pluginConnectionId)
         const stream = PluginStreamKey.make(firstPartySyncStreamKey(source.providerId))
         const attempts = yield* persistence.pluginRuntime.getSyncAttemptState(
@@ -267,7 +265,9 @@ export const assembleReadinessFacts = Effect.fn("ReadinessEvaluation.assembleFac
             legalHold: false
           }
         })
-        const evidenceClaimId = EvidenceClaimId.make(yield* identity(`claim\u0000${evidenceId}\u0000${nodeId}`))
+        const evidenceClaimId = yield* identity(`claim\u0000${evidenceId}\u0000${nodeId}`).pipe(
+          Effect.map(EvidenceClaimId.make)
+        )
         claims.set(evidenceClaimId, {
           workspaceId,
           evidenceClaimId,

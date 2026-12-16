@@ -222,7 +222,8 @@ export const makePortfolioSnapshots = Effect.gen(function*() {
         const releases = yield* persistence.releases.list(workspaceId, MAXIMUM_PORTFOLIO_RELEASES)
         const plugins = yield* listPluginConnectionSummaries(persistence, workspaceId)
         const { headCursor: eventCursor } = yield* persistence.events.streamState(workspaceId)
-        const generatedAt = DateTime.makeUnsafe(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
+        const generatedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+        const generatedAt = DateTime.makeUnsafe(generatedAtMillis)
         const settings = yield* persistence.workspaceSettings.get(workspaceId)
         const targetCatalogue = yield* readReleaseTargetCatalog(persistence, workspaceId, settings.settings).pipe(
           Effect.provideService(Crypto.Crypto, cryptoService),
@@ -236,13 +237,11 @@ export const makePortfolioSnapshots = Effect.gen(function*() {
               const health = plugin.health
               if (health === null) return null
               const unavailableSince = health._tag === "degraded" || health._tag === "unavailable"
-                ? failureStreakStartedAt(
-                  yield* persistence.events.readPluginHealthHistory(
-                    workspaceId,
-                    plugin.pluginConnectionId,
-                    128
-                  )
-                )
+                ? yield* persistence.events.readPluginHealthHistory(
+                  workspaceId,
+                  plugin.pluginConnectionId,
+                  128
+                ).pipe(Effect.map(failureStreakStartedAt))
                 : null
               return {
                 pluginConnectionId: plugin.pluginConnectionId,

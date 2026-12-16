@@ -82,7 +82,7 @@ const makeReadinessEvaluation = Effect.gen(function*() {
   const persistence = yield* Persistence
   const cryptoService = yield* Crypto.Crypto
   const wakeups = yield* DomainEventWakeups
-  const leaseOwner = ReadinessLeaseOwner.make(yield* cryptoService.randomUUIDv7)
+  const leaseOwner = yield* cryptoService.randomUUIDv7.pipe(Effect.map(ReadinessLeaseOwner.make))
   const evaluateRelease = Effect.fn("ReadinessEvaluation.evaluateRelease")(
     function*(work: ReadinessInvalidationRecord) {
       const { releaseId, workspaceId } = work
@@ -103,13 +103,11 @@ const makeReadinessEvaluation = Effect.gen(function*() {
       const resolveFailure = Effect.fn("ReadinessEvaluation.resolveFailure")(function*() {
         const last = (yield* persistence.events.readLatestReadinessOutcomes(workspaceId, [releaseId]))[0]
         if (last?.payload.reason !== "readiness-failed") return false
-        const eventId = DomainEventId.make(
-          yield* stableUuid(
-            cryptoService,
-            `readiness-recovered:${workspaceId}:${last.eventId}`,
-            () => failure("publish")
-          )
-        )
+        const eventId = yield* stableUuid(
+          cryptoService,
+          `readiness-recovered:${workspaceId}:${last.eventId}`,
+          () => failure("publish")
+        ).pipe(Effect.map(DomainEventId.make))
         yield* persistence.events.append(workspaceId, {
           dedupeKey: DomainEventDedupeKey.make(eventId),
           eventId,
@@ -210,7 +208,8 @@ const makeReadinessEvaluation = Effect.gen(function*() {
             entry._tag === "environment" && !release.release.targetEnvironmentIds.includes(entry.environmentId)
           )
         ) {
-          const obsoleteLease = leaseOf(yield* claim(obsolete))
+          const obsoleteClaim = yield* claim(obsolete)
+          const obsoleteLease = leaseOf(obsoleteClaim)
           if (obsoleteLease !== null) {
             yield* persistence.readiness.acknowledgeInvalidation({ ...obsolete, ...obsoleteLease })
           }
@@ -364,13 +363,11 @@ const makeReadinessEvaluation = Effect.gen(function*() {
           invalidation: releaseLease,
           assessment: rollUpReleaseReadiness(input)
         })
-        const eventId = DomainEventId.make(
-          yield* stableUuid(
-            cryptoService,
-            `readiness-changed:${workspaceId}:${input.assessmentId}`,
-            () => failure("publish")
-          )
-        )
+        const eventId = yield* stableUuid(
+          cryptoService,
+          `readiness-changed:${workspaceId}:${input.assessmentId}`,
+          () => failure("publish")
+        ).pipe(Effect.map(DomainEventId.make))
         yield* persistence.events.append(workspaceId, {
           dedupeKey: DomainEventDedupeKey.make(eventId),
           eventId,
@@ -407,15 +404,13 @@ const makeReadinessEvaluation = Effect.gen(function*() {
     }
     const retryAt = DateTime.add(now, { seconds: 30 })
     const failure = outcome.failure
-    const eventId = DomainEventId.make(
-      yield* stableUuid(
-        cryptoService,
-        `readiness-failed:${workspaceId}:${work.releaseId}:${work._tag}:${
-          work._tag === "environment" ? work.environmentId : ""
-        }:${DateTime.toEpochMillis(work.enqueuedAt)}:${work.invalidationRevision}:${failure.diagnosticCode}`,
-        () => failure
-      )
-    )
+    const eventId = yield* stableUuid(
+      cryptoService,
+      `readiness-failed:${workspaceId}:${work.releaseId}:${work._tag}:${
+        work._tag === "environment" ? work.environmentId : ""
+      }:${DateTime.toEpochMillis(work.enqueuedAt)}:${work.invalidationRevision}:${failure.diagnosticCode}`,
+      () => failure
+    ).pipe(Effect.map(DomainEventId.make))
     yield* persistence.transact(Effect.gen(function*() {
       const claimed = yield* persistence.readiness.claimInvalidation({
         ...work,

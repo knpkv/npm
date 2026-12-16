@@ -157,7 +157,8 @@ export const makeDeliveryGraphInspection = Effect.gen(function*() {
     const directEvidence = result.value.evidenceItems
       .filter(({ evidenceId }) => directEvidenceIds.has(evidenceId))
       .sort((left, right) => DateTime.Order(right.recordedAt, left.recordedAt))[0]
-    const evaluatedAt = DateTime.makeUnsafe(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
+    const evaluatedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+    const evaluatedAt = DateTime.makeUnsafe(evaluatedAtMillis)
     const freshness = directEvidence === undefined
       ? null
       : yield* evaluateFreshnessAt(directEvidence.freshness, evaluatedAt).pipe(
@@ -272,7 +273,8 @@ export const makeDeliveryGraphInspection = Effect.gen(function*() {
     }),
     releaseSlice,
     repairCandidates: Effect.fn("DeliveryGraphInspection.repairCandidates")(function*(input) {
-      return deriveRelationshipRepairCandidates(yield* releaseSlice(input))
+      const slice = yield* releaseSlice(input)
+      return deriveRelationshipRepairCandidates(slice)
     }),
     repairProposalDraft: Effect.fn("DeliveryGraphInspection.repairProposalDraft")(function*(input) {
       yield* mapPersistenceRead(persistence.releases.get(input.workspaceId, input.releaseId))
