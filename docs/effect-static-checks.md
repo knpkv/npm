@@ -248,6 +248,11 @@ When writing or refactoring Effect code:
   `.agents/traits` to code you are already changing. They are not repo-wide
   sweeps: a commit that only rewrites guards or constructors elsewhere adds
   churn without a checker to keep it.
+- Apply `fake-effect-boundary-services` to tests you are already changing, too.
+  A test that stubs a project service is fine when that service has its own
+  test running it over the boundary it wraps (`HttpClient`, `FileSystem`,
+  `ChildProcessSpawner`, `SqlClient`). When it has none, add that boundary
+  test rather than rewriting every caller's test.
 
 ## Non-Goals
 

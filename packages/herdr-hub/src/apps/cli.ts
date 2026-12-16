@@ -101,6 +101,8 @@ export const makeHubClient = Effect.fn("AppsCli.hubClient")(function*(options: {
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const decodeStates = Schema.decodeUnknownEffect(AppStates)
+  // States come only from a 2xx answer: a refusal or failure is no states, whatever its body decodes as.
+  const okOnly = HttpClient.filterStatusOk(http)
   const url = options.url
   const states: HubClient["states"] = url === null
     ? Effect.succeed(Option.none())
@@ -111,14 +113,14 @@ export const makeHubClient = Effect.fn("AppsCli.hubClient")(function*(options: {
       Effect.flatMap((token) =>
         HttpClientRequest.get(new URL("v1/apps", url).href).pipe(
           HttpClientRequest.setHeader(cliTokenHeader, Redacted.value(token)),
-          http.execute
+          okOnly.execute
         )
       ),
       Effect.flatMap((response) => response.json),
       Effect.flatMap(decodeStates),
       Effect.map((body): Option.Option<ReadonlyArray<AppState>> => Option.some(body.apps)),
       Effect.timeoutOrElse({ duration: Duration.seconds(5), orElse: () => Effect.succeed(Option.none()) }),
-      // A refused connection, a non-JSON or undecodable answer: the hub isn't answering for apps.
+      // A refused connection, a non-2xx, non-JSON or undecodable answer: the hub isn't answering for apps.
       Effect.catchTags({
         CliTokenUnavailable: () => Effect.succeed(Option.none()),
         HttpClientError: () => Effect.succeed(Option.none()),
