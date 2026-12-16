@@ -17,7 +17,8 @@ const program = Effect.gen(function*() {
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const stdio = yield* Stdio.Stdio
-  const packageRoot = path.dirname(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))))
+  const scriptPath = yield* path.fromFileUrl(new URL(import.meta.url))
+  const packageRoot = path.dirname(path.dirname(scriptPath))
   const storybookCli = path.join(packageRoot, "node_modules", "storybook", "dist", "bin", "dispatcher.js")
   const command = ChildProcess.make(
     "node",

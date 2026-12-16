@@ -236,7 +236,8 @@ export const openManagedReviewAtom = runtimeAtom.fn((pullRequestUrl: string) =>
     const ownerScope = yield* TuiApplicationScope
     const client = yield* HttpClient.HttpClient
     const notificationRepo = yield* CacheService.NotificationRepo
-    const origin = resolveControlCenterOrigin(yield* controlCenterOriginConfiguration)
+    const originConfiguration = yield* controlCenterOriginConfiguration
+    const origin = resolveControlCenterOrigin(originConfiguration)
     const handoff = planControlCenterReviewHandoff(pullRequestUrl, origin)
     if (handoff._tag === "unavailable") {
       yield* notificationRepo.addSystem({

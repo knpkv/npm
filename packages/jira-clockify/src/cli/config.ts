@@ -23,7 +23,8 @@ const printConfig = (config: JcfConfig) =>
   Effect.gen(function*() {
     const cfg = yield* ConfigService
     const path = yield* Path.Path
-    const file = path.join(yield* cfg.configDir, "config.json")
+    const configDir = yield* cfg.configDir
+    const file = path.join(configDir, "config.json")
     const exists = yield* cfg.fileExists
     yield* Console.log(
       exists
@@ -71,7 +72,8 @@ const configShow = Command.make(
   () =>
     Effect.gen(function*() {
       const cfg = yield* ConfigService
-      yield* printConfig(yield* cfg.get)
+      const current = yield* cfg.get
+      yield* printConfig(current)
     })
 )
 
@@ -405,7 +407,8 @@ export const config = Command.make(
   () =>
     Effect.gen(function*() {
       const cfg = yield* ConfigService
-      yield* printConfig(yield* cfg.get)
+      const current = yield* cfg.get
+      yield* printConfig(current)
     })
 ).pipe(
   Command.withDescription("Show and change jcf settings"),

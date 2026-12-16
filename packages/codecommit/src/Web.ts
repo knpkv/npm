@@ -57,10 +57,12 @@ export const makeWebCommand = <E, R>(serve: WebServe<E, R>) =>
     Effect.fn(function*({ hostname, noOpen, port }) {
       yield* requireLoopbackHostname(hostname)
       const stdio = yield* Stdio.Stdio
+      const browser = yield* Config.option(Config.String("BROWSER"))
+      const ci = yield* Config.option(Config.String("CI"))
       const launch = browserLaunch({
         noOpen,
-        browser: Option.getOrUndefined(yield* Config.option(Config.String("BROWSER"))),
-        ci: Option.getOrUndefined(yield* Config.option(Config.String("CI"))),
+        browser: Option.getOrUndefined(browser),
+        ci: Option.getOrUndefined(ci),
         interactive: yield* stdio.stdoutIsTerminal
       })
       return yield* openOrServe({

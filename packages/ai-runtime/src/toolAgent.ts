@@ -572,10 +572,8 @@ const runLoop = Effect.fn("ToolAgent.runLoop")(function*<
       if (response.text.length > 0) {
         yield* emit({ _tag: "model-progress", step, text: response.text })
       }
-      prompt = Prompt.concat(
-        prompt,
-        yield* boundedResponsePrompt(response.content, options.artifactSink)
-      )
+      const responsePrompt = yield* boundedResponsePrompt(response.content, options.artifactSink)
+      prompt = Prompt.concat(prompt, responsePrompt)
       const toolParts: Array<Prompt.ToolResultPart> = []
       for (const call of localToolCalls) {
         const executed = yield* executeToolCall(
@@ -594,10 +592,8 @@ const runLoop = Effect.fn("ToolAgent.runLoop")(function*<
       continue
     }
     if (response.toolCalls.length > 0 && response.text.length === 0) {
-      prompt = Prompt.concat(
-        prompt,
-        yield* boundedResponsePrompt(response.content, options.artifactSink)
-      )
+      const responsePrompt = yield* boundedResponsePrompt(response.content, options.artifactSink)
+      prompt = Prompt.concat(prompt, responsePrompt)
       continue
     }
 
@@ -612,10 +608,8 @@ const runLoop = Effect.fn("ToolAgent.runLoop")(function*<
       }
       repairUsed = true
       yield* emit({ _tag: "repair-requested", reason, stage: "final-output", step })
-      prompt = Prompt.concat(
-        prompt,
-        yield* boundedResponsePrompt(response.content, options.artifactSink)
-      )
+      const responsePrompt = yield* boundedResponsePrompt(response.content, options.artifactSink)
+      prompt = Prompt.concat(prompt, responsePrompt)
       prompt = Prompt.concat(prompt, repairInstruction("final-output", reason))
       continue
     }
@@ -633,10 +627,8 @@ const runLoop = Effect.fn("ToolAgent.runLoop")(function*<
       repairUsed = true
       const reason = decoded.failure.message
       yield* emit({ _tag: "repair-requested", reason, stage: "final-output", step })
-      prompt = Prompt.concat(
-        prompt,
-        yield* boundedResponsePrompt(response.content, options.artifactSink)
-      )
+      const responsePrompt = yield* boundedResponsePrompt(response.content, options.artifactSink)
+      prompt = Prompt.concat(prompt, responsePrompt)
       prompt = Prompt.concat(prompt, repairInstruction("final-output", reason))
       continue
     }

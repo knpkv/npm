@@ -937,7 +937,8 @@ const makeSandboxService = Effect.gen(function*() {
                 )
                 if (yield* isStopRequested(String(id))) return
 
-                const ctx = makeSandboxContext(yield* repo.findById(id))
+                const sandbox = yield* repo.findById(id)
+                const ctx = makeSandboxContext(sandbox)
                 yield* plugins.executeHook("onSandboxReady", ctx)
                 if (yield* isStopRequested(String(id))) return
 

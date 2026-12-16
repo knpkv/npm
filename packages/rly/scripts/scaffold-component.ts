@@ -59,7 +59,8 @@ const program = Effect.gen(function*() {
       reason: "Usage: scaffold-component.ts <foundation|primitive|pattern|diff> <PascalName> <purpose>"
     })
   }
-  const packageRoot = path.dirname(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))))
+  const scriptPath = yield* path.fromFileUrl(new URL(import.meta.url))
+  const packageRoot = path.dirname(path.dirname(scriptPath))
   const manifestPath = path.join(packageRoot, "component-manifest.ts")
   const registryMetadataPath = path.join(packageRoot, "manifest", "registry-metadata.ts")
   const manifestSource = yield* fs.readFileString(manifestPath)

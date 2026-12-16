@@ -32,7 +32,8 @@ export interface ConnectHueEnrichment {
  */
 export const makeConnectHueEnrichment = Effect.fn("ConnectHueEnrichment.make")(function*(path: string) {
   const scope = yield* Scope.make()
-  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>())
+  const context = yield* Effect.context<never>()
+  const runPromise = Effect.runPromiseWith(context)
   const state = yield* Ref.make<HueState>("idle")
   const store = yield* Effect.acquireRelease(
     AgentActivityStore.open(path),
@@ -69,7 +70,8 @@ export const makeConnectHueEnrichment = Effect.fn("ConnectHueEnrichment.make")(f
           ),
           Effect.ensuring(Ref.update(state, (current) => current === "busy" ? "idle" : current))
         )
-        return Option.some(yield* Effect.forkIn(task, scope))
+        const fiber = yield* Effect.forkIn(task, scope)
+        return Option.some(fiber)
       }))
       if (Option.isNone(pending)) return Option.none()
       const result = yield* Fiber.await(pending.value).pipe(Effect.timeoutOption(optionalHueWaitMillis))

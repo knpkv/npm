@@ -312,7 +312,8 @@ export const layer = Layer.effect(
                   message: "Private consumption lock has unsafe type or permissions"
                 })
               }
-              const previous = yield* decodeLockOwner(yield* fs.readFileString(lock)).pipe(
+              const lockText = yield* fs.readFileString(lock)
+              const previous = yield* decodeLockOwner(lockText).pipe(
                 Effect.mapError((decodeCause) =>
                   new SourceLedgerError({
                     message: "Private consumption lock needs manual recovery",
@@ -362,7 +363,8 @@ export const layer = Layer.effect(
       ) {
         return yield* new SourceLedgerError({ message: "Private consumption ledger has unsafe permissions or type" })
       }
-      return yield* decode(yield* fs.readFileString(file)).pipe(
+      const ledgerText = yield* fs.readFileString(file)
+      return yield* decode(ledgerText).pipe(
         Effect.mapError((cause) => new SourceLedgerError({ message: "Private consumption ledger is invalid", cause }))
       )
     }).pipe(
@@ -382,7 +384,8 @@ export const layer = Layer.effect(
         }
         yield* acquireLock
         return yield* Effect.gen(function*() {
-          const next = yield* change(yield* read)
+          const current = yield* read
+          const next = yield* change(current)
           yield* Schema.decodeEffect(LedgerFile)(next).pipe(
             Effect.mapError((cause) => new SourceLedgerError({ message: "Invalid consumption ledger update", cause }))
           )

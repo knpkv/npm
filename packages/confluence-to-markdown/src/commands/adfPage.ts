@@ -293,7 +293,8 @@ export const makePagePutCommand = (options: AdfPageCommandOptions = {}) => {
           pageId: optionValue(pageId),
           baseUrl: optionValue(baseUrl)
         })
-        const doc = yield* readAdfFile(adf, yield* parseSetFlags(set))
+        const setFlags = yield* parseSetFlags(set)
+        const doc = yield* readAdfFile(adf, setFlags)
         const expected = Option.isSome(ifVersion) ? ifVersion.value : undefined
 
         // A plain dry run stays offline, but `--if-version` is a *check*, and a
@@ -525,7 +526,8 @@ export const makePageCreateCommand = (options: AdfPageCommandOptions = {}) => {
 
         yield* validateSpaceId(space)
 
-        const doc = yield* readAdfFile(adf, yield* parseSetFlags(set))
+        const setFlags = yield* parseSetFlags(set)
+        const doc = yield* readAdfFile(adf, setFlags)
 
         if (dryRun) {
           yield* Console.log(`Would create "${title}" in space ${space} from ${adf}.`)

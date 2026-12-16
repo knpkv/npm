@@ -40,7 +40,8 @@ const isTerminalCapabilityResponse = (sequence: string) =>
 const program = Effect.gen(function* makeProgram() {
   const exitSignal = yield* Deferred.make<void>()
   const ownerScope = yield* Effect.scope
-  const runFork = Effect.runForkWith(yield* Effect.context<never>())
+  const context = yield* Effect.context<never>()
+  const runFork = Effect.runForkWith(context)
 
   // Create renderer with automatic cleanup
   const renderer = yield* Effect.acquireRelease(

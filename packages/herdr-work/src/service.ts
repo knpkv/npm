@@ -278,7 +278,8 @@ export const makeWorkService = Effect.fn("HerdrWork.makeService")(function(store
       Effect.mapError(() => linkError(request, "identity_mismatch"))
     )
     const source = yield* store.snapshotInput()
-    const observedAt = Math.max(yield* Clock.currentTimeMillis, source.logicalObservedAt ?? 0)
+    const now = yield* Clock.currentTimeMillis
+    const observedAt = Math.max(now, source.logicalObservedAt ?? 0)
     const snapshot = yield* projectWorkSnapshots(source.events, observedAt)
     const goal = snapshot.now.goals.find(({ id }) => id === decoded.goalId)
     if (goal === undefined) {
@@ -365,14 +366,14 @@ export const makeWorkService = Effect.fn("HerdrWork.makeService")(function(store
   const record = Effect.fn("HerdrWork.record")((event: WorkGoalCheckpoint) => store.append(event))
   const snapshots = Effect.fn("HerdrWork.snapshots")(function*(observedAt?: number) {
     const source = yield* store.snapshotInput()
-    const timestamp = observedAt ?? Math.max(
-      yield* Clock.currentTimeMillis,
-      source.logicalObservedAt ?? 0
-    )
+    const timestamp = observedAt ?? (yield* Clock.currentTimeMillis.pipe(
+      Effect.map((now) => Math.max(now, source.logicalObservedAt ?? 0))
+    ))
+    const projected = yield* projectWorkSnapshots(source.events, timestamp)
     // Provenance first: an unknown author is worse than a missing observation.
     return withObservedFacts(
       withActivityProvenance(
-        yield* projectWorkSnapshots(source.events, timestamp),
+        projected,
         source.approvals,
         [...source.reconcilerEvents, ...source.observedAdmissions],
         source.activityOrigins,

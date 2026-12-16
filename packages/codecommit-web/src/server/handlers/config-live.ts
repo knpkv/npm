@@ -81,7 +81,8 @@ export const ConfigLive = HttpApiBuilder.group(CodeCommitApi, "config", (handler
             : undefined
           const base = { path, exists, modifiedAt }
           // Without a home directory the sources are unknown, so they are left out rather than guessed.
-          return Option.match(yield* Effect.option(ConfigService.awsProfileSources), {
+          const sources = yield* Effect.option(ConfigService.awsProfileSources)
+          return Option.match(sources, {
             onNone: () => base,
             onSome: (awsProfileSources) => ({ ...base, awsProfileSources })
           })

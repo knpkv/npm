@@ -194,7 +194,8 @@ export const readerLayer = Layer.effect(
           if (bytes.length !== artifact.size_in_bytes || `sha256:${yield* hashBytes(bytes)}` !== artifact.digest) {
             return yield* new PlanDigestMismatch({})
           }
-          const receipt = yield* decodeReceipt(yield* archiveText(bytes), stack)
+          const receiptText = yield* archiveText(bytes)
+          const receipt = yield* decodeReceipt(receiptText, stack)
           const producingRun = yield* github.run(receipt.producerRunId)
           const publicationJobs = yield* github.jobs(publisher.id)
           const producingJobs = yield* github.jobs(producingRun.id)
@@ -207,7 +208,8 @@ export const readerLayer = Layer.effect(
           ) {
             return yield* new PlanProvenanceInvalid({})
           }
-          return { plan: project(receipt, source, yield* github.latestMainSeenByCi(), now, artifact), producingRun }
+          const latestMain = yield* github.latestMainSeenByCi()
+          return { plan: project(receipt, source, latestMain, now, artifact), producingRun }
         }).pipe(
           Effect.map(({ plan, producingRun }): PlanState =>
             failed !== undefined && compareProducerRuns(failed, producingRun) < 0

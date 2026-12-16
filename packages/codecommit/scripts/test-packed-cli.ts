@@ -100,7 +100,8 @@ const program = Effect.scoped(
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const packageRoot = path.dirname(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))))
+    const scriptPath = yield* path.fromFileUrl(new URL(import.meta.url))
+    const packageRoot = path.dirname(path.dirname(scriptPath))
     const workspaceRoot = path.resolve(packageRoot, "../..")
     const temporary = yield* fs.makeTempDirectoryScoped({ prefix: "codecommit-packed-" })
 
@@ -127,14 +128,16 @@ const program = Effect.scoped(
       )
       if (tarballs.has(manifest.name)) continue
       if (root === packageRoot) pinnedEffect = manifest.dependencies?.["effect"]
-      const before = new Set(yield* fs.readDirectory(archives))
+      const archivedBefore = yield* fs.readDirectory(archives)
+      const before = new Set(archivedBefore)
       yield* run("pnpm", ["pack", "--pack-destination", archives], root)
       const packed = (yield* fs.readDirectory(archives)).find((file) => !before.has(file))
       if (packed === undefined) return yield* new PackedCliError({ message: `pnpm pack wrote nothing for ${root}` })
       tarballs.set(manifest.name, path.join(archives, packed))
       for (const [dependency, range] of Object.entries(manifest.dependencies ?? {})) {
         if (range.startsWith("workspace:")) {
-          pending.push(yield* fs.realPath(path.join(root, "node_modules", dependency)))
+          const dependencyRoot = yield* fs.realPath(path.join(root, "node_modules", dependency))
+          pending.push(dependencyRoot)
         }
       }
     }

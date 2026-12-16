@@ -94,7 +94,8 @@ export class AgentPostStore {
     }).pipe(
       Effect.mapError(unavailable("posts.open"))
     )
-    return new AgentPostStore(path, yield* Semaphore.make(1), opened)
+    const writes = yield* Semaphore.make(1)
+    return new AgentPostStore(path, writes, opened)
   })
 
   readonly post = Effect.fn("AgentPostStore.post")(function*(

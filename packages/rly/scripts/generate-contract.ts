@@ -49,7 +49,8 @@ const program = Effect.gen(function*() {
     return yield* Effect.fail(new GenerateContractError({ reason: "Usage: generate-contract.ts [write|check]" }))
   }
 
-  const packageRoot = path.dirname(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))))
+  const scriptPath = yield* path.fromFileUrl(new URL(import.meta.url))
+  const packageRoot = path.dirname(path.dirname(scriptPath))
   const expected = renderContract(componentManifest)
   const failures: Array<string> = []
 
@@ -61,10 +62,12 @@ const program = Effect.gen(function*() {
   for (const file of sourceDrift.unexpected) failures.push(`undeclared component source ${file}`)
 
   const registryFiles = new Map<string, string>()
-  registryFiles.set("component-manifest.ts", yield* fs.readFileString(path.join(packageRoot, "component-manifest.ts")))
+  const manifestSource = yield* fs.readFileString(path.join(packageRoot, "component-manifest.ts"))
+  registryFiles.set("component-manifest.ts", manifestSource)
   for (const directory of ["src", "stories", "test", "scripts", "manifest"]) {
     for (const file of yield* listFiles(fs, path, packageRoot, path.join(packageRoot, directory))) {
-      registryFiles.set(file, yield* fs.readFileString(path.join(packageRoot, file)))
+      const source = yield* fs.readFileString(path.join(packageRoot, file))
+      registryFiles.set(file, source)
     }
   }
   for (const failure of findRegistrySourceFailures(componentManifest, registryFiles)) failures.push(failure)

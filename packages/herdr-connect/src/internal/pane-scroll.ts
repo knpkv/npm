@@ -182,9 +182,11 @@ export const makePaneScrollReporter = Effect.fn("HerdrTerminal.paneScrollReporte
       yield* Queue.take(requests)
       yield* Effect.sleep(Duration.millis(readDebounceMs))
       yield* Queue.clear(requests)
-      for (let wait = untilQuiet(yield* Clock.currentTimeMillis); wait > 0;) {
+      const cleared = yield* Clock.currentTimeMillis
+      for (let wait = untilQuiet(cleared); wait > 0;) {
         yield* Effect.sleep(Duration.millis(wait))
-        wait = untilQuiet(yield* Clock.currentTimeMillis)
+        const woke = yield* Clock.currentTimeMillis
+        wait = untilQuiet(woke)
       }
       const now = yield* Clock.currentTimeMillis
       const window = sessionWindow.nextFreeAt(now) - now

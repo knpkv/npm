@@ -47,7 +47,8 @@ const listStylesheets: (
 const program = Effect.gen(function*() {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const packageRoot = path.dirname(path.dirname(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))))
+  const scriptPath = yield* path.fromFileUrl(new URL(import.meta.url))
+  const packageRoot = path.dirname(path.dirname(path.dirname(scriptPath)))
   const repoRoot = path.dirname(path.dirname(packageRoot))
   const packages = path.join(repoRoot, "packages")
   const files: Array<string> = []

@@ -179,7 +179,7 @@ const make: Effect.Effect<
 
   const collect: FilterServiceContract["collect"] = Effect.fn("FilterService.collect")((preset, targets, opts, now) =>
     Effect.gen(function*() {
-      const effectiveNow = now ?? new Date(yield* Clock.currentTimeMillis)
+      const effectiveNow = now ?? (yield* Clock.currentTimeMillis.pipe(Effect.map((millis) => new Date(millis))))
       // Resolve caller identity once per profile (deduped per profile within this
       // run, not cached across runs) for presets that compare against "me".
       const callerByProfile = new Map<string, string>()

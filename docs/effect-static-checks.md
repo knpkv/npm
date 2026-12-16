@@ -253,6 +253,10 @@ When writing or refactoring Effect code:
   test running it over the boundary it wraps (`HttpClient`, `FileSystem`,
   `ChildProcessSpawner`, `SqlClient`). When it has none, add that boundary
   test rather than rewriting every caller's test.
+- Bind `const x = yield* eff` before passing `x` to a call. Oxlint's
+  `effecttsgo/yield-in-call-argument` is an error in package source
+  (`oxlint.config.ts`). Tests keep it as a warning, because `expect(yield* x)`
+  reads as one assertion and binding it first only adds a line.
 
 ## Non-Goals
 

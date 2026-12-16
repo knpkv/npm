@@ -521,9 +521,8 @@ export const layer: Layer.Layer<
     }, SyncError> =>
       Effect.gen(function*() {
         const adfJson = version.body?.atlas_doc_format?.value ?? ""
-        const resolvedAdfJson = options?.resolveAttachments
-          ? resolveMediaAttachmentUrls(adfJson, yield* client.getPageAttachments(pageId))
-          : adfJson
+        const attachments = options?.resolveAttachments === true ? yield* client.getPageAttachments(pageId) : null
+        const resolvedAdfJson = attachments === null ? adfJson : resolveMediaAttachmentUrls(adfJson, attachments)
         const rawMarkdown = yield* converter.adfToMarkdown(resolvedAdfJson)
         const prepared = prepareMarkdownForFile(filePath, rawMarkdown, pageId)
         const { markdown } = prepared

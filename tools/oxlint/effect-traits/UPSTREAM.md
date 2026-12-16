@@ -92,8 +92,11 @@ or Tailwind). `oxlint/effect-ui.ts` is not vendored or loaded.
   (`**/e2e/**` exempt per `rules.json`), and `effect/use-named-combinators`.
 - **Locked at `error` per clean package (`oxlint.config.ts` overrides):**
   `effect/dispatch-unions-exhaustively` and `eslint/no-nested-ternary`.
+- **Locked at `error` in package source (`oxlint.config.ts` overrides):**
+  `effecttsgo/yield-in-call-argument`. Tests stay at `warn`, and so do
+  packages whose source cleanup is still pending.
 - **Review-only / deferred cleanup waves:** `effect/separate-yields-from-the-return`,
-  `effecttsgo/yield-in-call-argument`, `effect/prefer-effect-array-helpers`,
+  `effect/prefer-effect-array-helpers`,
   `effecttsgo/prefer-effect-array`, `effecttsgo/crypto-random-uuid` (browser
   React `window.crypto.randomUUID()` boundaries).
 - **Off (conflicts / upstream `off`):** `effect/keep-effect-import-names`,

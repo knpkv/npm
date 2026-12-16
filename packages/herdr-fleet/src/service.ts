@@ -399,7 +399,8 @@ export const makeFleetService = Effect.fn("FleetService.make")(function*(options
     approval: Approval,
     timestamp: number
   ) {
-    const record = yield* expireApproval(yield* load(jobId), timestamp)
+    const loaded = yield* load(jobId)
+    const record = yield* expireApproval(loaded, timestamp)
     if (record.status !== "pending_approval") {
       return yield* new FleetApprovalError({
         jobId,
@@ -513,9 +514,10 @@ export const makeFleetService = Effect.fn("FleetService.make")(function*(options
               operation: "fleet.worker_started"
             })
           }
+          const changedAt = yield* now
           const persisted = yield* options.store.transition(
             record,
-            updated(record, yield* now, {
+            updated(record, changedAt, {
               worker: identity,
               connectTarget: agentConnectTarget(identity),
               workerTerminalObservedAt: null
@@ -567,9 +569,10 @@ export const makeFleetService = Effect.fn("FleetService.make")(function*(options
               operation: "fleet.operation_accepted"
             })
           }
+          const changedAt = yield* now
           const persisted = yield* options.store.transition(
             record,
-            updated(record, yield* now, {
+            updated(record, changedAt, {
               acceptedReceipt: decodedReceipt,
               result: decodedReceipt
             })
@@ -714,9 +717,10 @@ export const makeFleetService = Effect.fn("FleetService.make")(function*(options
     const corePayload = record.payload.kind === "browser.mcp.recover" ? null : record.payload
     const durableOperation = corePayload !== null && options.operations.recovery?.matches(corePayload) === true
     const durableChange: JobChange = durableOperation ? { durableOperation: true } : {}
+    const startedAt = yield* now
     const running = yield* options.store.transition(
       record,
-      updated(record, yield* now, {
+      updated(record, startedAt, {
         status: "running",
         result: null,
         acceptedReceipt: null,
@@ -744,9 +748,10 @@ export const makeFleetService = Effect.fn("FleetService.make")(function*(options
       const latest = yield* Ref.get(current)
       if (yield* Ref.get(accepted)) {
         if (Result.isSuccess(result) || latest.status !== "running") return latest
+        const changedAt = yield* now
         const persisted = yield* options.store.transition(
           latest,
-          updated(latest, yield* now, {
+          updated(latest, changedAt, {
             error: `accepted operation observer failed: ${result.failure.detail}`
           })
         )
@@ -1005,9 +1010,10 @@ export const makeFleetService = Effect.fn("FleetService.make")(function*(options
     if (record.status !== "queued" && record.status !== "pending_approval") {
       return yield* new FleetTransitionConflictError({ jobId })
     }
+    const failedAt = yield* now
     return yield* options.store.transition(
       record,
-      updated(record, yield* now, {
+      updated(record, failedAt, {
         status: "failed",
         approvalNonce: null,
         approvalExpiresAt: null,

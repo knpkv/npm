@@ -44,7 +44,8 @@ const program = Effect.gen(function*() {
     return yield* new VisualGitError({ reason: "Usage: --base <ref> --head <ref>" })
   }
 
-  const packageRoot = path.dirname(path.dirname(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))))
+  const scriptPath = yield* path.fromFileUrl(new URL(import.meta.url))
+  const packageRoot = path.dirname(path.dirname(path.dirname(scriptPath)))
   const workspaceRoot = path.dirname(path.dirname(packageRoot))
   const runGit = (gitArgs: ReadonlyArray<string>) =>
     Effect.scoped(

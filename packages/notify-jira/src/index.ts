@@ -124,10 +124,8 @@ const failure = (source: string, site: string) => (error: JiraFailure): SourceFa
 
 /** Builds the source. Needs an `HttpClient` (from `@effect/platform-node`'s `NodeHttpClient`). */
 export const makeJiraSource = Effect.fn("notify.makeJiraSource")(function*(options: JiraSourceOptions) {
-  const http = HttpClient.filterStatus(
-    yield* HttpClient.HttpClient,
-    (status) => status !== 401 && status !== 403
-  )
+  const client = yield* HttpClient.HttpClient
+  const http = HttpClient.filterStatus(client, (status) => status !== 401 && status !== 403)
   const name = options.name ?? "jira"
   const api = make(http, {
     baseUrl: options.site,
@@ -196,7 +194,8 @@ export const makeJiraSource = Effect.fn("notify.makeJiraSource")(function*(optio
           const fullHistories = assigneeId === me && (bean.changelog?.total ?? 0) > histories.length
             ? yield* allHistories(bean.key)
             : undefined
-          issues.push(yield* toIssue(bean.key, fields, histories, { comments, histories: fullHistories }))
+          const issue = yield* toIssue(bean.key, fields, histories, { comments, histories: fullHistories })
+          issues.push(issue)
         }
         token = result.nextPageToken ?? undefined
         if (token === undefined || result.isLast === true) return issues

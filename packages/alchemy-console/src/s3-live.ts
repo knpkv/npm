@@ -153,12 +153,14 @@ export const makeS3Reader = Effect.fn("AlchemyConsole.makeS3Reader")(function*(p
     }),
     resource: Effect.fn("AlchemyConsole.getS3Resource")(
       function*(bucket: S3Bucket, key: string, versionId: string) {
-        return yield* decodeResource(yield* readObject(bucket, key, versionId))
+        const text = yield* readObject(bucket, key, versionId)
+        return yield* decodeResource(text)
       }
     ),
     outputs: Effect.fn("AlchemyConsole.getS3Outputs")(
       function*(bucket: S3Bucket, key: string, versionId: string) {
-        return yield* decodeOutputs(yield* readObject(bucket, key, versionId))
+        const text = yield* readObject(bucket, key, versionId)
+        return yield* decodeOutputs(text)
       }
     )
   })

@@ -128,7 +128,8 @@ const AwsRuntimeLayer = Layer.unwrap(
         HttpClient.HttpClient,
         Effect.gen(function*() {
           const client = yield* HttpClient.HttpClient
-          return withCodeCommitMock(client, yield* decodeCodeCommitMockEndpointEffect(configuredMockEndpoint))
+          const mockEndpoint = yield* decodeCodeCommitMockEndpointEffect(configuredMockEndpoint)
+          return withCodeCommitMock(client, mockEndpoint)
         })
       ).pipe(Layer.provide(NodeHttpClient.layerFetch))
     const configuration = configuredMockEndpoint === undefined || configuredMockEndpoint.length === 0

@@ -69,7 +69,8 @@ const announce = (reads: ReadonlyArray<keyof LiveVersions>) =>
 export const currentKnownProjects = Effect.gen(function*() {
   const store = yield* UsageStore
   const state = yield* RuntimeState
-  return knownProjects(yield* store.places(state.machine), state.projects)
+  const places = yield* store.places(state.machine)
+  return knownProjects(places, state.projects)
 })
 
 export interface BackgroundOptions {

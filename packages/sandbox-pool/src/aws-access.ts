@@ -131,8 +131,9 @@ export const observeBaseline = Effect.fn("PoolAccess.observeBaseline")(function*
     return yield* new ResetBlocked({ step: "baseline", detail: "boundary policy without a default version" })
   }
   const version = yield* iam.getPolicyVersion({ PolicyArn: arn, VersionId: defaultVersion }).pipe(Retry.none)
+  const policyList = yield* policyVersions(arn)
   const versions = yield* Effect.forEach(
-    yield* policyVersions(arn),
+    policyList,
     (candidate) =>
       candidate.VersionId === undefined || candidate.CreateDate === undefined
         ? Effect.fail(new ResetBlocked({ step: "baseline", detail: "policy version without id or date" }))

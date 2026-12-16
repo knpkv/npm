@@ -271,7 +271,7 @@ export const connectClockify = (
     }
     const apiKey = Option.isSome(given)
       ? given.value
-      : Redacted.value(yield* Prompt.Password({ message: "Clockify API key:" }))
+      : yield* Effect.map(Prompt.Password({ message: "Clockify API key:" }), Redacted.value)
     if (apiKey.trim() === "") {
       return yield* new CommandFailed({ message: "No API key given; Clockify was not connected." })
     }
@@ -362,8 +362,10 @@ const authClockify = Command.make(
 
 /** Both systems' status lines, Jira first. */
 export const printAuthStatus = Effect.gen(function*() {
-  yield* Console.log(yield* jiraStatusLine)
-  yield* Console.log(yield* clockifyStatusLine)
+  const jira = yield* jiraStatusLine
+  yield* Console.log(jira)
+  const clockify = yield* clockifyStatusLine
+  yield* Console.log(clockify)
 })
 
 const authStatus = Command.make("status", {}, () => printAuthStatus).pipe(

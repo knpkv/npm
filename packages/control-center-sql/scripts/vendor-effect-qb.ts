@@ -13,7 +13,8 @@ import { unpatchedReason, vendorDirectory, VendoredEffectQbError, vendoredEntrie
 const program = Effect.gen(function*() {
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const packageRoot = path.dirname(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))))
+  const scriptPath = yield* path.fromFileUrl(new URL(import.meta.url))
+  const packageRoot = path.dirname(path.dirname(scriptPath))
   const dist = path.join(packageRoot, "dist")
   const source = yield* fileSystem.realPath(path.join(packageRoot, "node_modules", "effect-qb", "dist")).pipe(
     Effect.mapError((cause) => new VendoredEffectQbError({ cause, reason: "effect-qb is not installed" }))

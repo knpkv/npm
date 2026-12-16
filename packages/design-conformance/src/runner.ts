@@ -133,10 +133,8 @@ export const runConformance = Effect.fn("DesignConformance.run")(function*(refs:
       captured.push(identity)
       const artifacts: Mutable<ShotArtifacts> = { live: yield* write(`${key}-live.png`, actual.frame) }
       artifacts.metadata = `${key}-live.json`
-      yield* fs.writeFileString(
-        path.join(options.output, artifacts.metadata),
-        yield* Schema.encodeEffect(Schema.fromJsonString(Snapshot))(actual.snapshot)
-      )
+      const snapshot = yield* Schema.encodeEffect(Schema.fromJsonString(Snapshot))(actual.snapshot)
+      yield* fs.writeFileString(path.join(options.output, artifacts.metadata), snapshot)
       const reference = refs.manifest.states.find((ref) =>
         stateKey(ref) === stateKey(state) && ref.status === "implemented" &&
         ref.viewports.includes(identity.viewport) && ref.themes.includes(identity.theme)
@@ -236,10 +234,8 @@ export const runConformance = Effect.fn("DesignConformance.run")(function*(refs:
       shots.push({ ...identity, touched: changes.touchedRegions.length > 0, ...changes, artifacts })
     }
   }
-  yield* fs.writeFileString(
-    path.join(options.output, "captures.json"),
-    yield* Schema.encodeEffect(Schema.fromJsonString(CaptureIndex))(captured)
-  )
+  const captureIndex = yield* Schema.encodeEffect(Schema.fromJsonString(CaptureIndex))(captured)
+  yield* fs.writeFileString(path.join(options.output, "captures.json"), captureIndex)
   if (options.captureOnly === true) return undefined
   const scopedManifest = options.state === undefined
     ? refs.manifest
