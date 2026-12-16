@@ -80,7 +80,8 @@ export const makePluginSynchronizationFlights = Effect.fn("PluginSynchronization
   )
   const join = Effect.fn("PluginSynchronizationFlights.join")(
     function*(input: SynchronizationIdentity, work: SynchronizationWork) {
-      return yield* Deferred.await(yield* start(input, "manual", work))
+      const flight = yield* start(input, "manual", work)
+      return yield* Deferred.await(flight)
     }
   )
   const hasOnboarding = Effect.fn("PluginSynchronizationFlights.hasOnboarding")(

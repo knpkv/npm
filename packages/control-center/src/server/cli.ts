@@ -129,13 +129,12 @@ const writeStderrLine = (value: string) =>
 const dataRootConfiguration = Effect.fn("ControlCenterCli.dataRootConfiguration")(function*(
   creatingDefault: boolean
 ) {
-  const choice = yield* chooseControlCenterDataRoot(
-    yield* Config.all({
-      configured: Config.option(Config.String("CONTROL_CENTER_DATA_ROOT")),
-      xdgDataHome: Config.option(Config.String("XDG_DATA_HOME")),
-      home: Config.option(Config.String("HOME").pipe(Config.orElse(() => Config.String("USERPROFILE"))))
-    })
-  )
+  const environment = yield* Config.all({
+    configured: Config.option(Config.String("CONTROL_CENTER_DATA_ROOT")),
+    xdgDataHome: Config.option(Config.String("XDG_DATA_HOME")),
+    home: Config.option(Config.String("HOME").pipe(Config.orElse(() => Config.String("USERPROFILE"))))
+  })
+  const choice = yield* chooseControlCenterDataRoot(environment)
   const legacyRoot = yield* legacyDataRootCandidate(choice)
   const fileSystem = yield* FileSystem.FileSystem
   const action = legacyDataRootAction({
@@ -174,7 +173,8 @@ const program = Effect.scoped(
   Effect.gen(function*() {
     const path = yield* Path.Path
     const stdio = yield* Stdio.Stdio
-    const invocation = classifyControlCenterCliArguments(yield* stdio.args)
+    const args = yield* stdio.args
+    const invocation = classifyControlCenterCliArguments(args)
     if (invocation._tag === "help") return yield* writeStdoutLine(USAGE)
     if (invocation._tag === "invalid") {
       yield* writeStderrLine(USAGE)
@@ -314,9 +314,10 @@ const program = Effect.scoped(
             : yield* decodeCodeCommitMockEndpointEffect(codeCommitMockEndpoint)
           const codeCommitHttpClient = decodedCodeCommitMockEndpoint === undefined
             ? undefined
-            : withCodeCommitMock(
-              Context.get(yield* Layer.build(NodeHttpClient.layerFetch), HttpClient.HttpClient),
-              decodedCodeCommitMockEndpoint
+            : yield* Layer.build(NodeHttpClient.layerFetch).pipe(
+              Effect.map((context) =>
+                withCodeCommitMock(Context.get(context, HttpClient.HttpClient), decodedCodeCommitMockEndpoint)
+              )
             )
           const codeCommitMockSourceFixture = yield* decodeCodeCommitMockSourceFixture({
             gitRemote: optionalNonBlankConfigurationValue(configured.codeCommitMockGitRemote),
@@ -408,7 +409,8 @@ const program = Effect.scoped(
             yield* writeStdoutLine("Workspace ready. Use an existing paired browser.")
           }
           if (control !== undefined && onReady !== undefined) {
-            yield* onReady(yield* control.requestLoginUrl)
+            const loginUrl = yield* control.requestLoginUrl
+            yield* onReady(loginUrl)
           }
           return yield* Effect.never.pipe(
             Effect.onInterrupt(() =>
@@ -432,10 +434,12 @@ const program = Effect.scoped(
     )
 
     if (invocation._tag === "serve") return yield* serve()
+    const browser = yield* Config.option(Config.String("BROWSER")).pipe(Effect.map(Option.getOrUndefined))
+    const ci = yield* Config.option(Config.String("CI")).pipe(Effect.map(Option.getOrUndefined))
     const launch = browserLaunch({
       noOpen: invocation.noOpen,
-      browser: Option.getOrUndefined(yield* Config.option(Config.String("BROWSER"))),
-      ci: Option.getOrUndefined(yield* Config.option(Config.String("CI"))),
+      browser,
+      ci,
       interactive: yield* stdio.stdoutIsTerminal
     })
     const login = Effect.gen(function*() {

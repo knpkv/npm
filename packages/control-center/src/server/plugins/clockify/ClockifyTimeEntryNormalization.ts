@@ -301,5 +301,6 @@ export const normalizeClockifyTimeEntry = Effect.fn("ClockifyTimeEntryNormalizat
   PluginConfigurationFailure | PluginMalformedResponseFailure,
   Crypto.Crypto
 > {
-  return yield* normalizeClockifyTimeEntrySnapshot(yield* decodeClockifyTimeEntry(input))
+  const snapshot = yield* decodeClockifyTimeEntry(input)
+  return yield* normalizeClockifyTimeEntrySnapshot(snapshot)
 })

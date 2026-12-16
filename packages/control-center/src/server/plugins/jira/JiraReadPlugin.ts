@@ -638,7 +638,9 @@ const checkpointFromState = Effect.fn("JiraReadPlugin.checkpointFromState")(func
     : yield* Schema.decodeUnknownEffect(UtcTimestamp)(cursor.queryWatermark.updatedAt).pipe(
       Effect.mapError(() => new PluginConfigurationFailure({ diagnosticCode: "jira-sync-checkpoint-invalid" }))
     )
-  const cursorExpiresAt = cursor === null ? null : DateTime.add(yield* DateTime.now, { days: JiraCursorReuseDays })
+  const cursorExpiresAt = cursor === null
+    ? null
+    : yield* DateTime.now.pipe(Effect.map((now) => DateTime.add(now, { days: JiraCursorReuseDays })))
   return yield* Schema.encodeEffect(JiraSyncCheckpointJson)({
     version: 3,
     updatedAt,
@@ -838,28 +840,27 @@ const syncProject = (
                   observedAt,
                   webBaseUrl: configuration.webBaseUrl
                 })
-                normalizedPages.push(
-                  yield* Schema.decodeUnknownEffect(Schema.toType(PluginSyncPageV1))({
-                    events,
-                    checkpointAfterPage: yield* checkpointFromState(
-                      committedWatermark,
-                      index === providerPage.issues.length - 1 && providerPage.nextPageToken !== null
-                        ? {
-                          queryWatermark: state.queryWatermark,
-                          nextPageToken: providerPage.nextPageToken
-                        }
-                        : null
-                    ),
-                    hasMore: index < providerPage.issues.length - 1 || canContinue
-                  }).pipe(
-                    Effect.mapError(() =>
-                      new PluginMalformedResponseFailure({
-                        operation: "jira-sync",
-                        diagnosticCode: "jira-sync-page-invalid"
-                      })
-                    )
+                const normalizedPage = yield* Schema.decodeUnknownEffect(Schema.toType(PluginSyncPageV1))({
+                  events,
+                  checkpointAfterPage: yield* checkpointFromState(
+                    committedWatermark,
+                    index === providerPage.issues.length - 1 && providerPage.nextPageToken !== null
+                      ? {
+                        queryWatermark: state.queryWatermark,
+                        nextPageToken: providerPage.nextPageToken
+                      }
+                      : null
+                  ),
+                  hasMore: index < providerPage.issues.length - 1 || canContinue
+                }).pipe(
+                  Effect.mapError(() =>
+                    new PluginMalformedResponseFailure({
+                      operation: "jira-sync",
+                      diagnosticCode: "jira-sync-page-invalid"
+                    })
                   )
                 )
+                normalizedPages.push(normalizedPage)
               }
               const nextState = canContinue && providerPage.nextPageToken !== null
                 ? Option.some<JiraSyncState>({
@@ -872,28 +873,27 @@ const syncProject = (
                 })
                 : Option.none<JiraSyncState>()
               if (normalizedPages.length === 0 && Option.isNone(nextState)) {
-                normalizedPages.push(
-                  yield* Schema.decodeUnknownEffect(Schema.toType(PluginSyncPageV1))({
-                    events: [],
-                    checkpointAfterPage: yield* checkpointFromState(
-                      committedWatermark,
-                      providerPage.nextPageToken === null
-                        ? null
-                        : {
-                          queryWatermark: state.queryWatermark,
-                          nextPageToken: providerPage.nextPageToken
-                        }
-                    ),
-                    hasMore: false
-                  }).pipe(
-                    Effect.mapError(() =>
-                      new PluginMalformedResponseFailure({
-                        operation: "jira-sync",
-                        diagnosticCode: "jira-sync-page-invalid"
-                      })
-                    )
+                const emptyPage = yield* Schema.decodeUnknownEffect(Schema.toType(PluginSyncPageV1))({
+                  events: [],
+                  checkpointAfterPage: yield* checkpointFromState(
+                    committedWatermark,
+                    providerPage.nextPageToken === null
+                      ? null
+                      : {
+                        queryWatermark: state.queryWatermark,
+                        nextPageToken: providerPage.nextPageToken
+                      }
+                  ),
+                  hasMore: false
+                }).pipe(
+                  Effect.mapError(() =>
+                    new PluginMalformedResponseFailure({
+                      operation: "jira-sync",
+                      diagnosticCode: "jira-sync-page-invalid"
+                    })
                   )
                 )
+                normalizedPages.push(emptyPage)
               }
               return [normalizedPages, nextState]
             })

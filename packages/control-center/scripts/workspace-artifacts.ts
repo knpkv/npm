@@ -437,7 +437,8 @@ const findPackagesRequiringPublishedArtifactBuild = Effect.fn(
       if (yield* fileSystem.exists(absolutePath)) existingPaths.add(absolutePath)
     }
     if (yield* fileSystem.exists(contract.fingerprintPath)) {
-      fingerprints.set(contract.fingerprintPath, yield* fileSystem.readFileString(contract.fingerprintPath))
+      const fingerprint = yield* fileSystem.readFileString(contract.fingerprintPath)
+      fingerprints.set(contract.fingerprintPath, fingerprint)
     }
   }
 

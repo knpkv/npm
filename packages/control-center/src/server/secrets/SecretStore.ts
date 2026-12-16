@@ -272,7 +272,8 @@ export const makeSecretStore: (
         Effect.gen(function*() {
           const root = yield* pinRoot()
           for (let attempt = 0; attempt < PUBLICATION_ATTEMPTS; attempt += 1) {
-            const probe = path.join(root.path, yield* randomName(".owner-probe-"))
+            const probeName = yield* randomName(".owner-probe-")
+            const probe = path.join(root.path, probeName)
             yield* root.assertIdentity
             const opened = yield* fs.open(probe, { flag: "wx", mode: SECRET_FILE_MODE }).pipe(Effect.result)
             if (Result.isFailure(opened)) {
@@ -548,10 +549,9 @@ export const makeSecretStore: (
     yield* Effect.addFinalizer(() => Effect.sync(() => bytes.fill(0)))
     let offset = 0
     while (offset < size) {
-      const read = Number(
-        yield* opened.file.read(bytes.subarray(offset)).pipe(
-          Effect.mapError((cause) => secretStoreIoError("read secret", cause))
-        )
+      const read = yield* opened.file.read(bytes.subarray(offset)).pipe(
+        Effect.mapError((cause) => secretStoreIoError("read secret", cause)),
+        Effect.map(Number)
       )
       if (read <= 0) {
         return yield* secretStoreIoError("read secret", "unexpected end of file")

@@ -533,10 +533,11 @@ export const makeClockifyGovernedActions = (
       return { snapshot, revision }
     }).pipe(Effect.result)
     if (currentResult._tag === "Failure") {
+      const failedAt = yield* DateTime.now
       return failed(
         payload,
         request.payloadDigest,
-        yield* DateTime.now,
+        failedAt,
         `Clockify entry ${payload.entryId} could not be verified before the authorized action`
       )
     }
@@ -544,10 +545,11 @@ export const makeClockifyGovernedActions = (
     const currentRevision = currentResult.success.revision
     if (payload._tag === RECORD_APPROVAL) {
       if (currentRevision !== payload.expectedRevision) {
+        const failedAt = yield* DateTime.now
         return failed(
           payload,
           request.payloadDigest,
-          yield* DateTime.now,
+          failedAt,
           `Clockify entry ${payload.entryId} changed before the Control Center decision was recorded`
         )
       }
@@ -558,7 +560,8 @@ export const makeClockifyGovernedActions = (
       current.description === payload.correctedDescription &&
       currentRevision === payload.desiredRevision
     ) {
-      return succeeded(payload, request.payloadDigest, yield* DateTime.now)
+      const succeededAt = yield* DateTime.now
+      return succeeded(payload, request.payloadDigest, succeededAt)
     }
     if (
       currentRevision !== payload.expectedRevision ||
@@ -567,10 +570,11 @@ export const makeClockifyGovernedActions = (
       current.end === null ||
       !samePreservedFields(current, payload)
     ) {
+      const failedAt = yield* DateTime.now
       return failed(
         payload,
         request.payloadDigest,
-        yield* DateTime.now,
+        failedAt,
         `Clockify entry ${payload.entryId} changed before the authorized correction`
       )
     }

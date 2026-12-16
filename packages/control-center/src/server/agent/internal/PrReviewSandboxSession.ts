@@ -951,10 +951,11 @@ const makeSessions = Effect.fn("PrReviewSandboxSessions.make")(function*(
                       )
                     } satisfies PrReviewSandboxCommandResult
                   }
+                  const reviewedText = yield* decodeUtf8(reviewed.stdout, "output-rejected")
                   const envelope = yield* Schema.decodeUnknownEffect(
                     Schema.fromJsonString(NativeClaudeReviewEnvelope),
                     { onExcessProperty: "ignore" }
-                  )(yield* decodeUtf8(reviewed.stdout, "output-rejected")).pipe(
+                  )(reviewedText).pipe(
                     Effect.mapError(() => sessionError("output-rejected"))
                   )
                   const structuredOutput = yield* Effect.try({

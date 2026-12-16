@@ -179,9 +179,8 @@ const reviewProfileIdentity = Effect.fn("AgentRuntimeRegistry.reviewProfileIdent
       profileId: ReviewAgentProfileId.make(`${providerId}:${model}:sbx`)
     }
   }
-  const digest = Hex.encode(
-    yield* cryptoService.digest("SHA-256", new TextEncoder().encode(model)).pipe(Effect.orDie)
-  )
+  const digestBytes = yield* cryptoService.digest("SHA-256", new TextEncoder().encode(model)).pipe(Effect.orDie)
+  const digest = Hex.encode(digestBytes)
   const component = `${ENCODED_REVIEW_PROFILE_COMPONENT_PREFIX}${digest}`
   const labelSuffix = ` · sha256:${digest.slice(0, 12)}`
   return {

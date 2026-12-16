@@ -771,7 +771,8 @@ export const makeConfluenceGovernedActions = (
     const currentResult = yield* input.client.getPage(payload.pageId).pipe(Effect.result)
     if (Result.isFailure(currentResult)) {
       if (currentResult.failure.reason === "not-found") {
-        return confirmedRejectedUpdate(payload, yield* DateTime.now)
+        const rejectedAt = yield* DateTime.now
+        return confirmedRejectedUpdate(payload, rejectedAt)
       }
       return yield* clientFailure(currentResult.failure).pipe(Effect.flatMap(Effect.fail))
     }

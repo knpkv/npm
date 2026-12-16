@@ -1142,11 +1142,13 @@ export const deliveryGraphHandlersLayer = HttpApiBuilder.group(
   (handlers) =>
     Effect.gen(function*() {
       const inspection = yield* DeliveryGraphInspection
-      const pluginAdministration = Option.getOrUndefined(
-        yield* Effect.serviceOption(PluginAdministration)
+      const pluginAdministration = yield* Effect.serviceOption(PluginAdministration).pipe(
+        Effect.map(Option.getOrUndefined)
       )
       const repairProposals = yield* RelationshipRepairProposals
-      const clockifyActions = Option.getOrUndefined(yield* Effect.serviceOption(ClockifyActionSubmissions))
+      const clockifyActions = yield* Effect.serviceOption(ClockifyActionSubmissions).pipe(
+        Effect.map(Option.getOrUndefined)
+      )
       return handlers
         .handle("resolveCodeCommitPullRequest", ({ payload }) =>
           Effect.gen(function*() {
@@ -1429,7 +1431,9 @@ export const agentHandlersLayer = HttpApiBuilder.group(
       const agent = yield* ReleaseAgentTurns
       const jobs = yield* ReleaseAgentJobs
       const reviews = yield* PullRequestReviews
-      const publications = Option.getOrUndefined(yield* Effect.serviceOption(ReleasePublicationSubmissions))
+      const publications = yield* Effect.serviceOption(ReleasePublicationSubmissions).pipe(
+        Effect.map(Option.getOrUndefined)
+      )
       const lifecycle = yield* ServerLifecycle
       return handlers
         .handle("providers", () =>

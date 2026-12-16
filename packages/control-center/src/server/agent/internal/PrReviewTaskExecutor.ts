@@ -1167,16 +1167,13 @@ const makeExecutor = Effect.gen(function*() {
         )
       )
     )
-    const attemptId = Hex.encode(
-      yield* cryptoService.digest(
-        "SHA-256",
-        yield* utf8Bytes(claim.providerId, `${claim.jobId}:${String(claim.attemptSequence)}`)
-      ).pipe(
-        Effect.mapError(() =>
-          providerFailure(claim.providerId, "protocol", "Review attempt identity could not be derived.", false)
-        )
+    const attemptBytes = yield* utf8Bytes(claim.providerId, `${claim.jobId}:${String(claim.attemptSequence)}`)
+    const attemptDigest = yield* cryptoService.digest("SHA-256", attemptBytes).pipe(
+      Effect.mapError(() =>
+        providerFailure(claim.providerId, "protocol", "Review attempt identity could not be derived.", false)
       )
-    ).slice(0, 12)
+    )
+    const attemptId = Hex.encode(attemptDigest).slice(0, 12)
     const onRuntimeActivity = (event: AgentRuntimeEvent) =>
       onActivity(attachAgentRuntimeMetadata(event, selected.runtimeMetadata))
 
@@ -1299,9 +1296,8 @@ const makeExecutor = Effect.gen(function*() {
               )
             }
             const normalizedOutput = yield* normalizeNativeReviewOutput(claim.providerId, output)
-            return reportExecution(
-              yield* anchorReport(cryptoService, claim, session, normalizedOutput, onRuntimeActivity)
-            )
+            const report = yield* anchorReport(cryptoService, claim, session, normalizedOutput, onRuntimeActivity)
+            return reportExecution(report)
           }
           if (languageModel === undefined) {
             return yield* providerFailure(
@@ -1357,14 +1353,11 @@ const makeExecutor = Effect.gen(function*() {
                 providerFailure(claim.providerId, "protocol", "Targeted review output was invalid.", false)
               )
             )
-            return targetedExecution(
-              yield* validateTargetedEdit(claim.providerId, session, result.edit),
-              selected.runtimeMetadata
-            )
+            const edit = yield* validateTargetedEdit(claim.providerId, session, result.edit)
+            return targetedExecution(edit, selected.runtimeMetadata)
           }
-          return reportExecution(
-            yield* anchorReport(cryptoService, claim, session, output, onRuntimeActivity)
-          )
+          const report = yield* anchorReport(cryptoService, claim, session, output, onRuntimeActivity)
+          return reportExecution(report)
         }).pipe(
           Effect.mapError((failure) =>
             Schema.is(PrReviewSandboxSessionError)(failure)
