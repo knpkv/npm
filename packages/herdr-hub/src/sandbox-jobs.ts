@@ -332,7 +332,7 @@ export const makeSandboxPool = Effect.fn("SandboxPool.make")(function*(services:
       }
       case "sandbox.reset": {
         const observed = payload.observed
-        const reset = yield* locked(
+        const resetRecord = yield* locked(
           operation,
           payload.accountId,
           observed === undefined
@@ -347,7 +347,7 @@ export const makeSandboxPool = Effect.fn("SandboxPool.make")(function*(services:
               false
             )
         )
-        return done(reset)
+        return done(resetRecord)
       }
       case "sandbox.budget.lift": {
         const accountId = payload.accountId
