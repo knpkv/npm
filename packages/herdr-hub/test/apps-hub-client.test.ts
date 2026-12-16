@@ -103,12 +103,13 @@ describe("makeHubClient", () => {
         expect(http.sent).toEqual([appsRequest])
       }))
 
-    // `states` checks no status: a 401 is none here because its body isn't app states.
-    it.effect("reports no states when the hub is unreachable or its answer doesn't decode as app states", () =>
+    it.effect("reports no states when the hub is unreachable, refuses, errors, or answers no app states", () =>
       Effect.gen(function*() {
         const answers: ReadonlyArray<Response | "unreachable"> = [
           "unreachable",
           Response.json({ error: "unauthorized" }, { status: 401 }),
+          // A failed answer is none even when its body would decode as app states.
+          Response.json(statesBody, { status: 500 }),
           new Response("<html>login</html>", { status: 200 }),
           Response.json({ contract: 1, apps: [{ _tag: "Bogus" }] })
         ]
