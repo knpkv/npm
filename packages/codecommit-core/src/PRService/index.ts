@@ -63,10 +63,8 @@ const makePRService = Effect.gen(function*() {
     Effect.tapError((cause) => Effect.logWarning("PRService: enabled accounts unreadable at startup", cause)),
     Effect.catch(() => Effect.succeed<ReadonlySet<string>>(new Set()))
   )
-  const cachedPRs = retainEnabledAccountRows(
-    yield* prRepo.findAll().pipe(Effect.catch(() => Effect.succeed<Array<CachedPullRequest>>([]))),
-    seedEnabled
-  )
+  const allCachedPRs = yield* prRepo.findAll().pipe(Effect.catch(() => Effect.succeed<Array<CachedPullRequest>>([])))
+  const cachedPRs = retainEnabledAccountRows(allCachedPRs, seedEnabled)
 
   const state = yield* SubscriptionRef.make<AppState>({
     pullRequests: cachedPRs.map((pr) => decodeCachedPR(pr)),

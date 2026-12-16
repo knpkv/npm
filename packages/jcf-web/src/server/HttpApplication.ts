@@ -21,7 +21,8 @@ export const staticClient = (root: string) => HttpStaticServer.layer({ cacheCont
  */
 export const StaticRouter = Layer.unwrap(Effect.gen(function*() {
   const path = yield* Path.Path
-  return staticClient(yield* path.fromFileUrl(new URL("../../dist/client", import.meta.url)))
+  const clientDirectory = yield* path.fromFileUrl(new URL("../../dist/client", import.meta.url))
+  return staticClient(clientDirectory)
 }))
 
 const ApiRoutes = HttpApiBuilder.layer(JcfWebApi).pipe(

@@ -226,7 +226,8 @@ const serializeTable = (
     if (node.header) {
       const headerCells: Array<string> = []
       for (const cell of node.header.cells) {
-        headerCells.push(yield* serializeInlineNodes(cell.children))
+        const serialized = yield* serializeInlineNodes(cell.children)
+        headerCells.push(serialized)
       }
       lines.push(`| ${headerCells.join(" | ")} |`)
       lines.push(`| ${headerCells.map(() => "---").join(" | ")} |`)
@@ -236,7 +237,8 @@ const serializeTable = (
     for (const row of node.rows) {
       const cells: Array<string> = []
       for (const cell of row.cells) {
-        cells.push(yield* serializeInlineNodes(cell.children))
+        const serialized = yield* serializeInlineNodes(cell.children)
+        cells.push(serialized)
       }
       lines.push(`| ${cells.join(" | ")} |`)
     }
@@ -415,7 +417,8 @@ export const serializeInlineNodes = (
   Effect.gen(function*() {
     const parts: Array<string> = []
     for (const node of nodes) {
-      parts.push(yield* serializeInlineNode(node))
+      const serialized = yield* serializeInlineNode(node)
+      parts.push(serialized)
     }
     return parts.join("")
   })

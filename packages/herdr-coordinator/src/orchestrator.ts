@@ -625,7 +625,8 @@ const makeOrchestrator: Effect.Effect<
   )
 
   const allocateTimestamp = Effect.fn("Orchestrator.allocateTimestamp")(function*(floor: number) {
-    return Math.max(yield* now, floor)
+    const current = yield* now
+    return Math.max(current, floor)
   })
 
   const appendTransition = Effect.fn("Orchestrator.transition")(function*(

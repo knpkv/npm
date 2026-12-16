@@ -66,9 +66,8 @@ const claudeCredentialsLocation = (options: {
       : options.secureStorageDir === ""
       ? path.join(options.home, ".claude")
       : options.secureStorageDir).normalize("NFC")
-    const suffix = unsuffixed
-      ? ""
-      : `-${Hex.encode(yield* digests.digest("SHA-256", new TextEncoder().encode(directory))).slice(0, 8)}`
+    const digest = unsuffixed ? null : yield* digests.digest("SHA-256", new TextEncoder().encode(directory))
+    const suffix = digest === null ? "" : `-${Hex.encode(digest).slice(0, 8)}`
     const location: ClaudeCredentialsLocation = {
       file: path.join(directory, ".credentials.json"),
       keychainService: `${KEYCHAIN_SERVICE}${suffix}`,

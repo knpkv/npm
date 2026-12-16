@@ -130,7 +130,8 @@ export const makeSandboxHostReads = (input: {
     const records = yield* input.store.list
     const asOf = yield* input.store.sweepAt
     // A reading is this month's spend only while it was read this month (UTC, as budgets count months).
-    const monthStart = DateTime.toEpochMillis(DateTime.startOf(yield* DateTime.now, "month"))
+    const today = yield* DateTime.now
+    const monthStart = DateTime.toEpochMillis(DateTime.startOf(today, "month"))
     // Spend is extra: a reading that cannot be read leaves every card without one, never the pool unread.
     const readings = new Map<string, SpendReading>(
       (yield* input.store.spend.pipe(
@@ -144,7 +145,8 @@ export const makeSandboxHostReads = (input: {
       const reading = readings.get(accountId)
       return reading === undefined ? null : { usd: reading.usd, asOf: reading.asOf }
     }
-    const now = DateTime.toEpochMillis(yield* DateTime.now)
+    const current = yield* DateTime.now
+    const now = DateTime.toEpochMillis(current)
     const sandboxes = (yield* Effect.forEach(records, (sandbox) => card(sandbox, spendOf))).sort((left, right) =>
       left.accountId < right.accountId ? -1 : left.accountId > right.accountId ? 1 : 0
     )

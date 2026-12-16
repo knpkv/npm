@@ -39,7 +39,8 @@ const program = Effect.scoped(
   Effect.gen(function*() {
     const fileSystem = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const packageRoot = path.dirname(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))))
+    const scriptPath = yield* path.fromFileUrl(new URL(import.meta.url))
+    const packageRoot = path.dirname(path.dirname(scriptPath))
     const temporary = yield* fileSystem.makeTempDirectoryScoped({ prefix: "control-center-sql-packed-consumer-" })
     const packageJson = yield* fileSystem.readFileString(path.join(packageRoot, "package.json")).pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(PackageJson)),
@@ -76,7 +77,8 @@ const program = Effect.scoped(
     for (const dependency of runtimeDependencies) {
       const link = path.join(consumer, "node_modules", dependency)
       yield* fileSystem.makeDirectory(path.dirname(link), { recursive: true })
-      yield* fileSystem.symlink(yield* fileSystem.realPath(path.join(packageRoot, "node_modules", dependency)), link)
+      const target = yield* fileSystem.realPath(path.join(packageRoot, "node_modules", dependency))
+      yield* fileSystem.symlink(target, link)
     }
     yield* fileSystem.writeFileString(path.join(consumer, "package.json"), "{\"private\":true,\"type\":\"module\"}\n")
     yield* fileSystem.writeFileString(

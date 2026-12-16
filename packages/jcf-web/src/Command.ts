@@ -75,10 +75,12 @@ export const makeCommand = <E, R>(serve: WeekViewServe<E, R>) =>
     },
     Effect.fn(function*({ noOpen, port }) {
       const stdio = yield* Stdio.Stdio
+      const browser = yield* Config.option(Config.String("BROWSER"))
+      const ci = yield* Config.option(Config.String("CI"))
       const launch = browserLaunch({
         noOpen,
-        browser: Option.getOrUndefined(yield* Config.option(Config.String("BROWSER"))),
-        ci: Option.getOrUndefined(yield* Config.option(Config.String("CI"))),
+        browser: Option.getOrUndefined(browser),
+        ci: Option.getOrUndefined(ci),
         interactive: yield* stdio.stdoutIsTerminal
       })
       return yield* openOrServe({ login: existingLoginUrl, serve: (onReady) => serve(port, onReady), launch })

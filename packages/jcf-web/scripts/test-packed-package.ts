@@ -46,7 +46,8 @@ const program = Effect.scoped(
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const packageRoot = path.dirname(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))))
+    const scriptPath = yield* path.fromFileUrl(new URL(import.meta.url))
+    const packageRoot = path.dirname(path.dirname(scriptPath))
     const temporary = yield* fs.makeTempDirectoryScoped({ prefix: "jcf-web-packed-consumer-" })
 
     const run = (command: string, args: ReadonlyArray<string>, cwd: string) =>

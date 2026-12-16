@@ -45,15 +45,13 @@ const program = Effect.gen(function*() {
   const manifest = yield* readJson(path.join(repository, manifestFile), Manifest)
   const changedFiles = yield* run(["git", "diff", "--name-only", "--no-renames", "-z", revision, "HEAD"])
   const manifests = yield* discoverReferenceManifests(repository, baseRef)
-  yield* fs.writeFileString(
-    path.join(output, "comparison.json"),
-    yield* Schema.encodeEffect(Schema.fromJsonString(BaseComparison))({
-      referenceOnly: isReferenceOnlyChange(
-        changedFiles.split("\0").filter((file) => file.length > 0),
-        [...manifests.current, ...manifests.base]
-      )
-    })
-  )
+  const comparison = yield* Schema.encodeEffect(Schema.fromJsonString(BaseComparison))({
+    referenceOnly: isReferenceOnlyChange(
+      changedFiles.split("\0").filter((file) => file.length > 0),
+      [...manifests.current, ...manifests.base]
+    )
+  })
+  yield* fs.writeFileString(path.join(output, "comparison.json"), comparison)
   const packageFile = `packages/${manifest.live.package.slice("@knpkv/".length)}/package.json`
   const exists = yield* run(["git", "ls-tree", "--name-only", revision, "--", packageFile])
   if ((yield* baseCaptureMode(manifest, manifests.base, exists.length > 0)) === "new") {

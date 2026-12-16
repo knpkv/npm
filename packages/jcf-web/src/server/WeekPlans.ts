@@ -356,7 +356,8 @@ export const layer = Layer.effect(
       }),
       invalidateDescriptions: Effect.gen(function*() {
         yield* Ref.update(revision, (value) => value + 1)
-        yield* Effect.forEach(yield* Ref.get(plans), ({ descriptions }) => Cache.invalidateAll(descriptions))
+        const cached = yield* Ref.get(plans)
+        yield* Effect.forEach(cached, ({ descriptions }) => Cache.invalidateAll(descriptions))
       }),
       keep: Effect.fn("WeekPlans.keep")(function*(plan, generation) {
         if ((yield* Ref.get(readGeneration)) !== generation) {

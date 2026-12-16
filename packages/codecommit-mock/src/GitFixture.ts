@@ -112,9 +112,10 @@ export const makeCodeCommitGitFixture = Effect.fn("CodeCommitGitFixture.make")(f
   })
 
   const revision = Effect.fn("CodeCommitGitFixture.revision")(function*(specifier: string) {
-    return yield* Schema.decodeUnknownEffect(GitObjectId)(
-      yield* runGit("resolve-revision", ["-C", sourceRoot, "rev-parse", "--verify", specifier])
-    ).pipe(Effect.mapError(() => gitError("decode-revision")))
+    const resolved = yield* runGit("resolve-revision", ["-C", sourceRoot, "rev-parse", "--verify", specifier])
+    return yield* Schema.decodeUnknownEffect(GitObjectId)(resolved).pipe(
+      Effect.mapError(() => gitError("decode-revision"))
+    )
   })
 
   yield* fileSystem

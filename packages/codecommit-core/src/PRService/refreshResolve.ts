@@ -137,11 +137,9 @@ export const resolveAccounts = (state: PRState) =>
     // they must not reappear in the published snapshot.
     const config = yield* configService.load.pipe(Effect.orDie)
     const enabled = enabledProfilesOf(config.accounts)
-    const cachedPRs = retainEnabledAccountRows(
-      // ast-grep-ignore: no-silent-catch-all -- follow-up: silent fallback; fail with a typed error, log it, or mark it best-effort
-      yield* prRepo.findAll().pipe(Effect.catchIf(() => true, () => Effect.succeed([]))),
-      enabled
-    )
+    // ast-grep-ignore: no-silent-catch-all -- follow-up: silent fallback; fail with a typed error, log it, or mark it best-effort
+    const allCachedPRs = yield* prRepo.findAll().pipe(Effect.catchIf(() => true, () => Effect.succeed([])))
+    const cachedPRs = retainEnabledAccountRows(allCachedPRs, enabled)
 
     yield* SubscriptionRef.update(state, ({ error: _, statusDetail: __, ...s }) => ({
       ...s,

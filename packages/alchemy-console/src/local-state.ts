@@ -30,7 +30,8 @@ export const readLocalState = Effect.fn("AlchemyConsole.readLocalState")(functio
         if (!name.endsWith(".json") || name === "__stack_output__.json") continue
         const file = yield* withinRoot(stageDir, path.join(stageDir, name))
         if ((yield* stat(file)).type !== "File") return yield* new StateReadError({ reason: "invalid-state" })
-        const resource = yield* decodeResource(yield* readText(file))
+        const text = yield* readText(file)
+        const resource = yield* decodeResource(text)
         if (resource === null) continue
         if (name !== `${resource.fqn.replaceAll("/", "__")}.json`) {
           return yield* new StateReadError({ reason: "invalid-state" })
@@ -57,7 +58,8 @@ const readLocalOutputs = Effect.fn("AlchemyConsole.readLocalOutputs")(
     const path = yield* Path.Path
     const file = yield* withinRoot(stageDir, path.join(stageDir, "__stack_output__.json"))
     if ((yield* stat(file)).type !== "File") return yield* new StateReadError({ reason: "invalid-state" })
-    return yield* decodeOutputs(yield* readText(file))
+    const text = yield* readText(file)
+    return yield* decodeOutputs(text)
   },
   Effect.catchTag("StateReadError", () => Effect.succeed(null))
 )

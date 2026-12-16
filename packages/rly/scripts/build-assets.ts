@@ -36,7 +36,8 @@ const FONT_FILES: ReadonlyArray<{
 const program = Effect.gen(function*() {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const packageRoot = path.dirname(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))))
+  const scriptPath = yield* path.fromFileUrl(new URL(import.meta.url))
+  const packageRoot = path.dirname(path.dirname(scriptPath))
   const styles = componentManifest.assets.find(({ id }) => id === "styles")
   if (styles === undefined) return yield* Effect.fail(new BuildAssetError({ reason: "Styles asset is missing" }))
 

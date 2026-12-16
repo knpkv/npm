@@ -36,7 +36,8 @@ const SearchRegistry = Schema.fromJsonString(
 const program = Effect.gen(function*() {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const packageRoot = path.dirname(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))))
+  const scriptPath = yield* path.fromFileUrl(new URL(import.meta.url))
+  const packageRoot = path.dirname(path.dirname(scriptPath))
   const ignoredSourceDirectories = new Set([
     ".git",
     "coverage",
@@ -71,19 +72,18 @@ const program = Effect.gen(function*() {
     })
   }
   const registryRoot = path.join(packageRoot, "registry")
-  const schema = yield* Schema.decodeUnknownEffect(Json)(
-    yield* fs.readFileString(path.join(registryRoot, "schema.json"))
-  )
-  const components = yield* Schema.decodeUnknownEffect(Json)(
-    yield* fs.readFileString(path.join(registryRoot, "components.json"))
-  )
+  const schemaText = yield* fs.readFileString(path.join(registryRoot, "schema.json"))
+  const schema = yield* Schema.decodeUnknownEffect(Json)(schemaText)
+  const componentsText = yield* fs.readFileString(path.join(registryRoot, "components.json"))
+  const components = yield* Schema.decodeUnknownEffect(Json)(componentsText)
   const schemaFailures = validateComponentsRegistry(schema, components)
   if (schemaFailures.length > 0) {
     return yield* new RegistryValidationError({ reason: schemaFailures.join(", ") })
   }
-  const search = yield* Schema.decodeUnknownEffect(SearchRegistry)(
-    yield* fs.readFileString(path.join(registryRoot, "search.json"))
-  ).pipe(Effect.mapError(() => new RegistryValidationError({ reason: "search.json is malformed" })))
+  const searchText = yield* fs.readFileString(path.join(registryRoot, "search.json"))
+  const search = yield* Schema.decodeUnknownEffect(SearchRegistry)(searchText).pipe(
+    Effect.mapError(() => new RegistryValidationError({ reason: "search.json is malformed" }))
+  )
   const expectedNames = componentManifest.components
     .filter(({ registry }) => registry)
     .map(({ name }) => name)

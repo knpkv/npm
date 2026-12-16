@@ -277,7 +277,8 @@ const root = Command.make("clockify-api-regenerate", { check, local }).pipe(
       const { info } = yield* Schema.decodeUnknownEffect(SpecInfo)(upstream).pipe(
         Effect.mapError((cause) => new RegenerateError({ message: "Clockify spec has no version", cause }))
       )
-      yield* fs.writeFileString(scriptPaths.specFile, yield* formattedJson(upstream))
+      const spec = yield* formattedJson(upstream)
+      yield* fs.writeFileString(scriptPaths.specFile, spec)
       yield* fs.writeFileString(scriptPaths.versionFile, `${info.version}\n`)
       yield* generate(scriptPaths, upstream)
       yield* Console.log(`Generated Clockify ${info.version} client from ${SPEC_URL}`)

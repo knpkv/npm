@@ -165,13 +165,15 @@ export const makeFileStore = (file: string): Effect.Effect<StateStorage, never, 
     // pass that saw a stale lock cannot remove the fresh one another pass made since.
     const reclaimStale = Effect.gen(function*() {
       if (!(yield* claim(reclaimDir))) {
-        if (Option.exists(yield* ageOf(reclaimDir), (age) => age > STALE_RECLAIM_MS)) {
+        const reclaimAge = yield* ageOf(reclaimDir)
+        if (Option.exists(reclaimAge, (age) => age > STALE_RECLAIM_MS)) {
           yield* fs.remove(reclaimDir, { recursive: true }).pipe(Effect.mapError(ioFailed))
         }
         return
       }
       yield* Effect.gen(function*() {
-        if (Option.exists(yield* ageOf(lockDir), (age) => age > STALE_LOCK_MS)) {
+        const lockAge = yield* ageOf(lockDir)
+        if (Option.exists(lockAge, (age) => age > STALE_LOCK_MS)) {
           yield* fs.remove(lockDir, { recursive: true }).pipe(Effect.mapError(ioFailed))
         }
       }).pipe(Effect.ensuring(fs.remove(reclaimDir, { recursive: true }).pipe(Effect.ignore({ log: true }))))
@@ -189,7 +191,8 @@ export const makeFileStore = (file: string): Effect.Effect<StateStorage, never, 
     // asleep past STALE_LOCK_MS) leaves a lock old enough to reclaim. Best-effort: a missed touch only
     // ages the lock.
     const heartbeat = Effect.gen(function*() {
-      const now = new Date(yield* Clock.currentTimeMillis)
+      const millis = yield* Clock.currentTimeMillis
+      const now = new Date(millis)
       yield* fs.utimes(lockDir, now, now)
     }).pipe(Effect.ignore({ log: true }), Effect.repeat(Schedule.spaced(HEARTBEAT)))
 
@@ -203,7 +206,8 @@ export const makeFileStore = (file: string): Effect.Effect<StateStorage, never, 
 
     const exclusive = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       Effect.gen(function*() {
-        const token = String(yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER))
+        const draw = yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER)
+        const token = String(draw)
         return yield* Effect.acquireUseRelease(
           acquire(token),
           () =>

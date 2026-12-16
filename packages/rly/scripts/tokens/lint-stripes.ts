@@ -58,7 +58,8 @@ const decodeBaseline = (text: string): Effect.Effect<ReadonlyArray<StripeBaselin
 const program = Effect.gen(function*() {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const packageRoot = path.dirname(path.dirname(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)))))
+  const scriptPath = yield* path.fromFileUrl(new URL(import.meta.url))
+  const packageRoot = path.dirname(path.dirname(path.dirname(scriptPath)))
   const repoRoot = path.dirname(path.dirname(packageRoot))
   const packagesDir = path.join(repoRoot, "packages")
   const products: Array<string> = []
@@ -76,7 +77,8 @@ const program = Effect.gen(function*() {
     ...products.sort()
   ]
   const baselinePath = path.join(packageRoot, "scripts", "tokens", "stripe-baseline.json")
-  const baseline = yield* decodeBaseline(yield* fs.readFileString(baselinePath))
+  const baselineText = yield* fs.readFileString(baselinePath)
+  const baseline = yield* decodeBaseline(baselineText)
   const files: Array<string> = []
   for (const root of roots) for (const file of yield* listSources(fs, path, root)) files.push(file)
   const violations = []

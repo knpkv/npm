@@ -34,15 +34,14 @@ const attempt = <R>(setup: Effect.Effect<unknown, CommandFailed, R>) =>
 export const checkAuthOrSetup = Effect.gen(function*() {
   const clockifyAuth = yield* ClockifyAuth
   const access = yield* JiraAccess
-  const jiraOk = Option.isSome(
-    yield* access.connection.pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Could not read the Jira connection; treating Jira as not connected", error).pipe(
-          Effect.as(Option.none())
-        )
+  const connection = yield* access.connection.pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("Could not read the Jira connection; treating Jira as not connected", error).pipe(
+        Effect.as(Option.none())
       )
     )
   )
+  const jiraOk = Option.isSome(connection)
   const clockifyOk = yield* clockifyAuth.isConfigured
   if (jiraOk || clockifyOk) return true
 

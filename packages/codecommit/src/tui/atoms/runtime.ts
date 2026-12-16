@@ -46,7 +46,8 @@ const outboundHttpClientLayer = (get: Atom.AtomContext) =>
       const client = yield* HttpClient.HttpClient
       const configured = configuredMockEndpoint(get)
       if (configured === undefined || configured.length === 0) return client
-      return withCodeCommitMock(client, yield* decodeCodeCommitMockEndpointEffect(configured))
+      const mockEndpoint = yield* decodeCodeCommitMockEndpointEffect(configured)
+      return withCodeCommitMock(client, mockEndpoint)
     })
   ).pipe(Layer.provide(FetchHttpClient.layer))
 

@@ -80,7 +80,8 @@ const latestVersions = Effect.fn("AlchemyConsole.latestS3Versions")(function*(ve
 
 /** Infer optional state prefixes from the last three key components. Latest delete markers never resurrect old stacks. */
 export const discoverS3Stacks = Effect.fn("AlchemyConsole.discoverS3Stacks")(function*(bucket: S3Bucket) {
-  const versions = yield* latestVersions(yield* listS3Versions(bucket))
+  const listed = yield* listS3Versions(bucket)
+  const versions = yield* latestVersions(listed)
   const stacks = new Map<string, S3StackLocator>()
   for (const { key } of versions) {
     const parts = key.split("/")
@@ -134,7 +135,8 @@ export const readS3State = Effect.fn("AlchemyConsole.readS3State")(function*(
     return yield* new StateReadError({ reason: "unsupported-version" })
   }
   const prefix = stagePrefix(stack)
-  const versions = yield* latestVersions(yield* listS3Versions(stack.bucket, prefix))
+  const listed = yield* listS3Versions(stack.bucket, prefix)
+  const versions = yield* latestVersions(listed)
   const resources = []
   for (const version of versions) {
     if (!version.key.endsWith(".json") || version.key === `${prefix}__stack_output__.json`) continue

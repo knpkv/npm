@@ -773,7 +773,8 @@ const make = (
           const results = responseRecord?.["results"]
           if (Array.isArray(results)) {
             for (const attachment of results) {
-              allAttachments.push(yield* decodeAttachment(attachment, config.baseUrl, `/pages/${id}/attachments`, id))
+              const decoded = yield* decodeAttachment(attachment, config.baseUrl, `/pages/${id}/attachments`, id)
+              allAttachments.push(decoded)
             }
           }
 

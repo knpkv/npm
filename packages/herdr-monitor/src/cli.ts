@@ -87,11 +87,15 @@ const serve = Command.make(
         Effect.flatMap((file) => fs.readFileString(file)),
         Effect.mapError((error) => new AssetsMissing({ reason: error.message }))
       )
+    const boardId = yield* board
+    const monitorOrigin = yield* origin
+    const token = yield* publishToken
+    const viewToken = yield* required("MONITOR_VIEW_TOKEN", Config.Redacted("MONITOR_VIEW_TOKEN"))
     const { handler } = yield* makeMonitor({
-      boardId: yield* board,
-      origin: yield* origin,
-      publishToken: Redacted.value(yield* publishToken),
-      viewToken: Redacted.value(yield* required("MONITOR_VIEW_TOKEN", Config.Redacted("MONITOR_VIEW_TOKEN")))
+      boardId,
+      origin: monitorOrigin,
+      publishToken: Redacted.value(token),
+      viewToken: Redacted.value(viewToken)
     }, { html: yield* asset("index.html"), script: yield* asset("board.js"), css: yield* asset("board.css") })
     const hostname = yield* optional(
       "MONITOR_BIND",
@@ -135,7 +139,9 @@ const send = Command.make(
     const snapshot = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Snapshot), { onExcessProperty: "error" })(
       input
     ).pipe(Effect.mapError((error) => new SnapshotFileInvalid({ file, reason: error.message })))
-    yield* publish(yield* origin, yield* publishToken, snapshot)
+    const monitorOrigin = yield* origin
+    const token = yield* publishToken
+    yield* publish(monitorOrigin, token, snapshot)
     yield* Console.log(`Published ${file} to board ${snapshot.boardId}.`)
   })
 ).pipe(Command.withDescription("Send one sanitized snapshot file to the monitor at MONITOR_ORIGIN"))
@@ -193,7 +199,9 @@ const demo = Command.make(
         }
       ]
     }
-    yield* publish(yield* origin, yield* publishToken, snapshot)
+    const monitorOrigin = yield* origin
+    const token = yield* publishToken
+    yield* publish(monitorOrigin, token, snapshot)
     yield* Console.log("Published synthetic demo. No live session was read.")
   })
 ).pipe(Command.withDescription("Publish a synthetic three-agent board, to try the monitor without live data"))

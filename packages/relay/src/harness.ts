@@ -445,9 +445,8 @@ const build = Effect.fn("RelayHarness.build")(function*<Requirements>(options: R
         })
       })
     )
-  const statuses = yield* Ref.make<ReadonlyArray<BackendStatus>>(
-    yield* Effect.forEach(options.backends, probed, { concurrency: "unbounded" })
-  )
+  const initialStatuses = yield* Effect.forEach(options.backends, probed, { concurrency: "unbounded" })
+  const statuses = yield* Ref.make<ReadonlyArray<BackendStatus>>(initialStatuses)
   const setStatus = (status: BackendStatus) =>
     Ref.update(statuses, (all) => all.map((current) => (current.backend === status.backend ? status : current)))
   const statusOf = (backend: RelayBackend) =>

@@ -650,7 +650,8 @@ const runAgentMode = (options: {
     )
 
     const terminal = yield* Terminal.Terminal
-    const width = layoutWidth(yield* terminal.columns)
+    const columns = yield* terminal.columns
+    const width = layoutWidth(columns)
     // Rows carried alongside their proposal rather than in a parallel array indexed back into: the
     // picker and the no-TTY fallback both need the pair, and an index is one refactor away from
     // silently pointing at the wrong row.

@@ -384,14 +384,16 @@ export const make = Effect.fn("OwnerSession.make")(function*(options: OwnerSessi
       secure: false
     })
   ).pipe(Effect.catchDefect((defect) => isCredentialCookieError(defect) ? Effect.fail(defect) : Effect.die(defect)))
+  const bootstrapCode = yield* Ref.make<BootstrapCode | undefined>(undefined)
+  const attempts = yield* Ref.make<AttemptState>({ failedAttempts: 0, inFlight: 0 })
   return OwnerSession.of(makeService(
     { ...options, authorityOrigin, browserOrigin },
     ownerToken,
     sessionCookie,
     writes,
     cryptoService,
-    yield* Ref.make<BootstrapCode | undefined>(undefined),
-    yield* Ref.make<AttemptState>({ failedAttempts: 0, inFlight: 0 })
+    bootstrapCode,
+    attempts
   ))
 })
 

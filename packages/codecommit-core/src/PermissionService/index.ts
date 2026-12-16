@@ -153,7 +153,8 @@ const makePermissionService = Effect.gen(function*() {
         ...c,
         permissions: { ...c.permissions, [operation]: state }
       }))
-      yield* saveToDisk(fs, permPath, yield* Ref.get(configRef))
+      const config = yield* Ref.get(configRef)
+      yield* saveToDisk(fs, permPath, config)
     }).pipe(mutation.withPermit)
 
   const setCategory = (category: "read" | "write", state: PermissionState): Effect.Effect<void, ConfigError> =>
@@ -175,7 +176,8 @@ const makePermissionService = Effect.gen(function*() {
   const resetAll = (): Effect.Effect<void> =>
     Effect.gen(function*() {
       yield* Ref.update(configRef, (c) => ({ ...c, permissions: {} }))
-      yield* saveToDisk(fs, permPath, yield* Ref.get(configRef))
+      const config = yield* Ref.get(configRef)
+      yield* saveToDisk(fs, permPath, config)
     }).pipe(mutation.withPermit)
 
   const isAuditEnabled = (): Effect.Effect<boolean> => Ref.get(configRef).pipe(Effect.map((c) => c.audit.enabled))
@@ -194,7 +196,8 @@ const makePermissionService = Effect.gen(function*() {
           retentionDays: opts.retentionDays ?? c.audit.retentionDays
         }
       }))
-      yield* saveToDisk(fs, permPath, yield* Ref.get(configRef))
+      const config = yield* Ref.get(configRef)
+      yield* saveToDisk(fs, permPath, config)
     }).pipe(mutation.withPermit)
 
   return {

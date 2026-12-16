@@ -84,7 +84,8 @@ export const makeWebControl = ({
   /** readLink also detects dangling links, which exists/stat would otherwise follow or miss. */
   const refuseLink = Effect.fn("WebControl.refuseControlLink")(function*(file: string) {
     const fs = yield* FileSystem.FileSystem
-    if (Option.isSome(yield* fs.readLink(file).pipe(Effect.option))) {
+    const link = yield* fs.readLink(file).pipe(Effect.option)
+    if (Option.isSome(link)) {
       return yield* new ControlFileError({ description: messages.controlFile })
     }
   })

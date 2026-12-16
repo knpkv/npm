@@ -18,7 +18,8 @@ export const staticClient = (root: string) => HttpStaticServer.layer({ cacheCont
 /** The client `vite build` writes next to the compiled server. */
 const StaticRouter = Layer.unwrap(Effect.gen(function*() {
   const path = yield* Path.Path
-  return staticClient(yield* path.fromFileUrl(new URL("../../dist/client", import.meta.url)))
+  const clientDirectory = yield* path.fromFileUrl(new URL("../../dist/client", import.meta.url))
+  return staticClient(clientDirectory)
 }))
 
 /** Usage, tickets and paths are private to the owner: no API response may be kept by a cache. */

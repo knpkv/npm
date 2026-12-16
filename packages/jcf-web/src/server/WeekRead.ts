@@ -78,7 +78,9 @@ export interface WeekQuery {
 /** Resolve a query to its week and period. A day names its own week; no day and no week means today's. */
 const resolveTarget = Effect.fnUntraced(function*(query: WeekQuery) {
   const anchor = query.day ?? query.monday
-  const at = anchor === undefined ? new Date(yield* Clock.currentTimeMillis) : new Date(`${anchor}T00:00:00`)
+  const at = anchor === undefined
+    ? yield* Clock.currentTimeMillis.pipe(Effect.map((millis) => new Date(millis)))
+    : new Date(`${anchor}T00:00:00`)
   const monday = Time.localDay(Time.isoWeekPeriod(at).from)
   return { monday, day: query.day, period: planPeriod({ monday, day: query.day }) }
 })

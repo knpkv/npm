@@ -59,7 +59,8 @@ export class AgentActivityStore {
         }
       }
     }).pipe(Effect.mapError(fromPrivateDatabaseError))
-    return new AgentActivityStore(path, yield* Semaphore.make(1), opened)
+    const writes = yield* Semaphore.make(1)
+    return new AgentActivityStore(path, writes, opened)
   })
 
   readonly observe = Effect.fn("AgentActivityStore.observe")(function*(

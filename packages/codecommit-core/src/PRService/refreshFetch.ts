@@ -179,9 +179,10 @@ export const fetchAndUpsertPRs = (params: {
         const written = yield* prRepo.writeRead(pr.awsAccountId, pr.id, detail, observation, coordinates)
         // A merged or closed pull request is no longer listed, so this re-read is where a subscribed one
         // announces it: diffed against the row the write replaced, and only for the groups it wrote.
+        const subscriptions = yield* Ref.get(subscribedRef)
         const subscribed = yield* isSubscribedForCoordinates(
           prRepo,
-          yield* Ref.get(subscribedRef),
+          subscriptions,
           pr.awsAccountId,
           pr.id,
           pr.repositoryName,
@@ -238,9 +239,10 @@ export const fetchAndUpsertPRs = (params: {
           // Subscribed pull requests announce what changed: diffed after the write, against the row it
           // replaced, and only for the groups it wrote. A snapshot read earlier could be one another
           // write has changed since.
+          const subscriptions = yield* Ref.get(subscribedRef)
           const subscribed = awsAccountId !== "" && (yield* isSubscribedForCoordinates(
             prRepo,
-            yield* Ref.get(subscribedRef),
+            subscriptions,
             awsAccountId,
             pr.id,
             pr.repositoryName,
