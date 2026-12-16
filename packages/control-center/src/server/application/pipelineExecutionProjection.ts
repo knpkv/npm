@@ -267,10 +267,12 @@ export const affectedPipelineExecutionEvents = Effect.fn(
   const acceptedDeclarations: Array<PipelineDeclarationKey> = []
   for (const event of changedEvents) {
     if (event.entityType === "aws.codepipeline.pipeline") {
-      const key = declarationKey(yield* decodeAttributes(event))
+      const attributes = yield* decodeAttributes(event)
+      const key = declarationKey(attributes)
       if (key !== null) acceptedDeclarations.push(key)
     } else if (event.entityType === "aws.codepipeline.stage" || event.entityType === "aws.codepipeline.action") {
-      const key = executionKey(yield* decodeAttributes(event))
+      const attributes = yield* decodeAttributes(event)
+      const key = executionKey(attributes)
       if (key !== null) affectedKeys.add(key)
     }
   }

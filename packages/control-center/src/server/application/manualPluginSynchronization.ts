@@ -293,7 +293,8 @@ export const makeManualPluginSynchronization = Effect.fn(
     readonly attempt: PluginSyncAttemptRecord
     readonly claim: SynchronizationClaim
   }) {
-    const completedAt = DateTime.makeUnsafe(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
+    const completedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+    const completedAt = DateTime.makeUnsafe(completedAtMillis)
     yield* persistence.pluginRuntime.reconcileSyncAttempts(
       input.claim.workspaceId,
       input.claim.pluginConnectionId,
@@ -324,7 +325,8 @@ export const makeManualPluginSynchronization = Effect.fn(
     "ManualPluginSynchronization.claimSynchronization"
   )(function*(bound: BoundManualSync) {
     const claimId = yield* cryptoService.randomUUIDv4.pipe(Effect.mapError(() => unavailable()))
-    const claimedAt = DateTime.makeUnsafe(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
+    const claimedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+    const claimedAt = DateTime.makeUnsafe(claimedAtMillis)
     const expiresAt = DateTime.add(claimedAt, { minutes: SYNCHRONIZATION_CLAIM_LIFETIME_MINUTES })
     const claimed = yield* persistence.pluginRuntime.claimSync(
       bound.workspaceId,
@@ -453,7 +455,8 @@ export const makeManualPluginSynchronization = Effect.fn(
               diagnosticCode: "manual-sync-page-after-terminal"
             })
           }
-          const committedAt = DateTime.makeUnsafe(yield* Clock.currentTimeMillis)
+          const committedAtMillis = yield* Clock.currentTimeMillis
+          const committedAt = DateTime.makeUnsafe(committedAtMillis)
           const successfulHealth = successfulHealthAt(state.health, committedAt)
           const receipt = yield* materializeNormalizedPluginPage({
             workspaceId: bound.workspaceId,
@@ -533,12 +536,14 @@ export const makeManualPluginSynchronization = Effect.fn(
       )
       const failure = sourceFailure(synchronized.failure)
       if (failure === null) return yield* unavailable()
-      const failedAt = DateTime.makeUnsafe(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
+      const failedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+      const failedAt = DateTime.makeUnsafe(failedAtMillis)
       const health = yield* failureHealth(failure, failedAt).pipe(Effect.mapError(() => unavailable()))
       yield* persistHealth(bound, authority, health, true)
       return SOURCE_UNAVAILABLE_OUTCOME
     })
-    const completedAt = DateTime.makeUnsafe(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
+    const completedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+    const completedAt = DateTime.makeUnsafe(completedAtMillis)
     yield* persistence.transact(Effect.gen(function*() {
       yield* persistence.pluginRuntime.completeSyncAttempt(
         bound.workspaceId,
@@ -586,7 +591,8 @@ export const makeManualPluginSynchronization = Effect.fn(
     if (!captured.connection.isEnabled) return yield* new ApplicationInvalidRequest()
     return yield* Effect.acquireUseRelease(
       Effect.gen(function*() {
-        const startedAt = DateTime.makeUnsafe(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
+        const startedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+        const startedAt = DateTime.makeUnsafe(startedAtMillis)
         return yield* persistence.pluginRuntime.beginSyncAttempt(
           claim.workspaceId,
           claim.pluginConnectionId,

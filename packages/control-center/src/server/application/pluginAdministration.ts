@@ -360,7 +360,8 @@ const listPluginConnections = Effect.fn("PluginAdministration.listConnections")(
   if (connections.length > MAXIMUM_PLUGIN_CONNECTIONS) return yield* unavailable()
   const summaries: Array<PluginConnectionSummary> = []
   for (const connection of connections) {
-    summaries.push(yield* connectionSummary(persistence, connection))
+    const summary = yield* connectionSummary(persistence, connection)
+    summaries.push(summary)
   }
   return summaries
 })
@@ -403,7 +404,8 @@ const listProviderAccounts = Effect.fn("PluginAdministration.listProviderAccount
   if (accounts.length > MAXIMUM_PROVIDER_ACCOUNTS) return yield* unavailable()
   const summaries: Array<ProviderAccountSummary> = []
   for (const account of accounts) {
-    summaries.push(yield* providerAccountSummary(persistence, workspaceId, account))
+    const summary = yield* providerAccountSummary(persistence, workspaceId, account)
+    summaries.push(summary)
   }
   return summaries.sort((left, right) => left.displayName.localeCompare(right.displayName))
 })
@@ -571,12 +573,14 @@ const testPluginConnection = Effect.fn("PluginAdministration.testConnection")(fu
   const record = yield* requireConnection(persistence, workspaceId, pluginConnectionId)
   const startedAt = yield* Clock.currentTimeNanos
   if (record.isEnabled !== true && !allowTransactionallyEnabled) {
+    const checkedAtMillis = yield* Clock.currentTimeMillis
+    const finishedAt = yield* Clock.currentTimeNanos
     return connectionTestWithDiscovery({
       _tag: "failed",
       pluginConnectionId,
       providerId: record.providerId,
-      checkedAt: DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
-      latencyMilliseconds: elapsedMilliseconds(startedAt, yield* Clock.currentTimeNanos),
+      checkedAt: DateTime.makeUnsafe(checkedAtMillis),
+      latencyMilliseconds: elapsedMilliseconds(startedAt, finishedAt),
       failureClass: "unknown",
       retryAt: null,
       safeMessage: "This connection is disabled."
@@ -596,8 +600,10 @@ const testPluginConnection = Effect.fn("PluginAdministration.testConnection")(fu
       return { _tag: "discovered", discovery, health } satisfies LiveConnectionTestOutcome
     })
   ).pipe(Effect.result)
-  const latencyMilliseconds = elapsedMilliseconds(startedAt, yield* Clock.currentTimeNanos)
-  const checkedAt = DateTime.makeUnsafe(yield* Clock.currentTimeMillis)
+  const finishedAt = yield* Clock.currentTimeNanos
+  const latencyMilliseconds = elapsedMilliseconds(startedAt, finishedAt)
+  const checkedAtMillis = yield* Clock.currentTimeMillis
+  const checkedAt = DateTime.makeUnsafe(checkedAtMillis)
 
   if (Result.isFailure(outcome)) {
     const failure = outcome.failure
@@ -1880,7 +1886,8 @@ export const makePluginAdministrationWithConnections = Effect.fn("PluginAdminist
         fileSystem,
         path
       )
-      const updatedAt = DateTime.makeUnsafe(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
+      const updatedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+      const updatedAt = DateTime.makeUnsafe(updatedAtMillis)
       yield* Effect.uninterruptible(Effect.gen(function*() {
         const updated = yield* persistence.transact(Effect.gen(function*() {
           const latestConnection = yield* persistence.pluginConnections.get(workspaceId, pluginConnectionId)

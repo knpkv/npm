@@ -93,11 +93,13 @@ export const materializeConnectionOwnership = Effect.fn(
   if (ownership === undefined) return yield* new ApplicationInvalidRequest()
 
   const materializedAt = yield* DateTime.now
-  const candidateAccountId = ProviderAccountId.make(
-    yield* cryptoService.randomUUIDv7.pipe(Effect.mapError(() => unavailable()))
+  const candidateAccountId = yield* cryptoService.randomUUIDv7.pipe(
+    Effect.mapError(() => unavailable()),
+    Effect.map(ProviderAccountId.make)
   )
-  const candidateResourceId = FollowedResourceId.make(
-    yield* cryptoService.randomUUIDv7.pipe(Effect.mapError(() => unavailable()))
+  const candidateResourceId = yield* cryptoService.randomUUIDv7.pipe(
+    Effect.mapError(() => unavailable()),
+    Effect.map(FollowedResourceId.make)
   )
   return yield* persistence.transact(Effect.gen(function*() {
     const configuration = yield* persistence.pluginConfigurations.get(

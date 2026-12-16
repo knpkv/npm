@@ -1422,8 +1422,9 @@ const makePullRequestReviews = Effect.gen(function*() {
         footer
       )
       const contentDigest = yield* publicationContentDigest(publishedContent)
-      const requestedReservationId = ReviewSuggestionPublicationReservationId.make(
-        yield* cryptoService.randomUUIDv7.pipe(Effect.mapError(unavailable))
+      const requestedReservationId = yield* cryptoService.randomUUIDv7.pipe(
+        Effect.mapError(unavailable),
+        Effect.map(ReviewSuggestionPublicationReservationId.make)
       )
       const reservedAt = yield* DateTime.now
       const reservation = yield* persistence.agentJobs.reserveReviewSuggestionPublication({

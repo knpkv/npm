@@ -440,7 +440,8 @@ export const recoverFakeReleaseProjection = Effect.fn(
     streamKey
   )
   const recoveryHealth = lastSuccessfulHealth ?? runtime.health
-  const evaluatedAt = DateTime.makeUnsafe(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
+  const evaluatedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+  const evaluatedAt = DateTime.makeUnsafe(evaluatedAtMillis)
   return yield* reconcileLastValidProjection(
     boundInput,
     recoveryHealth,
@@ -458,7 +459,8 @@ export const reconcileFakeReleaseSyncAttempts = Effect.fn(
   const persistence = yield* Persistence
   const boundInput = yield* bindProvider(input)
   const streamKey = yield* Schema.decodeUnknownEffect(PluginStreamKey)(input.streamKey)
-  const completedAt = DateTime.makeUnsafe(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
+  const completedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+  const completedAt = DateTime.makeUnsafe(completedAtMillis)
   return yield* persistence.pluginRuntime.reconcileSyncAttempts(
     input.workspaceId,
     input.pluginConnectionId,
@@ -479,7 +481,8 @@ export const synchronizeFakeRelease = Effect.fn("ReleaseSynchronization.synchron
   const persistence = yield* Persistence
   const connection = yield* PluginConnection
   const boundInput = yield* bindProvider(input)
-  const evaluatedAt = DateTime.makeUnsafe(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
+  const evaluatedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+  const evaluatedAt = DateTime.makeUnsafe(evaluatedAtMillis)
   const healthResult = yield* Effect.result(connection.health)
   if (Result.isFailure(healthResult)) {
     const health = yield* failureHealth(healthResult.failure, evaluatedAt)
@@ -565,7 +568,8 @@ export const synchronizeFakeRelease = Effect.fn("ReleaseSynchronization.synchron
   if (Result.isFailure(synchronized)) {
     const failure = sourceFailure(synchronized.failure)
     if (failure === null) return yield* Effect.fail(synchronized.failure)
-    const failedAt = DateTime.makeUnsafe(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
+    const failedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+    const failedAt = DateTime.makeUnsafe(failedAtMillis)
     const unavailable = yield* failureHealth(failure, failedAt)
     yield* persistHealth(boundInput, unavailable, true)
     const unavailableProjection = yield* reconcileLastValidProjection(boundInput, unavailable, failedAt, "cache")
@@ -575,7 +579,8 @@ export const synchronizeFakeRelease = Effect.fn("ReleaseSynchronization.synchron
     return { _tag: "source-unavailable", releaseId }
   }
   if (!synchronized.success.isTerminal) {
-    const failedAt = DateTime.makeUnsafe(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
+    const failedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+    const failedAt = DateTime.makeUnsafe(failedAtMillis)
     const malformed = new PluginMalformedResponseFailure({
       operation: "sync",
       diagnosticCode: "fake-release-terminal-page-missing"
@@ -610,7 +615,8 @@ export const synchronizeFakeReleaseFromMap = Effect.fn(
   const persistence = yield* Persistence
   const boundInput = yield* bindProvider(input)
   const streamKey = yield* Schema.decodeUnknownEffect(PluginStreamKey)(input.streamKey)
-  const startedAt = DateTime.makeUnsafe(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
+  const startedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+  const startedAt = DateTime.makeUnsafe(startedAtMillis)
   const attempt = yield* persistence.pluginRuntime.beginSyncAttempt(
     input.workspaceId,
     input.pluginConnectionId,
@@ -631,13 +637,15 @@ export const synchronizeFakeReleaseFromMap = Effect.fn(
   const outcome = yield* Effect.gen(function*() {
     if (Result.isSuccess(synchronized)) return synchronized.success
     if (!isPluginFailure(synchronized.failure)) return yield* Effect.fail(synchronized.failure)
-    const failedAt = DateTime.makeUnsafe(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
+    const failedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+    const failedAt = DateTime.makeUnsafe(failedAtMillis)
     const unavailable = yield* failureHealth(synchronized.failure, failedAt)
     yield* persistHealth(boundInput, unavailable, true)
     const releaseId = yield* reconcileLastValidProjection(boundInput, unavailable, failedAt, "cache")
     return { _tag: "source-unavailable", releaseId } satisfies ReleaseSynchronizationOutcome
   })
-  const completedAt = DateTime.makeUnsafe(yield* Effect.clockWith((clock) => clock.currentTimeMillis))
+  const completedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
+  const completedAt = DateTime.makeUnsafe(completedAtMillis)
   yield* persistence.pluginRuntime.completeSyncAttempt(
     input.workspaceId,
     input.pluginConnectionId,

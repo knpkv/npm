@@ -39,11 +39,10 @@ const Definition = Schema.Struct({
 
 const hash = Effect.fn("ReleaseTargetConfiguration.hash")(function*(value: string) {
   const cryptoService = yield* Crypto.Crypto
-  return Hex.encode(
-    yield* cryptoService.digest("SHA-256", new TextEncoder().encode(value)).pipe(
-      Effect.mapError(() => new PersistenceOperationError({ operation: "release-targets.digest" }))
-    )
+  const digest = yield* cryptoService.digest("SHA-256", new TextEncoder().encode(value)).pipe(
+    Effect.mapError(() => new PersistenceOperationError({ operation: "release-targets.digest" }))
   )
+  return Hex.encode(digest)
 })
 
 /** Stable environment identity scoped to workspace and key, independent of display name. */

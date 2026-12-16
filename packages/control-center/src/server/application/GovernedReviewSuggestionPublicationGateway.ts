@@ -340,13 +340,13 @@ const makeGateway = Effect.gen(function*() {
       expectedHeadTransitionId: GovernedActionTransitionId
     ) {
       const authorizedAt = yield* DateTime.now
-      const authorizationId = GovernedActionAuthorizationId.make(
-        yield* cryptoService.randomUUIDv7
+      const authorizationId = yield* cryptoService.randomUUIDv7.pipe(
+        Effect.map(GovernedActionAuthorizationId.make)
       )
-      const authorizationTransitionId = GovernedActionTransitionId.make(
-        yield* cryptoService.randomUUIDv7
+      const authorizationTransitionId = yield* cryptoService.randomUUIDv7.pipe(
+        Effect.map(GovernedActionTransitionId.make)
       )
-      const authorizationAuditId = DomainEventId.make(yield* cryptoService.randomUUIDv7)
+      const authorizationAuditId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(DomainEventId.make))
       const sessionExpiresAt = DateTime.min(
         authorizedSession.idleExpiresAt,
         authorizedSession.absoluteExpiresAt
@@ -469,11 +469,11 @@ const makeGateway = Effect.gen(function*() {
       return yield* advanceAndRead(envelope.actionId)
     }
 
-    const actionId = GovernedActionId.make(yield* cryptoService.randomUUIDv7)
-    const proposalTransitionId = GovernedActionTransitionId.make(
-      yield* cryptoService.randomUUIDv7
+    const actionId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(GovernedActionId.make))
+    const proposalTransitionId = yield* cryptoService.randomUUIDv7.pipe(
+      Effect.map(GovernedActionTransitionId.make)
     )
-    const proposalAuditId = DomainEventId.make(yield* cryptoService.randomUUIDv7)
+    const proposalAuditId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(DomainEventId.make))
     const evidence: GovernedActionEvidenceSet = []
     const evidenceSetDigest = yield* digestGovernedActionEvidenceSet(evidence).pipe(
       Effect.provideService(Crypto.Crypto, cryptoService)

@@ -601,13 +601,11 @@ const entityIdFor = Effect.fn("NormalizedPluginPageMaterialization.entityIdFor")
   vendorImmutableId: string,
   eventId: string
 ) {
-  return EntityId.make(
-    yield* stableUuid(
-      cryptoService,
-      materializationKey(scope, "entity", vendorImmutableId),
-      eventId
-    )
-  )
+  return yield* stableUuid(
+    cryptoService,
+    materializationKey(scope, "entity", vendorImmutableId),
+    eventId
+  ).pipe(Effect.map(EntityId.make))
 })
 
 const nodeIdFor = Effect.fn("NormalizedPluginPageMaterialization.nodeIdFor")(function*(
@@ -616,8 +614,8 @@ const nodeIdFor = Effect.fn("NormalizedPluginPageMaterialization.nodeIdFor")(fun
   vendorImmutableId: string,
   eventId: string
 ) {
-  return GraphNodeId.make(
-    yield* stableUuid(cryptoService, materializationKey(scope, "entity-node", vendorImmutableId), eventId)
+  return yield* stableUuid(cryptoService, materializationKey(scope, "entity-node", vendorImmutableId), eventId).pipe(
+    Effect.map(GraphNodeId.make)
   )
 })
 
@@ -627,13 +625,11 @@ const releaseIdFor = Effect.fn("NormalizedPluginPageMaterialization.releaseIdFor
   vendorImmutableId: string,
   eventId: string
 ) {
-  return ReleaseId.make(
-    yield* stableUuid(
-      cryptoService,
-      materializationKey(scope, "release", vendorImmutableId),
-      eventId
-    )
-  )
+  return yield* stableUuid(
+    cryptoService,
+    materializationKey(scope, "release", vendorImmutableId),
+    eventId
+  ).pipe(Effect.map(ReleaseId.make))
 })
 
 const releaseNodeIdFor = Effect.fn("NormalizedPluginPageMaterialization.releaseNodeIdFor")(function*(
@@ -642,13 +638,11 @@ const releaseNodeIdFor = Effect.fn("NormalizedPluginPageMaterialization.releaseN
   vendorImmutableId: string,
   eventId: string
 ) {
-  return GraphNodeId.make(
-    yield* stableUuid(
-      cryptoService,
-      materializationKey(scope, "release-node", vendorImmutableId),
-      eventId
-    )
-  )
+  return yield* stableUuid(
+    cryptoService,
+    materializationKey(scope, "release-node", vendorImmutableId),
+    eventId
+  ).pipe(Effect.map(GraphNodeId.make))
 })
 
 const sourceRevision = (
@@ -982,13 +976,11 @@ const reconcileTimeEntryContributor = Effect.fn(
         person.success.person.isActive &&
         assignment.actor.personId === person.success.person.personId)
     ) continue
-    const providerManagedAssignmentId = RoleAssignmentId.make(
-      yield* stableUuid(
-        cryptoService,
-        materializationKey(scope, "role-assignment", `${entityId}:contributor:${assignment.actor.personId}`),
-        eventId
-      )
-    )
+    const providerManagedAssignmentId = yield* stableUuid(
+      cryptoService,
+      materializationKey(scope, "role-assignment", `${entityId}:contributor:${assignment.actor.personId}`),
+      eventId
+    ).pipe(Effect.map(RoleAssignmentId.make))
     if (assignment.assignmentId !== providerManagedAssignmentId) continue
     const updated = yield* persistence.people.updateRoleAssignment(
       scope.workspaceId,
@@ -1006,13 +998,11 @@ const reconcileTimeEntryContributor = Effect.fn(
     roleAssignments.set(updated.assignment.assignmentId, updated)
   }
   if (Result.isFailure(person) || !person.success.person.isActive) return
-  const assignmentId = RoleAssignmentId.make(
-    yield* stableUuid(
-      cryptoService,
-      materializationKey(scope, "role-assignment", `${entityId}:contributor:${person.success.person.personId}`),
-      eventId
-    )
-  )
+  const assignmentId = yield* stableUuid(
+    cryptoService,
+    materializationKey(scope, "role-assignment", `${entityId}:contributor:${person.success.person.personId}`),
+    eventId
+  ).pipe(Effect.map(RoleAssignmentId.make))
   const existingAssignment = yield* persistence.people.getRoleAssignment(scope.workspaceId, assignmentId).pipe(
     Effect.result
   )
@@ -1372,13 +1362,11 @@ const materializePerson = Effect.fn("NormalizedPluginPageMaterialization.upsertP
   }
   const personId = Result.isSuccess(existing)
     ? existing.success.person.personId
-    : PersonId.make(
-      yield* stableUuid(
-        cryptoService,
-        materializationKey(scope, "person", event.vendorPersonId),
-        event.eventId
-      )
-    )
+    : yield* stableUuid(
+      cryptoService,
+      materializationKey(scope, "person", event.vendorPersonId),
+      event.eventId
+    ).pipe(Effect.map(PersonId.make))
   const avatar = event.avatarUrl !== null && event.avatarUrl.toString().length <= 500
     ? { _tag: "reference", reference: event.avatarUrl.toString() }
     : { _tag: "initials", text: derivePersonInitials(event.displayName) }
@@ -1471,20 +1459,16 @@ const materializeEvidence = Effect.fn("NormalizedPluginPageMaterialization.appen
   const subjectKind = canonicalKind(event.subject.entityType)
   if (subjectKind === null) return yield* malformed("normalized-evidence-subject-unsupported", event.eventId)
   const nodeId = yield* nodeIdFor(cryptoService, scope, event.subject.vendorImmutableId, event.eventId)
-  const evidenceId = EvidenceId.make(
-    yield* stableUuid(
-      cryptoService,
-      materializationKey(scope, "evidence", event.evidenceId),
-      event.eventId
-    )
-  )
-  const evidenceClaimId = EvidenceClaimId.make(
-    yield* stableUuid(
-      cryptoService,
-      materializationKey(scope, "evidence-claim", event.evidenceId),
-      event.eventId
-    )
-  )
+  const evidenceId = yield* stableUuid(
+    cryptoService,
+    materializationKey(scope, "evidence", event.evidenceId),
+    event.eventId
+  ).pipe(Effect.map(EvidenceId.make))
+  const evidenceClaimId = yield* stableUuid(
+    cryptoService,
+    materializationKey(scope, "evidence-claim", event.evidenceId),
+    event.eventId
+  ).pipe(Effect.map(EvidenceClaimId.make))
   const decodedData = Schema.decodeUnknownResult(EvidenceData)(event.data)
   const predicate = Result.isSuccess(decodedData) && decodedData.success.predicate !== undefined
     ? decodedData.success.predicate
@@ -1639,13 +1623,11 @@ const materializeRelationship = Effect.fn(
   const relationshipScope: DeliveryRelationship["scope"] = source.releaseId !== null
     ? { _tag: "release", releaseId: source.releaseId }
     : null
-  const relationshipId = RelationshipId.make(
-    yield* stableUuid(
-      cryptoService,
-      materializationKey(scope, "relationship", event.relationshipId),
-      event.eventId
-    )
-  )
+  const relationshipId = yield* stableUuid(
+    cryptoService,
+    materializationKey(scope, "relationship", event.relationshipId),
+    event.eventId
+  ).pipe(Effect.map(RelationshipId.make))
   const existing = yield* persistence.deliveryGraph.read(scope.workspaceId, {
     _tag: "relationship",
     relationshipId,
@@ -1757,17 +1739,16 @@ const retireMissingJiraReleaseContainments = Effect.fn(
     if (neighborhood.value.truncated) {
       return yield* malformed("normalized-jira-containment-neighborhood-truncated", issue.eventId)
     }
-    const currentRelationshipIds = new Set(
-      yield* Effect.forEach(
-        acceptedEvents.filter((event) => isReleaseContainmentForIssue(event, issue)),
-        ({ relationshipId }) =>
-          stableUuid(
-            cryptoService,
-            materializationKey(scope, "relationship", relationshipId),
-            issue.eventId
-          ).pipe(Effect.map(RelationshipId.make))
-      )
+    const currentRelationshipIdList = yield* Effect.forEach(
+      acceptedEvents.filter((event) => isReleaseContainmentForIssue(event, issue)),
+      ({ relationshipId }) =>
+        stableUuid(
+          cryptoService,
+          materializationKey(scope, "relationship", relationshipId),
+          issue.eventId
+        ).pipe(Effect.map(RelationshipId.make))
     )
+    const currentRelationshipIds = new Set(currentRelationshipIdList)
     const removed = neighborhood.value.relationships.filter(
       (relationship) =>
         relationship.kind === "contains" &&
@@ -1947,25 +1928,24 @@ export const materializeNormalizedPluginPage = Effect.fn(
       ) return []
       return [{ event, vendorPersonId: VendorImmutableId.make(attributes.success.userId) }]
     })
-    const persistedInactivePersonIds = new Set(
-      yield* Effect.filter(
-        [...new Set(roleBackfillCandidates.map(({ vendorPersonId }) => vendorPersonId))].filter(
-          (vendorPersonId) => !acceptedPersonIds.has(vendorPersonId)
-        ),
-        (vendorPersonId) =>
-          Effect.gen(function*() {
-            const person = yield* persistence.people.findPersonBySourceIdentity(scope.workspaceId, {
-              pluginConnectionId: scope.pluginConnectionId,
-              providerId: scope.providerId,
-              vendorPersonId
-            }).pipe(Effect.result)
-            if (Result.isSuccess(person)) return !person.success.person.isActive
-            if (person.failure._tag === "RecordNotFoundError") return false
-            return yield* person.failure
-          }),
-        { concurrency: 1 }
-      )
+    const persistedInactivePersonIdList = yield* Effect.filter(
+      [...new Set(roleBackfillCandidates.map(({ vendorPersonId }) => vendorPersonId))].filter(
+        (vendorPersonId) => !acceptedPersonIds.has(vendorPersonId)
+      ),
+      (vendorPersonId) =>
+        Effect.gen(function*() {
+          const person = yield* persistence.people.findPersonBySourceIdentity(scope.workspaceId, {
+            pluginConnectionId: scope.pluginConnectionId,
+            providerId: scope.providerId,
+            vendorPersonId
+          }).pipe(Effect.result)
+          if (Result.isSuccess(person)) return !person.success.person.isActive
+          if (person.failure._tag === "RecordNotFoundError") return false
+          return yield* person.failure
+        }),
+      { concurrency: 1 }
     )
+    const persistedInactivePersonIds = new Set(persistedInactivePersonIdList)
     const roleBackfillEntityEvents = roleBackfillCandidates.filter(
       ({ vendorPersonId }) => acceptedPersonIds.has(vendorPersonId) || persistedInactivePersonIds.has(vendorPersonId)
     ).map(({ event }) => event)
