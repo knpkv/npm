@@ -312,7 +312,8 @@ export const makeGovernedActionExecutionProviderOutcomeFolder = Effect.gen(funct
     if (commandDigest !== row.expectedCommandDigest) return yield* storeError(operation, "invalid-record")
     const command = outcomeCommand(decoded, record, row.observedAt)
 
-    const foldedAt = DateTime.makeUnsafe(yield* clock.currentTimeMillis)
+    const foldedAtMillis = yield* clock.currentTimeMillis
+    const foldedAt = DateTime.makeUnsafe(foldedAtMillis)
     if (DateTime.Order(foldedAt, row.receivedAt) < 0) return yield* storeError(operation, "conflict")
     const commit = yield* Schema.decodeUnknownEffect(Schema.toType(GovernedActionCommitInput))({
       envelope: record.envelope,

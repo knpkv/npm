@@ -70,7 +70,8 @@ const makeDiffContentCacheRepository = Effect.gen(function*() {
     workspaceId: WorkspaceId,
     digest: ContentBlobDigest
   ) {
-    const requestedAt = Schema.encodeSync(UtcTimestamp)(yield* DateTime.now)
+    const now = yield* DateTime.now
+    const requestedAt = Schema.encodeSync(UtcTimestamp)(now)
     yield* sql`INSERT INTO diff_content_cache_cleanup (
         workspace_id, content_digest, requested_at
       )
@@ -120,7 +121,8 @@ const makeDiffContentCacheRepository = Effect.gen(function*() {
       workspaceId: WorkspaceId,
       digest: ContentBlobDigest
     ) {
-      const requestedAt = Schema.encodeSync(UtcTimestamp)(yield* DateTime.now)
+      const now = yield* DateTime.now
+      const requestedAt = Schema.encodeSync(UtcTimestamp)(now)
       yield* sql`UPDATE diff_content_cache_cleanup
         SET requested_at = ${requestedAt},
             attempt_count = attempt_count + 1

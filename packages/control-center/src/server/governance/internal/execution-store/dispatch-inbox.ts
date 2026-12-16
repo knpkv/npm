@@ -172,7 +172,8 @@ export const makeGovernedActionExecutionDispatchInbox = Effect.gen(function*() {
     const persisted = yield* transaction.transact(
       `governed-action.execution-persist-${input.operation}`,
       Effect.gen(function*() {
-        const now = DateTime.makeUnsafe(yield* clock.currentTimeMillis)
+        const nowMillis = yield* clock.currentTimeMillis
+        const now = DateTime.makeUnsafe(nowMillis)
         const lease = yield* readLease(permitTokenDigest, input.operation)
         const existing = yield* readExisting(permitTokenDigest, input.operation)
         if (existing !== undefined) {

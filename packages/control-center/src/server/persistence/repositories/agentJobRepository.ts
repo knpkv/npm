@@ -1322,9 +1322,8 @@ const makeAgentJobRepository = Effect.gen(function*() {
         "agent-review-original-result-schema-invalid"
       )
     }
-    const report = Schema.decodeUnknownResult(
-      PrReviewReport
-    )(yield* decodeEventPayload(request.workspaceId, row.success))
+    const reportPayload = yield* decodeEventPayload(request.workspaceId, row.success)
+    const report = Schema.decodeUnknownResult(PrReviewReport)(reportPayload)
     if (Result.isFailure(report)) {
       return yield* persistedRecordError(
         request.workspaceId,
@@ -1753,13 +1752,10 @@ const makeAgentJobRepository = Effect.gen(function*() {
                 task: request.task,
                 taskContext: yield* encodePayload(AgentJobTask, request.task)
               }
-              : yield* fitPrReviewTask(
-                request,
-                yield* reviewContextSnapshot(
-                  request.workspaceId,
-                  thread.value.threadId
-                )
-              )
+              : yield* reviewContextSnapshot(
+                request.workspaceId,
+                thread.value.threadId
+              ).pipe(Effect.flatMap((snapshot) => fitPrReviewTask(request, snapshot)))
             const { task, taskContext } = fitted
             yield* sql`INSERT INTO agent_jobs (
           workspace_id, job_id, thread_id, release_id, provider_id, model, access, prompt,
@@ -1966,7 +1962,8 @@ const makeAgentJobRepository = Effect.gen(function*() {
       jobId: typeof JobId.Type
     ) =>
       Effect.gen(function*() {
-        const observedAt = encodeTimestamp(yield* DateTime.now)
+        const now = yield* DateTime.now
+        const observedAt = encodeTimestamp(now)
         const rows = yield* sql<SqlRow>`SELECT COUNT(*) AS active
         FROM agent_jobs job
         JOIN agent_job_leases lease
@@ -2887,10 +2884,8 @@ const makeAgentJobRepository = Effect.gen(function*() {
         )
         const job = yield* getJob(workspaceId, jobId)
         if (job.task._tag !== "pr-review") continue
-        const digest = yield* cryptoService.digest(
-          "SHA-256",
-          yield* bytesFromText(`${providerId}:${jobId}:${String(attemptSequence)}`)
-        ).pipe(
+        const attemptBytes = yield* bytesFromText(`${providerId}:${jobId}:${String(attemptSequence)}`)
+        const digest = yield* cryptoService.digest("SHA-256", attemptBytes).pipe(
           Effect.mapError(() => new PersistenceOperationError({ operation: "agent-job.running-review-attempt-id" }))
         )
         const attempt = Schema.decodeUnknownResult(RunningPrReviewAttempt)({

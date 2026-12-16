@@ -31,7 +31,8 @@ export const makeGovernedActionRecoveryCandidates = Effect.fn(
   const clock = yield* Clock.Clock
 
   const list = Effect.fn("GovernedActionRecoveryCandidates.list")(function*() {
-    const observedAt = DateTime.makeUnsafe(yield* clock.currentTimeMillis)
+    const observedAtMillis = yield* clock.currentTimeMillis
+    const observedAt = DateTime.makeUnsafe(observedAtMillis)
     const rendered = renderGovernedActionRecoveryQuery({
       limit: RECOVERY_CANDIDATE_LIMIT,
       observedAt: DateTime.formatIso(observedAt),

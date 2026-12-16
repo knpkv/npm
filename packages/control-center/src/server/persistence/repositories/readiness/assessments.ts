@@ -427,7 +427,8 @@ export const makeReadinessAssessments = Effect.gen(function*() {
         })
         if (count === 0) return
       } else {
-        const now = encodeTimestamp(yield* DateTime.now)
+        const nowValue = yield* DateTime.now
+        const now = encodeTimestamp(nowValue)
         yield* sql`DELETE FROM readiness_environment_queue
           WHERE workspace_id = ${assessment.candidate.workspaceId}
             AND release_id = ${assessment.candidate.scope.releaseId}
@@ -462,7 +463,8 @@ export const makeReadinessAssessments = Effect.gen(function*() {
         })
         if (count === 0) return
       } else {
-        const now = encodeTimestamp(yield* DateTime.now)
+        const nowValue = yield* DateTime.now
+        const now = encodeTimestamp(nowValue)
         yield* sql`DELETE FROM readiness_release_queue
           WHERE workspace_id = ${assessment.candidate.workspaceId}
             AND release_id = ${assessment.candidate.scope.releaseId}

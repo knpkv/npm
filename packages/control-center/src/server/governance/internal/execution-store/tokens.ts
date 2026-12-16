@@ -129,7 +129,7 @@ export const issueGovernedActionPreparationToken = Effect.fn(
     token: yield* Schema.decodeUnknownEffect(GovernedActionPreparationToken)(encoded).pipe(
       Effect.mapError(() => new GovernedActionExecutionTokenError({ operation: "issue" }))
     ),
-    digest: GovernedActionPreparationTokenDigest.make(yield* digestBytes(PREPARATION_DOMAIN, bytes))
+    digest: yield* digestBytes(PREPARATION_DOMAIN, bytes).pipe(Effect.map(GovernedActionPreparationTokenDigest.make))
   }
 })
 
@@ -146,7 +146,7 @@ export const issueGovernedActionPermitToken = Effect.fn(
     token: yield* Schema.decodeUnknownEffect(GovernedActionPermitToken)(encoded).pipe(
       Effect.mapError(() => new GovernedActionExecutionTokenError({ operation: "issue" }))
     ),
-    digest: GovernedActionPermitTokenDigest.make(yield* digestBytes(PERMIT_DOMAIN, bytes))
+    digest: yield* digestBytes(PERMIT_DOMAIN, bytes).pipe(Effect.map(GovernedActionPermitTokenDigest.make))
   }
 })
 
@@ -163,7 +163,7 @@ export const issueGovernedActionRecoveryToken = Effect.fn(
     token: yield* Schema.decodeUnknownEffect(GovernedActionRecoveryToken)(encoded).pipe(
       Effect.mapError(() => new GovernedActionExecutionTokenError({ operation: "issue" }))
     ),
-    digest: GovernedActionRecoveryTokenDigest.make(yield* digestBytes(RECOVERY_DOMAIN, bytes))
+    digest: yield* digestBytes(RECOVERY_DOMAIN, bytes).pipe(Effect.map(GovernedActionRecoveryTokenDigest.make))
   }
 })
 

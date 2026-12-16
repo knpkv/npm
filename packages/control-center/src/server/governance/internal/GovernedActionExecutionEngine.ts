@@ -163,7 +163,8 @@ const makeGovernedActionExecutionEngine = Effect.gen(function*() {
         if (deadlineMillis >= DateTime.toEpochMillis(begun.leaseExpiresAt)) {
           return yield* new GovernedActionExecutionInputError()
         }
-        const remainingMillis = deadlineMillis - DateTime.toEpochMillis(yield* DateTime.now)
+        const dispatchStartedAt = yield* DateTime.now
+        const remainingMillis = deadlineMillis - DateTime.toEpochMillis(dispatchStartedAt)
         if (remainingMillis <= 0) {
           const failedAt = yield* DateTime.now
           const state = yield* store.recordUnknown({
@@ -220,8 +221,9 @@ const makeGovernedActionExecutionEngine = Effect.gen(function*() {
       (lease) =>
         Effect.gen(function*() {
           const executor = Context.get(lease.context, AuthorizedPluginExecutor)
+          const reconcileStartedAt = yield* DateTime.now
           const remainingMillis = DateTime.toEpochMillis(recovery.reconciliationDeadline) -
-            DateTime.toEpochMillis(yield* DateTime.now)
+            DateTime.toEpochMillis(reconcileStartedAt)
           if (remainingMillis <= 0) return yield* new GovernedActionReconciliationDeadlineExceeded()
           const result = yield* executor.reconcile(recovery.request).pipe(
             Effect.timeoutOrElse({

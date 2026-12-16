@@ -492,7 +492,8 @@ const makeRetentionRepository: Effect.Effect<
             })
         )
       )
-      const completedAt = Schema.encodeSync(UtcTimestamp)(yield* DateTime.now)
+      const completedAtValue = yield* DateTime.now
+      const completedAt = Schema.encodeSync(UtcTimestamp)(completedAtValue)
       const cutoffAt = Schema.encodeSync(UtcTimestamp)(
         DateTime.subtract(DateTime.makeUnsafe(completedAt), {
           days: settings.settings.retention.sandboxArtifactDays
@@ -505,18 +506,17 @@ const makeRetentionRepository: Effect.Effect<
             let remaining = removedCount
             do {
               const chunk = Math.min(remaining, SANDBOX_ARTIFACT_BATCH_LIMIT)
-              runs.push(
-                yield* recordRun(
-                  workspaceId,
-                  "sandbox-artifact",
-                  settings.policyRevision,
-                  cutoffAt,
-                  SANDBOX_ARTIFACT_BATCH_LIMIT,
-                  chunk,
-                  chunk,
-                  completedAt
-                )
+              const run = yield* recordRun(
+                workspaceId,
+                "sandbox-artifact",
+                settings.policyRevision,
+                cutoffAt,
+                SANDBOX_ARTIFACT_BATCH_LIMIT,
+                chunk,
+                chunk,
+                completedAt
               )
+              runs.push(run)
               remaining -= chunk
             } while (remaining > 0)
             return runs
@@ -528,7 +528,8 @@ const makeRetentionRepository: Effect.Effect<
       const settings = yield* workspaceSettings
         .get(workspaceId)
         .pipe(Effect.mapError(() => new PersistenceOperationError({ operation: "retention.workspace-settings" })))
-      const completedAt = Schema.encodeSync(UtcTimestamp)(yield* DateTime.now)
+      const completedAtValue = yield* DateTime.now
+      const completedAt = Schema.encodeSync(UtcTimestamp)(completedAtValue)
       const now = DateTime.makeUnsafe(completedAt)
       const auditCutoff = Schema.encodeSync(UtcTimestamp)(
         DateTime.subtract(now, { days: settings.settings.retention.auditDays })
@@ -539,12 +540,18 @@ const makeRetentionRepository: Effect.Effect<
       const agentCutoff = Schema.encodeSync(UtcTimestamp)(
         DateTime.subtract(now, { days: settings.settings.retention.agentActivityDays })
       )
+      const auditRun = yield* sweepAuditReplay(workspaceId, settings.policyRevision, auditCutoff, completedAt)
+      const contentRun = yield* sweepReproducibleContent(
+        workspaceId,
+        settings.policyRevision,
+        contentCutoff,
+        completedAt
+      )
+      const evidenceRun = yield* sweepEvidence(workspaceId, settings.policyRevision, completedAt)
+      const sandboxRun = yield* sweepSandboxArtifacts(workspaceId, settings.policyRevision, completedAt)
+      const agentRun = yield* sweepAgentContent(workspaceId, settings.policyRevision, agentCutoff, completedAt)
       const runs = new Array<RetentionCleanupRun>()
-      runs.push(yield* sweepAuditReplay(workspaceId, settings.policyRevision, auditCutoff, completedAt))
-      runs.push(yield* sweepReproducibleContent(workspaceId, settings.policyRevision, contentCutoff, completedAt))
-      runs.push(yield* sweepEvidence(workspaceId, settings.policyRevision, completedAt))
-      runs.push(yield* sweepSandboxArtifacts(workspaceId, settings.policyRevision, completedAt))
-      runs.push(yield* sweepAgentContent(workspaceId, settings.policyRevision, agentCutoff, completedAt))
+      runs.push(auditRun, contentRun, evidenceRun, sandboxRun, agentRun)
       return runs
     })
   }

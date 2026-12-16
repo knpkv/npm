@@ -22,7 +22,8 @@ export const makeGovernedActionExecutionRecordUnknown = Effect.gen(function*() {
     const outcome = yield* Schema.decodeUnknownEffect(Schema.toType(GovernedActionUnknownOutcome))(
       input.outcome
     ).pipe(Effect.mapError(invalidOutcome))
-    const receivedAt = DateTime.makeUnsafe(yield* clock.currentTimeMillis)
+    const receivedAtMillis = yield* clock.currentTimeMillis
+    const receivedAt = DateTime.makeUnsafe(receivedAtMillis)
     return yield* inbox.recordOutcome({
       operation: "record-unknown",
       outcome,

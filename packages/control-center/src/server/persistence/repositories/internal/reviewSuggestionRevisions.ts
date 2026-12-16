@@ -166,9 +166,8 @@ export const makeReviewSuggestionRevisionOperations = <
     const bytes = yield* bytesFromText(
       `${REVISION_ID_NAMESPACE}\u0000${jobId}\u0000${suggestionId}\u0000${String(sequence)}`
     )
-    return yield* Schema.decodeUnknownEffect(PrReviewSuggestionRevisionId)(
-      yield* digestBytes(bytes)
-    ).pipe(
+    const digest = yield* digestBytes(bytes)
+    return yield* Schema.decodeUnknownEffect(PrReviewSuggestionRevisionId)(digest).pipe(
       Effect.mapError(() => operationFailure("agent-job.review-revision-id"))
     )
   })
@@ -470,13 +469,12 @@ export const makeReviewSuggestionRevisionOperations = <
       before > 1 &&
       (candidates.at(-1)?.sequence ?? before) > 1
     ) {
-      candidates.push(
-        yield* originalRevision(
-          request.workspaceId,
-          request.jobId,
-          request.suggestionId
-        )
+      const original = yield* originalRevision(
+        request.workspaceId,
+        request.jobId,
+        request.suggestionId
       )
+      candidates.push(original)
     }
     const revisions = candidates.slice(0, request.limit)
     const hasMore = candidates.length > request.limit

@@ -45,11 +45,12 @@ export const makeGovernedActionTransaction = Effect.gen(function*() {
   ) {
     const diagnostic = governedActionQuarantineDiagnostic(malformed.error)
     if (diagnostic !== null) {
+      const observedAtMillis = yield* clock.currentTimeMillis
       yield* quarantineRow({
         workspaceId: malformed.error.workspaceId,
         ...diagnostic,
         recordKey: malformed.error.recordKey,
-        observedAt: DateTime.makeUnsafe(yield* clock.currentTimeMillis),
+        observedAt: DateTime.makeUnsafe(observedAtMillis),
         row: malformed.row
       })
     }
