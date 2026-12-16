@@ -1,10 +1,11 @@
 import { describe, expect, it } from "@effect/vitest"
 import { AppId } from "@knpkv/hub-app"
-import { Effect, FileSystem, Option, Path, Schema } from "effect"
+import { Effect, Fiber, FileSystem, Option, Path, Schema } from "effect"
 import type { HttpClientRequest } from "effect/http"
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http"
+import { TestClock } from "effect/testing"
 import { cliTokenHeader } from "../src/apps/cli-token.js"
-import { makeHubClient } from "../src/apps/cli.js"
+import { HubNotRunning, makeHubClient } from "../src/apps/cli.js"
 
 // The real `makeHubClient`, run over a scripted HttpClient and an in-memory token file: the CLI's only
 // client of the hub's loopback listener, which the AppsCli tests replace with a stub.
@@ -20,12 +21,15 @@ interface Sent {
 }
 
 /** The hub's side, scripted per test: the answer to each request, and what the client sent. */
-const scriptedHub = (answer: (request: HttpClientRequest.HttpClientRequest) => Response | "unreachable") => {
+const scriptedHub = (
+  answer: (request: HttpClientRequest.HttpClientRequest) => Response | "unreachable" | "hangs"
+) => {
   const sent: Array<Sent> = []
   const client = HttpClient.make((request) =>
     Effect.gen(function*() {
       sent.push({ method: request.method, url: request.url, token: request.headers[cliTokenHeader] })
       const reply = answer(request)
+      if (reply === "hangs") return yield* Effect.never
       if (reply === "unreachable") {
         return yield* new HttpClientError.HttpClientError({
           reason: new HttpClientError.TransportError({ request, description: "connection refused" })
@@ -62,6 +66,13 @@ const client = (options: {
     Effect.provideService(FileSystem.FileSystem, options.files)
   )
 
+const appsRequest: Sent = { method: "GET", url: "http://127.0.0.1:4180/v1/apps", token: "start-token" }
+const restartRequest: Sent = {
+  method: "POST",
+  url: "http://127.0.0.1:4180/v1/apps/notes/restart",
+  token: "start-token"
+}
+
 const statesBody = {
   contract: 1,
   apps: [{ _tag: "Unavailable", id: "notes", manifest: null, reason: "not_running", detail: "stopped" }]
@@ -83,36 +94,42 @@ describe("makeHubClient", () => {
           detail: "stopped"
         }]))
         expect(files.read).toEqual(["/state/cli/token"])
-        expect(http.sent).toEqual([{ method: "GET", url: "http://127.0.0.1:4180/v1/apps", token: "start-token" }])
+        expect(http.sent).toEqual([appsRequest])
       }))
 
-    it.effect("reports no states when the hub is unreachable, answers non-JSON, or never wrote a token", () =>
+    it.effect("reports no states when the hub is unreachable, answers an error, non-JSON or an unknown app", () =>
       Effect.gen(function*() {
-        const unreachable = yield* client({
-          url: hub,
-          http: scriptedHub(() => "unreachable").client,
-          files: tokenFile("start-token").fileSystem
-        })
-        expect(yield* unreachable.states).toEqual(Option.none())
+        const answers: ReadonlyArray<Response | "unreachable"> = [
+          "unreachable",
+          Response.json({ error: "unauthorized" }, { status: 401 }),
+          new Response("<html>login</html>", { status: 200 }),
+          Response.json({ contract: 1, apps: [{ _tag: "Bogus" }] })
+        ]
+        for (const answer of answers) {
+          const http = scriptedHub(() => answer)
+          const hubClient = yield* client({ url: hub, http: http.client, files: tokenFile("start-token").fileSystem })
+          expect(yield* hubClient.states).toEqual(Option.none())
+          // The request went out: none comes from the answer, not from a request never sent.
+          expect(http.sent).toEqual([appsRequest])
+        }
+      }))
 
-        const notJson = yield* client({
-          url: hub,
-          http: scriptedHub(() => new Response("<html>login</html>", { status: 200 })).client,
-          files: tokenFile("start-token").fileSystem
-        })
-        expect(yield* notJson.states).toEqual(Option.none())
+    it.effect("reports no states when the hub never answers within 5 s", () =>
+      Effect.gen(function*() {
+        const http = scriptedHub(() => "hangs")
+        const hubClient = yield* client({ url: hub, http: http.client, files: tokenFile("start-token").fileSystem })
+        const fiber = yield* Effect.forkChild(hubClient.states)
+        yield* TestClock.adjust("5 seconds")
+        expect(yield* Fiber.join(fiber)).toEqual(Option.none())
+        expect(http.sent).toEqual([appsRequest])
+      }))
 
-        const unknownTag = yield* client({
-          url: hub,
-          http: scriptedHub(() => Response.json({ contract: 1, apps: [{ _tag: "Bogus" }] })).client,
-          files: tokenFile("start-token").fileSystem
-        })
-        expect(yield* unknownTag.states).toEqual(Option.none())
-
-        const noTokenHttp = scriptedHub(() => Response.json(statesBody))
-        const noToken = yield* client({ url: hub, http: noTokenHttp.client, files: tokenFile(null).fileSystem })
-        expect(yield* noToken.states).toEqual(Option.none())
-        expect(noTokenHttp.sent).toEqual([])
+    it.effect("sends nothing and reports no states when the hub never wrote a token", () =>
+      Effect.gen(function*() {
+        const http = scriptedHub(() => Response.json(statesBody))
+        const hubClient = yield* client({ url: hub, http: http.client, files: tokenFile(null).fileSystem })
+        expect(yield* hubClient.states).toEqual(Option.none())
+        expect(http.sent).toEqual([])
       }))
 
     it.effect("asks nothing when no hub port is configured", () =>
@@ -120,8 +137,7 @@ describe("makeHubClient", () => {
         const http = scriptedHub(() => Response.json(statesBody))
         const hubClient = yield* client({ url: null, http: http.client, files: tokenFile("start-token").fileSystem })
         expect(yield* hubClient.states).toEqual(Option.none())
-        const restarted = yield* Effect.flip(hubClient.restart(app))
-        expect(restarted._tag).toBe("HubNotRunning")
+        expect(yield* Effect.flip(hubClient.restart(app))).toBeInstanceOf(HubNotRunning)
         expect(http.sent).toEqual([])
       }))
 
@@ -130,36 +146,24 @@ describe("makeHubClient", () => {
         const restarted = scriptedHub(() => new Response(null, { status: 202 }))
         const accepted = yield* client({ url: hub, http: restarted.client, files: tokenFile("start-token").fileSystem })
         expect(yield* accepted.restart(app)).toBe(true)
-        expect(restarted.sent).toEqual([{
-          method: "POST",
-          url: "http://127.0.0.1:4180/v1/apps/notes/restart",
-          token: "start-token"
-        }])
+        expect(restarted.sent).toEqual([restartRequest])
 
-        const missing = yield* client({
-          url: hub,
-          http: scriptedHub(() => new Response(null, { status: 404 })).client,
-          files: tokenFile("start-token").fileSystem
-        })
-        expect(yield* missing.restart(app)).toBe(false)
+        const missing = scriptedHub(() => new Response(null, { status: 404 }))
+        const notRunning = yield* client({ url: hub, http: missing.client, files: tokenFile("start-token").fileSystem })
+        expect(yield* notRunning.restart(app)).toBe(false)
+        expect(missing.sent).toEqual([restartRequest])
 
-        const refused = yield* client({
-          url: hub,
-          http: scriptedHub(() => new Response(null, { status: 401 })).client,
-          files: tokenFile("start-token").fileSystem
-        })
-        expect((yield* Effect.flip(refused.restart(app)))._tag).toBe("HubNotRunning")
-
-        const unreachable = yield* client({
-          url: hub,
-          http: scriptedHub(() => "unreachable").client,
-          files: tokenFile("start-token").fileSystem
-        })
-        expect((yield* Effect.flip(unreachable.restart(app)))._tag).toBe("HubNotRunning")
+        const refusals: ReadonlyArray<Response | "unreachable"> = [new Response(null, { status: 401 }), "unreachable"]
+        for (const answer of refusals) {
+          const http = scriptedHub(() => answer)
+          const hubClient = yield* client({ url: hub, http: http.client, files: tokenFile("start-token").fileSystem })
+          expect(yield* Effect.flip(hubClient.restart(app))).toBeInstanceOf(HubNotRunning)
+          expect(http.sent).toEqual([restartRequest])
+        }
 
         const noToken = scriptedHub(() => new Response(null, { status: 202 }))
         const tokenless = yield* client({ url: hub, http: noToken.client, files: tokenFile(null).fileSystem })
-        expect((yield* Effect.flip(tokenless.restart(app)))._tag).toBe("HubNotRunning")
+        expect(yield* Effect.flip(tokenless.restart(app))).toBeInstanceOf(HubNotRunning)
         expect(noToken.sent).toEqual([])
       }))
   })
