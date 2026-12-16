@@ -63,7 +63,8 @@ const csrfDomain = new TextEncoder().encode("herdr-hub session csrf v1:")
 export const csrfFor = Effect.fn("PersonSessions.csrfFor")(function*(token: string) {
   const cryptoService = yield* Crypto.Crypto
   const bytes = new Uint8Array([...csrfDomain, ...new TextEncoder().encode(token)])
-  return Redacted.make(Hex.encode(yield* cryptoService.digest("SHA-256", bytes)))
+  const digest = yield* cryptoService.digest("SHA-256", bytes)
+  return Redacted.make(Hex.encode(digest))
 })
 
 /** Whether `csrf` goes with the session `token`, compared in constant time. */

@@ -1965,7 +1965,8 @@ export const makeRunner = Effect.fn("HostRunner.make")(function*(
 ): Effect.fn.Return<Runner> {
   const scope = yield* Scope.make()
   const serial = yield* Semaphore.make(1)
-  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>())
+  const runnerContext = yield* Effect.context<never>()
+  const runPromise = Effect.runPromiseWith(runnerContext)
   let accepting = true
 
   const enqueue = (jobId: string): Promise<boolean> => {

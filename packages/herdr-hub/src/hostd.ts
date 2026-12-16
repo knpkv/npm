@@ -157,13 +157,15 @@ const hostdProgram = Effect.fn("Hostd.program")(function*(options: HostdProgramO
       Effect.mapError(() => new FleetValidationError({ detail: "sandboxPool must decode as a pool contract" }))
     )
   // The pool itself, as config.sandboxPool.mode says: null when absent or off. Its sweep runs for hostd's life.
+  const nukeBinary = yield* Config.option(Config.String("AWS_NUKE"))
+  const httpContext = yield* Layer.build(FetchHttpClient.layer)
   const sandboxes = yield* makeSandboxPoolFromConfig({
     sandboxPool: config.sandboxPool,
     stateDirectory: config.stateDirectory,
-    nukeBinary: Option.getOrUndefined(yield* Config.option(Config.String("AWS_NUKE"))),
+    nukeBinary: Option.getOrUndefined(nukeBinary),
     onPending: options.onAwsSignInPending ??
       ((pendingFile) => Console.log(`hostd: an AWS sign-in is waiting; its URL is in ${pendingFile}`))
-  }).pipe(Effect.provideContext(yield* Layer.build(FetchHttpClient.layer)))
+  }).pipe(Effect.provideContext(httpContext))
   if (sandboxes !== null) {
     yield* Console.log(`hostd: sandbox pool ${sandboxes.mode}`)
     const unserved = sandboxesHostWarning(config.host, sandboxesHost)
@@ -189,7 +191,8 @@ const hostdProgram = Effect.fn("Hostd.program")(function*(options: HostdProgramO
     store
   })
   yield* copyTaskWorkRegistration(operations.listAgents, service)
-  const directory = paths.dirname(yield* paths.fromFileUrl(new URL(import.meta.url)))
+  const modulePath = yield* paths.fromFileUrl(new URL(import.meta.url))
+  const directory = paths.dirname(modulePath)
   const assets = yield* loadUiAssets(directory)
   const relay = { directory: paths.join(config.stateDirectory, "relay") }
   // Installed apps are read from this computer's apps.json (HERDR_HUB_CONFIG, else the OS default) and run as

@@ -145,7 +145,8 @@ export const sessionCsrfClient = (client: HttpClient.HttpClient, store: CsrfStor
       : Effect.gen(function*() {
         if (store.current() === null) yield* readSession(client, store, null)
         const sent = store.current()
-        const first = yield* refusal(request, yield* client.execute(withToken(request)))
+        const firstResponse = yield* client.execute(withToken(request))
+        const first = yield* refusal(request, firstResponse)
         if (!first.refused) return first.response
         yield* readSession(client, store, sent)
         return yield* client.execute(withToken(request))

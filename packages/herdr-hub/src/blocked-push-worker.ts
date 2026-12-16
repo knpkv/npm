@@ -49,7 +49,8 @@ export const runBlockedPushPass = Effect.fn("BlockedPushWorker.runPass")(
     yield* Effect.forEach(subscriptions, (target) =>
       Effect.forEach(episodes, (episode) =>
         Effect.gen(function*() {
-          if (Option.isSome(yield* Ref.get(storeFailure))) return
+          const failedBefore = yield* Ref.get(storeFailure)
+          if (Option.isSome(failedBefore)) return
           const owner = yield* Schema.decodeUnknownEffect(Schema.NonEmptyString)(target.owner).pipe(
             Effect.mapError((cause) => new BlockedPushRecipientError({ cause }))
           )
@@ -58,7 +59,8 @@ export const runBlockedPushPass = Effect.fn("BlockedPushWorker.runPass")(
             return
           }
           yield* validatePushEndpoint(target.endpoint, options.allowedPushOrigins)
-          if (Option.isSome(yield* Ref.get(storeFailure))) return
+          const failedSince = yield* Ref.get(storeFailure)
+          if (Option.isSome(failedSince)) return
           const subscription = subscriptionRevision(target)
           const reserved = yield* options.store.reserve(
             episode,

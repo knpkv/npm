@@ -277,6 +277,60 @@ it.live("isolates a failed memory source while CPU, disk and unconfigured gate s
     Effect.provide([NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromUnknown({}))])
   ))
 
+// A sample whose memory read fails leaves the trend as it was: the next good read adds its point to the old ones.
+it.effect("adds a memory trend point only for samples whose memory reads", () =>
+  Effect.gen(function*() {
+    const originalFs = yield* FileSystem.FileSystem
+    const meminfo = (availableKb: number) =>
+      `MemTotal:       16777216 kB\nMemAvailable:    ${availableKb} kB\nSwapTotal:       0 kB\nSwapFree:        0 kB\n`
+    const memoryReads = [meminfo(1024), "invalid meminfo", meminfo(2048)]
+    const memoryRead = yield* Ref.make(0)
+    const fs = FileSystem.makeNoop({
+      readDirectory: () => Effect.succeed([]),
+      stream: (path) => {
+        if (path === "/proc/meminfo") {
+          return Stream.unwrap(
+            Ref.getAndUpdate(memoryRead, (n) => n + 1).pipe(
+              Effect.map((n) => Stream.succeed(new TextEncoder().encode(memoryReads[Math.min(n, 2)] ?? "")))
+            )
+          )
+        }
+        const text = path === "/proc/loadavg"
+          ? "1.0 0.5 0.2 1/50 42"
+          : path === "/proc/stat"
+          ? "cpu 100 0 20 500 0 0 0 0\ncpu0 100 0 20 500\nbtime 1000\n"
+          : null
+        return text === null ? originalFs.stream(path) : Stream.succeed(new TextEncoder().encode(text))
+      }
+    })
+    const sampler = yield* makeHostResources({ host: "maple", herdrCommand: "false", tailscaleCommand: "false" }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs)
+    )
+    // The sampler's child processes run on real time: wait for the sample taken at `at` on the test clock.
+    const sampleAt = Effect.fn(function*(at: number) {
+      for (let attempt = 0; attempt < 1000; attempt++) {
+        const snapshot = yield* sampler.read
+        if (snapshot?.sampledAt === at) return snapshot
+        yield* TestClock.withLive(Effect.sleep("10 millis"))
+      }
+      return yield* Effect.die(`no sample at ${at}`)
+    })
+    const first = yield* sampleAt(0)
+    expect(first.memoryTrend).toEqual({ _tag: "Reading", value: [{ sampledAt: 0, availableBytes: 1024 * 1024 }] })
+    yield* TestClock.adjust("10 seconds")
+    const failed = yield* sampleAt(10_000)
+    expect(failed.memoryTrend).toEqual({ _tag: "Unavailable", reason: "failed" })
+    yield* TestClock.adjust("10 seconds")
+    const recovered = yield* sampleAt(20_000)
+    expect(recovered.memoryTrend).toEqual({
+      _tag: "Reading",
+      value: [{ sampledAt: 0, availableBytes: 1024 * 1024 }, { sampledAt: 20_000, availableBytes: 2048 * 1024 }]
+    })
+  }).pipe(
+    Effect.scoped,
+    Effect.provide([NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromUnknown({}))])
+  ))
+
 it("keeps shell source opaque for standalone, combined and long command flags", () => {
   for (const shell of ["sh", "bash", "zsh", "dash"]) {
     for (const flag of ["-c", "-lc", "-ec", "-ilc", "--command", "--command=export BUILD_TOKEN=fixture-secret"]) {

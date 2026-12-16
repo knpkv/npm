@@ -105,10 +105,7 @@ export default defineConfig({
     // Lock for effecttsgo/yield-in-call-argument: bind `const x = yield* eff` before the call. New
     // packages start locked; drop a package from the warn list below once its source is clean.
     { files: ["packages/**"], rules: { "effecttsgo/yield-in-call-argument": "error" } },
-    {
-      files: ["packages/control-center/**", "packages/herdr-hub/**"],
-      rules: { "effecttsgo/yield-in-call-argument": "warn" }
-    },
+    { files: ["packages/control-center/**"], rules: { "effecttsgo/yield-in-call-argument": "warn" } },
     // Tests keep the warning: `expect(yield* x)` reads as one assertion.
     {
       files: ["**/test/**", "**/e2e/**", "**/dtslint/**", "**/*.test.*", "**/*.spec.*"],

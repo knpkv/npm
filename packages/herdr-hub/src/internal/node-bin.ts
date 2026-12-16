@@ -87,7 +87,8 @@ export const resolveNodeBin = Effect.fn("NodeBin.resolve")(function*(
     const extension = win32.extname(candidate).toLowerCase()
     if (nativeExtensions.has(extension)) return { command: candidate, args } satisfies ResolvedCommand
     if (extension !== ".cmd") return yield* unresolved()
-    const shim = parseCmdShim(yield* fileSystem.readFileString(candidate).pipe(Effect.mapError(unresolved)))
+    const shimText = yield* fileSystem.readFileString(candidate).pipe(Effect.mapError(unresolved))
+    const shim = parseCmdShim(shimText)
     if (shim === undefined) return yield* unresolved()
     const script = win32.join(win32.dirname(candidate), shim.script)
     return { command: nodePath, args: [...shim.nodeArgs, script, ...args] } satisfies ResolvedCommand

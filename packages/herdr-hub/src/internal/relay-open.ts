@@ -107,7 +107,8 @@ export const relayRootCommand = Command.make(
     )
   },
   Effect.fn("Relay.open")(function*({ noOpen }) {
-    const config = yield* loadConfiguration(yield* fleetConfigPath)
+    const configPath = yield* fleetConfigPath
+    const config = yield* loadConfiguration(configPath)
     const target = yield* discover(config)
     const stdio = yield* Stdio.Stdio
     if (target._tag !== "Open") {
@@ -120,10 +121,12 @@ export const relayRootCommand = Command.make(
       )
       return yield* new RelayOpenFailed({})
     }
+    const browser = yield* Config.option(Config.String("BROWSER"))
+    const ci = yield* Config.option(Config.String("CI"))
     const launch = browserLaunch({
       noOpen,
-      browser: Option.getOrUndefined(yield* Config.option(Config.String("BROWSER"))),
-      ci: Option.getOrUndefined(yield* Config.option(Config.String("CI"))),
+      browser: Option.getOrUndefined(browser),
+      ci: Option.getOrUndefined(ci),
       interactive: yield* stdio.stdoutIsTerminal
     })
     yield* Stream.make(`${target.url}\n`).pipe(

@@ -133,11 +133,12 @@ export const sessionRoute = Effect.fn("SessionRoutes.route")(function*<R>(
           return answer(200, { signedIn: false, kind: "local", ended })
         }
         yield* context.sessions.touch(token)
+        const csrf = yield* csrfFor(token)
         return answer(200, {
           signedIn: true,
           kind: "local",
           expiresAt: open.expiresAt,
-          csrf: Redacted.value(yield* csrfFor(token))
+          csrf: Redacted.value(csrf)
         })
       }
       const identity = yield* request.identity.pipe(Effect.option)
@@ -145,22 +146,24 @@ export const sessionRoute = Effect.fn("SessionRoutes.route")(function*<R>(
       const who = identity.value.device === undefined
         ? { login: identity.value.login }
         : { login: identity.value.login, device: identity.value.device }
-      if (boundTo(open, identity.value) && token !== undefined) yield* context.sessions.touch(token)
-      return boundTo(open, identity.value) && token !== undefined
-        ? answer(200, {
+      if (boundTo(open, identity.value) && token !== undefined) {
+        yield* context.sessions.touch(token)
+        const csrf = yield* csrfFor(token)
+        return answer(200, {
           signedIn: true,
           kind: "tailscale",
           ...who,
           expiresAt: open.expiresAt,
-          csrf: Redacted.value(yield* csrfFor(token))
+          csrf: Redacted.value(csrf)
         })
-        : answer(200, {
-          signedIn: false,
-          kind: "tailscale",
-          ...who,
-          fleetHost: context.config.machines.some(({ nodeId }) => nodeId === identity.value.nodeId),
-          ended
-        })
+      }
+      return answer(200, {
+        signedIn: false,
+        kind: "tailscale",
+        ...who,
+        fleetHost: context.config.machines.some(({ nodeId }) => nodeId === identity.value.nodeId),
+        ended
+      })
     }
     case "POST /v1/session/tailscale": {
       if (!tailnet) return notFound
@@ -183,7 +186,8 @@ export const sessionRoute = Effect.fn("SessionRoutes.route")(function*<R>(
     case "POST /v1/session/local-code": {
       if (tailnet) return notFound
       if (!request.cli || request.origin !== undefined || request.headerLogin !== undefined) return forbidden
-      return answer(200, { code: Redacted.value(yield* context.localLogin.mint) })
+      const code = yield* context.localLogin.mint
+      return answer(200, { code: Redacted.value(code) })
     }
     case "POST /v1/session/local": {
       if (tailnet) return notFound

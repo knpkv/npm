@@ -161,7 +161,10 @@ export const makeSandboxPool = Effect.fn("SandboxPool.make")(function*(services:
   const cleaning = services.cleaning ??
     (<A, E, R>(write: Effect.Effect<A, E, R>): Effect.Effect<A, E | ResetNeedsSignIn, R> => write)
   const locks = new Map<string, Semaphore.Semaphore>()
-  for (const { accountId } of contract.accounts) locks.set(accountId, yield* Semaphore.make(1))
+  for (const { accountId } of contract.accounts) {
+    const lock = yield* Semaphore.make(1)
+    locks.set(accountId, lock)
+  }
   const lastSweep = yield* Ref.make<SweepReport | null>(null)
 
   /**
@@ -310,42 +313,41 @@ export const makeSandboxPool = Effect.fn("SandboxPool.make")(function*(services:
         )
         return done(leased)
       }
-      case "sandbox.extend":
-        return done(
-          yield* transition(
-            payload.accountId,
-            (current) => member(current).pipe(Effect.andThen(extend(current, holder)))
-          ).pipe(
-            Effect.mapError((error) => fail(operation, error, true))
-          )
+      case "sandbox.extend": {
+        const extended = yield* transition(
+          payload.accountId,
+          (current) => member(current).pipe(Effect.andThen(extend(current, holder)))
+        ).pipe(
+          Effect.mapError((error) => fail(operation, error, true))
         )
-      case "sandbox.release":
-        return done(
-          yield* locked(
-            operation,
-            payload.accountId,
-            cleanThenReset(operation, payload.accountId, runId, (current, now) => release(current, holder, runId, now))
-          )
+        return done(extended)
+      }
+      case "sandbox.release": {
+        const released = yield* locked(
+          operation,
+          payload.accountId,
+          cleanThenReset(operation, payload.accountId, runId, (current, now) => release(current, holder, runId, now))
         )
+        return done(released)
+      }
       case "sandbox.reset": {
         const observed = payload.observed
-        return done(
-          yield* locked(
-            operation,
-            payload.accountId,
-            observed === undefined
-              ? Effect.fail(fail(operation, new ApprovalUnbound({ reason: "unbound" }), true))
-              : boundClean(
-                operation,
-                payload.accountId,
-                runId,
-                observed,
-                (current, now) =>
-                  payload.reason === "Manual" ? manualReset(current, runId, now) : retry(current, runId, now),
-                false
-              )
-          )
+        const resetRecord = yield* locked(
+          operation,
+          payload.accountId,
+          observed === undefined
+            ? Effect.fail(fail(operation, new ApprovalUnbound({ reason: "unbound" }), true))
+            : boundClean(
+              operation,
+              payload.accountId,
+              runId,
+              observed,
+              (current, now) =>
+                payload.reason === "Manual" ? manualReset(current, runId, now) : retry(current, runId, now),
+              false
+            )
         )
+        return done(resetRecord)
       }
       case "sandbox.budget.lift": {
         const accountId = payload.accountId
@@ -378,7 +380,8 @@ export const makeSandboxPool = Effect.fn("SandboxPool.make")(function*(services:
             true
           )
         })
-        return done(yield* locked(operation, accountId, lifted))
+        const liftedRecord = yield* locked(operation, accountId, lifted)
+        return done(liftedRecord)
       }
     }
   })

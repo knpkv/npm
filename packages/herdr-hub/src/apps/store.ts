@@ -92,7 +92,8 @@ export const makeAppsStore = Effect.fn("AppsStore.make")(function*(options: Apps
     if ((yield* read).managedBy === "nix") return yield* new AppsConfigManaged({ managedBy: "nix" })
     const directory = path.dirname(options.configPath)
     yield* fileSystem.makeDirectory(directory, { recursive: true })
-    const temp = path.join(directory, `.apps.json.${Hex.encode(yield* cryptoService.randomBytes(8))}`)
+    const tempId = yield* cryptoService.randomBytes(8)
+    const temp = path.join(directory, `.apps.json.${Hex.encode(tempId)}`)
     yield* fileSystem.writeFileString(temp, `${encodeConfig(next)}\n`, { flag: "wx" })
     // best-effort: a temp file left behind is a dot file the hub never reads.
     const dropTemp = Effect.ignore(fileSystem.remove(temp, { force: true }))

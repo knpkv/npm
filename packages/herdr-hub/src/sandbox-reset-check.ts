@@ -16,7 +16,8 @@ const check = Command.make(
   "sandbox-reset-check",
   { accountId: Argument.String("account-id") },
   Effect.fn("SandboxResetCheck.run")(function*({ accountId }) {
-    const config = yield* loadConfiguration(yield* fleetConfigPath)
+    const configPath = yield* fleetConfigPath
+    const config = yield* loadConfiguration(configPath)
     const nukeBinary = yield* Config.option(Config.String("AWS_NUKE"))
     const inspection = yield* sandboxResetCheck({
       sandboxPool: config.sandboxPool,
