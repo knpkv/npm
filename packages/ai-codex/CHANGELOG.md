@@ -1,5 +1,11 @@
 # @knpkv/ai-codex
 
+## 0.5.6
+
+### Patch Changes
+
+- [#1232](https://github.com/knpkv/npm/pull/1232) [`5d69ec2`](https://github.com/knpkv/npm/commit/5d69ec2e320dda72047edfa69d600a5fbdd1b1c7) Thanks [@konopkov](https://github.com/konopkov)! - Name every case of a closed union in each switch instead of absorbing the rest in a default. Behaviour is unchanged.
+
 ## 0.5.5
 
 ### Patch Changes

@@ -1,5 +1,31 @@
 # @knpkv/control-center
 
+## 0.24.1
+
+### Patch Changes
+
+- [#1231](https://github.com/knpkv/npm/pull/1231) [`2063a93`](https://github.com/knpkv/npm/commit/2063a937df3265a95acc3270f2869fba6d5a2bbf) Thanks [@konopkov](https://github.com/konopkov)! - Read and write the Confluence sync checkpoint as one value per stored form. The stored strings are unchanged.
+
+- [#1235](https://github.com/knpkv/npm/pull/1235) [`a509b2c`](https://github.com/knpkv/npm/commit/a509b2c07dd58241231846c62f5210dd8fd08ec9) Thanks [@konopkov](https://github.com/konopkov)! - Write `flatMap` callbacks that only drop elements as `filter`, or `map` then `filter`. Behaviour is unchanged.
+
+- [#1234](https://github.com/knpkv/npm/pull/1234) [`7b8df23`](https://github.com/knpkv/npm/commit/7b8df236558690c5d98c371a6533c1b9ffc12005) Thanks [@konopkov](https://github.com/konopkov)! - Name every case of a closed union in each switch instead of absorbing the rest in a default. Behaviour is unchanged.
+
+- [#1241](https://github.com/knpkv/npm/pull/1241) [`78e2644`](https://github.com/knpkv/npm/commit/78e2644f02c7059c0386799d900b3c9230f52c76) Thanks [@konopkov](https://github.com/konopkov)! - Bind each `yield*` result to a const, or map the effect, before passing it to a call in the server application services. Behaviour is unchanged.
+
+- [#1242](https://github.com/knpkv/npm/pull/1242) [`8621d9d`](https://github.com/knpkv/npm/commit/8621d9d1b033052dcbc4124f93742b3cab0c1b7a) Thanks [@konopkov](https://github.com/konopkov)! - Bind each `yield*` result to a const, or map the effect, before passing it to a call in the server persistence and governance modules. Behaviour is unchanged.
+
+- [#1243](https://github.com/knpkv/npm/pull/1243) [`372c715`](https://github.com/knpkv/npm/commit/372c715bd6eaad958802fffcbffaa10f8e1c0c46) Thanks [@konopkov](https://github.com/konopkov)! - Bind each `yield*` result to a const, or map the effect, before passing it to a call in the remaining server, client and script modules. Behaviour is unchanged.
+- Updated dependencies [[`33e4a97`](https://github.com/knpkv/npm/commit/33e4a979e6daedbfb814356ee995d1d6758b67c4), [`d04642b`](https://github.com/knpkv/npm/commit/d04642bc6974946f834ab5cea45e9bb69fa38315), [`8b2755c`](https://github.com/knpkv/npm/commit/8b2755ca96d18c9ca1775818b66fe5ca4a678f2e), [`5d69ec2`](https://github.com/knpkv/npm/commit/5d69ec2e320dda72047edfa69d600a5fbdd1b1c7), [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170)]:
+  - @knpkv/codecommit-core@0.32.0
+  - @knpkv/confluence-to-markdown@2.5.7
+  - @knpkv/relay-product@0.6.5
+  - @knpkv/ai-claude@0.4.5
+  - @knpkv/ai-codex@0.5.6
+  - @knpkv/rly@0.25.1
+  - @knpkv/ai-runtime@0.5.4
+  - @knpkv/atlassian-common@1.9.6
+  - @knpkv/browser-pairing@0.8.1
+
 ## 0.24.0
 
 ### Minor Changes

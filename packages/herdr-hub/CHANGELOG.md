@@ -2,6 +2,34 @@
 
 Released as `@knpkv/herdr-approvals` up to 0.18.0; the headings below are that package's history.
 
+## 0.67.3
+
+### Patch Changes
+
+- [#1235](https://github.com/knpkv/npm/pull/1235) [`a509b2c`](https://github.com/knpkv/npm/commit/a509b2c07dd58241231846c62f5210dd8fd08ec9) Thanks [@konopkov](https://github.com/konopkov)! - Write `flatMap` callbacks that only drop elements as `filter`, or `map` then `filter`. Behaviour is unchanged.
+
+- [#1230](https://github.com/knpkv/npm/pull/1230) [`cc37c60`](https://github.com/knpkv/npm/commit/cc37c609c9f97dbc946fef1df38a89dcec818df7) Thanks [@konopkov](https://github.com/konopkov)! - Build a fleet peer's URLs together from its one tailnet address, so a peer has every URL or none. Behaviour is unchanged.
+
+- [#1237](https://github.com/knpkv/npm/pull/1237) [`cc76b38`](https://github.com/knpkv/npm/commit/cc76b38c1e67dee26575c152f7faf42212cdfa9a) Thanks [@konopkov](https://github.com/konopkov)! - The apps CLI now reads app states only from a successful hub answer. An error answer counts as no states, even when its body would decode as app states.
+
+- [#1233](https://github.com/knpkv/npm/pull/1233) [`9427b51`](https://github.com/knpkv/npm/commit/9427b51399651f0c9ce0ccf78254c286d0d77021) Thanks [@konopkov](https://github.com/konopkov)! - Name every case of a closed union in each switch instead of absorbing the rest in a default. Behaviour is unchanged.
+
+- [#1240](https://github.com/knpkv/npm/pull/1240) [`a59dfa1`](https://github.com/knpkv/npm/commit/a59dfa1ed78e5896dc4cd7081de6368c102e18d7) Thanks [@konopkov](https://github.com/konopkov)! - Bind each `yield*` result to a const before passing it to a call. Behaviour is unchanged.
+- Updated dependencies [[`024d12a`](https://github.com/knpkv/npm/commit/024d12aa5a1982cc3476160e8f71e5ef6394882b), [`7e82339`](https://github.com/knpkv/npm/commit/7e823396e103d3db37736ee26bfeed12b1cc7a26), [`db21b3d`](https://github.com/knpkv/npm/commit/db21b3d1615c572d200d3b68f71481043ccef6b1), [`8b2755c`](https://github.com/knpkv/npm/commit/8b2755ca96d18c9ca1775818b66fe5ca4a678f2e), [`5d69ec2`](https://github.com/knpkv/npm/commit/5d69ec2e320dda72047edfa69d600a5fbdd1b1c7), [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170)]:
+  - @knpkv/codecommit-web@0.41.1
+  - @knpkv/agent-usage@0.13.0
+  - @knpkv/herdr-usage@0.2.5
+  - @knpkv/relay@0.2.4
+  - @knpkv/relay-product@0.6.5
+  - @knpkv/herdr-fleet@0.24.1
+  - @knpkv/rly@0.25.1
+  - @knpkv/alchemy-console@0.6.5
+  - @knpkv/browser-pairing@0.8.1
+  - @knpkv/herdr-connect@0.31.8
+  - @knpkv/herdr-coordinator@0.4.18
+  - @knpkv/herdr-work@0.13.2
+  - @knpkv/sandbox-pool@0.11.3
+
 ## 0.67.2
 
 ### Patch Changes

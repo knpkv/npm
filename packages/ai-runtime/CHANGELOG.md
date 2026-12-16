@@ -1,5 +1,11 @@
 # @knpkv/ai-runtime
 
+## 0.5.4
+
+### Patch Changes
+
+- [#1239](https://github.com/knpkv/npm/pull/1239) [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170) Thanks [@konopkov](https://github.com/konopkov)! - Bind each `yield*` result to a const before passing it to a call. Behaviour is unchanged.
+
 ## 0.5.3
 
 ### Patch Changes
