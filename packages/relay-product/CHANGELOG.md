@@ -1,5 +1,14 @@
 # @knpkv/relay-product
 
+## 0.6.5
+
+### Patch Changes
+
+- [#1224](https://github.com/knpkv/npm/pull/1224) [`8b2755c`](https://github.com/knpkv/npm/commit/8b2755ca96d18c9ca1775818b66fe5ca4a678f2e) Thanks [@konopkov](https://github.com/konopkov)! - Keep the conversation panel's send and confirmation-card state as one value each, with no change in behaviour.
+- Updated dependencies [[`db21b3d`](https://github.com/knpkv/npm/commit/db21b3d1615c572d200d3b68f71481043ccef6b1), [`5d69ec2`](https://github.com/knpkv/npm/commit/5d69ec2e320dda72047edfa69d600a5fbdd1b1c7), [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170)]:
+  - @knpkv/relay@0.2.4
+  - @knpkv/rly@0.25.1
+
 ## 0.6.4
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @knpkv/alchemy-console
 
+## 0.6.5
+
+### Patch Changes
+
+- [#1239](https://github.com/knpkv/npm/pull/1239) [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170) Thanks [@konopkov](https://github.com/konopkov)! - Bind each `yield*` result to a const before passing it to a call. Behaviour is unchanged.
+- Updated dependencies [[`5d69ec2`](https://github.com/knpkv/npm/commit/5d69ec2e320dda72047edfa69d600a5fbdd1b1c7), [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170)]:
+  - @knpkv/rly@0.25.1
+  - @knpkv/browser-pairing@0.8.1
+
 ## 0.6.4
 
 ### Patch Changes

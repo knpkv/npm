@@ -1,5 +1,16 @@
 # @knpkv/herdr-usage
 
+## 0.2.5
+
+### Patch Changes
+
+- [#1219](https://github.com/knpkv/npm/pull/1219) [`7e82339`](https://github.com/knpkv/npm/commit/7e823396e103d3db37736ee26bfeed12b1cc7a26) Thanks [@konopkov](https://github.com/konopkov)! - `@knpkv/agent-usage/limits` exports `isWholeAgentFailure`, the rule that a snapshot labelled `*` is a failure for the whole agent rather than one window. The herdr-usage limits page uses it instead of comparing the label by hand. No behaviour change.
+- Updated dependencies [[`7e82339`](https://github.com/knpkv/npm/commit/7e823396e103d3db37736ee26bfeed12b1cc7a26), [`5d69ec2`](https://github.com/knpkv/npm/commit/5d69ec2e320dda72047edfa69d600a5fbdd1b1c7), [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170)]:
+  - @knpkv/agent-usage@0.13.0
+  - @knpkv/herdr-fleet@0.24.1
+  - @knpkv/rly@0.25.1
+  - @knpkv/herdr-connect@0.31.8
+
 ## 0.2.4
 
 ### Patch Changes

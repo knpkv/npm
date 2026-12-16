@@ -1,5 +1,17 @@
 # @knpkv/codecommit-core
 
+## 0.32.0
+
+### Minor Changes
+
+- [#1218](https://github.com/knpkv/npm/pull/1218) [`33e4a97`](https://github.com/knpkv/npm/commit/33e4a979e6daedbfb814356ee995d1d6758b67c4) Thanks [@konopkov](https://github.com/konopkov)! - Both CodeCommit pull request reads, the listing and the single read, now decode the status CodeCommit reports as `PullRequestStatus`. A status the client does not know, or a missing one, fails the read with `UnknownPullRequestStatus` (inside `AwsApiError`, its type exported from `AwsClient`). In the listing that ends the account's stream: the refresh keeps that scope's cached rows and reports the error. Before, the listing read it as `CLOSED` and the single read passed it on as text, which the single-PR refresh then threw on. `PullRequestDetail.status`, `DiffablePR.status` and the read passed to `rowGroupOfRead` are now `PullRequestStatus`.
+
+### Patch Changes
+
+- [#1232](https://github.com/knpkv/npm/pull/1232) [`5d69ec2`](https://github.com/knpkv/npm/commit/5d69ec2e320dda72047edfa69d600a5fbdd1b1c7) Thanks [@konopkov](https://github.com/konopkov)! - Name every case of a closed union in each switch instead of absorbing the rest in a default. Behaviour is unchanged.
+
+- [#1239](https://github.com/knpkv/npm/pull/1239) [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170) Thanks [@konopkov](https://github.com/konopkov)! - Bind each `yield*` result to a const before passing it to a call. Behaviour is unchanged.
+
 ## 0.31.0
 
 ### Minor Changes

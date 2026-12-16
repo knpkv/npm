@@ -1,5 +1,25 @@
 # @knpkv/jira-clockify
 
+## 1.13.0
+
+### Minor Changes
+
+- [#1221](https://github.com/knpkv/npm/pull/1221) [`238cb88`](https://github.com/knpkv/npm/commit/238cb88a31ad0a08ab6084264491c272dbc9a6fd) Thanks [@konopkov](https://github.com/konopkov)! - Name the rule that stops a recorded-time refresh when a provider account changed since the plan was read. `providerAccountChanged` in `services/ReconcileService` says a side changed only when the write touches that side and both reads know its account and they differ; a plan that recorded no accounts is no change. Behaviour is unchanged.
+
+- [#1227](https://github.com/knpkv/npm/pull/1227) [`aba3f6f`](https://github.com/knpkv/npm/commit/aba3f6f32523e710cb37f53bb1c7371a304511c5) Thanks [@konopkov](https://github.com/konopkov)! - Keep the TUI's stop and discard popups as one value, so only one can be open at a time, with no change to what the TUI shows. Adds the `tui/stopPrompt` module the TUI uses for those popups.
+
+### Patch Changes
+
+- [#1235](https://github.com/knpkv/npm/pull/1235) [`a509b2c`](https://github.com/knpkv/npm/commit/a509b2c07dd58241231846c62f5210dd8fd08ec9) Thanks [@konopkov](https://github.com/konopkov)! - Write `flatMap` callbacks that only drop elements as `filter`, or `map` then `filter`. Behaviour is unchanged.
+
+- [#1239](https://github.com/knpkv/npm/pull/1239) [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170) Thanks [@konopkov](https://github.com/konopkov)! - Bind each `yield*` result to a const before passing it to a call. Behaviour is unchanged.
+- Updated dependencies [[`5d69ec2`](https://github.com/knpkv/npm/commit/5d69ec2e320dda72047edfa69d600a5fbdd1b1c7), [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170)]:
+  - @knpkv/ai-claude@0.4.5
+  - @knpkv/ai-codex@0.5.6
+  - @knpkv/atlassian-common@1.9.6
+  - @knpkv/browser-pairing@0.8.1
+  - @knpkv/jira-cli@1.6.15
+
 ## 1.12.0
 
 ### Minor Changes
