@@ -125,6 +125,9 @@ const makePluginRuntimeRepository = Effect.gen(function*() {
     return ContentBlobDigest.make(Hex.encode(digest))
   })
 
+  // Digests the JSON form of a value; serialization failures stay in the error channel.
+  const digestSerialized = <UnparsedInput>(value: UnparsedInput) => serialize(value).pipe(Effect.flatMap(digestText))
+
   const digestUnknown = Effect.fn("PluginRuntimeRepository.digestUnknown")(
     function*<UnparsedInput>(value: UnparsedInput) {
       const encoded = yield* serialize(value).pipe(
@@ -144,13 +147,13 @@ const makePluginRuntimeRepository = Effect.gen(function*() {
     switch (event._tag) {
       case "UpsertEntity":
       case "TombstoneEntity":
-        return `entity/${yield* digestText(yield* serialize([event.entityType, event.vendorImmutableId]))}`
+        return `entity/${yield* digestSerialized([event.entityType, event.vendorImmutableId])}`
       case "AppendEvidence":
-        return `evidence/${yield* digestText(yield* serialize(event.evidenceId))}`
+        return `evidence/${yield* digestSerialized(event.evidenceId)}`
       case "UpsertPerson":
-        return `person/${yield* digestText(yield* serialize(event.vendorPersonId))}`
+        return `person/${yield* digestSerialized(event.vendorPersonId)}`
       case "ProposeRelationship":
-        return `relationship/${yield* digestText(yield* serialize(event.relationshipId))}`
+        return `relationship/${yield* digestSerialized(event.relationshipId)}`
     }
   })
 
@@ -763,21 +766,18 @@ const makePluginRuntimeRepository = Effect.gen(function*() {
       })
     }
     const page = decoded.success
-    const pageDigest = yield* digestText(
-      yield* serialize({
-        providerId: page.providerId,
-        streamKey: page.streamKey,
-        pageId: page.pageId,
-        checkpointJson: page.checkpointJson,
-        hasMore: page.hasMore,
-        events: page.events
-      })
-    )
+    const pageDigest = yield* digestSerialized({
+      providerId: page.providerId,
+      streamKey: page.streamKey,
+      pageId: page.pageId,
+      checkpointJson: page.checkpointJson,
+      hasMore: page.hasMore,
+      events: page.events
+    })
     const checkpointDigest = yield* digestText(page.checkpointJson)
-    const timelineEventDigest = yield* digestText(
-      yield* serialize([workspaceId, pluginConnectionId, page.streamKey, page.pageId])
-    )
-    const successfulHealthJson = yield* serialize(yield* Schema.encodeEffect(PluginHealth)(page.successfulHealth))
+    const timelineEventDigest = yield* digestSerialized([workspaceId, pluginConnectionId, page.streamKey, page.pageId])
+    const successfulHealthEncoded = yield* Schema.encodeEffect(PluginHealth)(page.successfulHealth)
+    const successfulHealthJson = yield* serialize(successfulHealthEncoded)
     const successfulHealthDigest = yield* digestText(successfulHealthJson)
     const committedAt = encodeTimestamp(page.committedAt)
     const payloadDigests = yield* Effect.forEach(
@@ -951,22 +951,19 @@ const makePluginRuntimeRepository = Effect.gen(function*() {
     committedAt: UtcTimestamp,
     successfulHealth: PluginHealth
   ) {
-    const pageId = yield* digestText(
-      yield* serialize({
-        checkpointAfterPage: page.checkpointAfterPage,
-        eventIds: page.events.map(({ eventId }) => eventId)
-      })
-    )
+    const pageId = yield* digestSerialized({
+      checkpointAfterPage: page.checkpointAfterPage,
+      eventIds: page.events.map(({ eventId }) => eventId)
+    })
     const checkpointJson = yield* serialize(page.checkpointAfterPage)
     const events = yield* Effect.forEach(page.events, (event) =>
       Effect.gen(function*() {
-        const payloadJson = yield* serialize(yield* Schema.encodeEffect(NormalizedPluginEventV1)(event))
+        const payload = yield* Schema.encodeEffect(NormalizedPluginEventV1)(event)
+        const payloadJson = yield* serialize(payload)
         const observedAt = encodeTimestamp(event.observedAt)
         switch (event._tag) {
           case "UpsertEntity": {
-            const identityDigest = yield* digestText(
-              yield* serialize([event.entityType, event.vendorImmutableId])
-            )
+            const identityDigest = yield* digestSerialized([event.entityType, event.vendorImmutableId])
             return {
               _tag: "upsert",
               eventId: event.eventId,
@@ -978,9 +975,7 @@ const makePluginRuntimeRepository = Effect.gen(function*() {
             }
           }
           case "TombstoneEntity": {
-            const identityDigest = yield* digestText(
-              yield* serialize([event.entityType, event.vendorImmutableId])
-            )
+            const identityDigest = yield* digestSerialized([event.entityType, event.vendorImmutableId])
             return {
               _tag: "tombstone",
               eventId: event.eventId,
@@ -991,7 +986,7 @@ const makePluginRuntimeRepository = Effect.gen(function*() {
             }
           }
           case "AppendEvidence": {
-            const identityDigest = yield* digestText(yield* serialize(event.evidenceId))
+            const identityDigest = yield* digestSerialized(event.evidenceId)
             return {
               _tag: "upsert",
               eventId: event.eventId,
@@ -1003,7 +998,7 @@ const makePluginRuntimeRepository = Effect.gen(function*() {
             }
           }
           case "UpsertPerson": {
-            const identityDigest = yield* digestText(yield* serialize(event.vendorPersonId))
+            const identityDigest = yield* digestSerialized(event.vendorPersonId)
             return {
               _tag: "upsert",
               eventId: event.eventId,
@@ -1015,7 +1010,7 @@ const makePluginRuntimeRepository = Effect.gen(function*() {
             }
           }
           case "ProposeRelationship": {
-            const identityDigest = yield* digestText(yield* serialize(event.relationshipId))
+            const identityDigest = yield* digestSerialized(event.relationshipId)
             return {
               _tag: "upsert",
               eventId: event.eventId,

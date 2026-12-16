@@ -97,10 +97,8 @@ export const authorizeWorkspaceSettingsGovernanceRequest = Effect.fn(
   ) {
     return null
   }
-  const authority = new WorkspaceSettingsGovernanceAuthority(
-    yield* digestWorkspaceSettingsGovernanceRequest(request),
-    authorizedAt
-  )
+  const requestDigest = yield* digestWorkspaceSettingsGovernanceRequest(request)
+  const authority = new WorkspaceSettingsGovernanceAuthority(requestDigest, authorizedAt)
   issuedAuthorities.add(authority)
   return authority
 })

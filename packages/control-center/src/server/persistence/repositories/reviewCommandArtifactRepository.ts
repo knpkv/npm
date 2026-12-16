@@ -226,7 +226,8 @@ const makeReviewCommandArtifactRepository: Effect.Effect<
 
   const readContent = Effect.fnUntraced(
     function*(input: typeof ScopedArtifactInput.Type) {
-      const readAt = Schema.encodeSync(UtcTimestamp)(yield* DateTime.now)
+      const readAtValue = yield* DateTime.now
+      const readAt = Schema.encodeSync(UtcTimestamp)(readAtValue)
       const rows = yield* sql`SELECT content_blob AS content
         FROM agent_review_command_artifacts
         WHERE workspace_id = ${input.workspaceId}
@@ -339,7 +340,8 @@ const makeReviewCommandArtifactRepository: Effect.Effect<
       const input = yield* Schema.decodeUnknownEffect(ListReviewCommandArtifactsInput)(unknownInput).pipe(
         Effect.mapError(() => new PersistenceOperationError({ operation: "review-artifact.input" }))
       )
-      const readAt = Schema.encodeSync(UtcTimestamp)(yield* DateTime.now)
+      const readAtValue = yield* DateTime.now
+      const readAt = Schema.encodeSync(UtcTimestamp)(readAtValue)
       const rows = yield* sql`SELECT
           workspace_id AS workspaceId,
           thread_id AS threadId,

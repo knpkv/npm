@@ -301,7 +301,8 @@ export const digestGovernedActionTransitionCommand = Effect.fn("GovernedActionDi
   const encoded = yield* encodeCommand(command).pipe(
     Effect.mapError(() => new GovernedActionDigestError({ operation: "encode" }))
   )
-  const digest = yield* digestCanonicalGovernedActionJson(yield* decodeJson(encoded))
+  const json = yield* decodeJson(encoded)
+  const digest = yield* digestCanonicalGovernedActionJson(json)
   return GovernedActionCommandDigest.make(`sha256:${digest}`)
 })
 
@@ -345,7 +346,8 @@ export const digestGovernedActionEvidenceSet = Effect.fn("GovernedActionDigests.
   const encoded = yield* encodeEvidence(evidence).pipe(
     Effect.mapError(() => new GovernedActionDigestError({ operation: "encode" }))
   )
-  const digest = yield* digestCanonicalGovernedActionJson(yield* decodeJson(encoded))
+  const json = yield* decodeJson(encoded)
+  const digest = yield* digestCanonicalGovernedActionJson(json)
   return GovernedActionEvidenceSetDigest.make(`sha256:${digest}`)
 })
 
@@ -364,7 +366,8 @@ export const digestGovernedActionPolicyEvaluation = Effect.fn(
   const encoded = yield* encodePolicyEvaluation(evaluation).pipe(
     Effect.mapError(() => new GovernedActionDigestError({ operation: "encode" }))
   )
-  const digest = yield* digestCanonicalGovernedActionJson(yield* decodeJson(encoded))
+  const json = yield* decodeJson(encoded)
+  const digest = yield* digestCanonicalGovernedActionJson(json)
   return GovernedActionPolicyEvaluationDigest.make(`sha256:${digest}`)
 })
 
@@ -375,7 +378,8 @@ export const digestGovernedActionAuthorization = Effect.fn(
   const encoded = yield* encodeAuthorization(authorization).pipe(
     Effect.mapError(() => new GovernedActionDigestError({ operation: "encode" }))
   )
-  const digest = yield* digestCanonicalGovernedActionJson(yield* decodeJson(encoded))
+  const json = yield* decodeJson(encoded)
+  const digest = yield* digestCanonicalGovernedActionJson(json)
   return GovernedActionAuthorizationDigest.make(`sha256:${digest}`)
 })
 
@@ -386,7 +390,8 @@ export const digestGovernedActionAttempt = Effect.fn(
   const encoded = yield* encodeAttempt(attempt).pipe(
     Effect.mapError(() => new GovernedActionDigestError({ operation: "encode" }))
   )
-  const digest = yield* digestCanonicalGovernedActionJson(yield* decodeJson(encoded))
+  const json = yield* decodeJson(encoded)
+  const digest = yield* digestCanonicalGovernedActionJson(json)
   return GovernedActionAttemptDigest.make(`sha256:${digest}`)
 })
 
@@ -397,7 +402,8 @@ export const digestGovernedActionTransition = Effect.fn(
   const encoded = yield* encodeTransition(transition).pipe(
     Effect.mapError(() => new GovernedActionDigestError({ operation: "encode" }))
   )
-  const digest = yield* digestCanonicalGovernedActionJson(yield* decodeJson(encoded))
+  const json = yield* decodeJson(encoded)
+  const digest = yield* digestCanonicalGovernedActionJson(json)
   return GovernedActionTransitionDigest.make(`sha256:${digest}`)
 })
 
@@ -472,7 +478,8 @@ export const digestGovernedActionEnvelope = Effect.fn("GovernedActionDigests.env
   const encoded = yield* encodeEnvelope(material).pipe(
     Effect.mapError(() => new GovernedActionDigestError({ operation: "encode" }))
   )
-  const digest = yield* digestCanonicalGovernedActionJson(yield* decodeJson(encoded))
+  const json = yield* decodeJson(encoded)
+  const digest = yield* digestCanonicalGovernedActionJson(json)
   return GovernedActionEnvelopeDigest.make(`sha256:${digest}`)
 })
 

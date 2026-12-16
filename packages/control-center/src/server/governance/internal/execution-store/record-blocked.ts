@@ -54,7 +54,8 @@ export const makeGovernedActionExecutionRecordBlocked = Effect.gen(function*() {
     return yield* transaction.transact(
       "governed-action.execution-record-blocked",
       Effect.gen(function*() {
-        const now = DateTime.makeUnsafe(yield* clock.currentTimeMillis)
+        const nowMillis = yield* clock.currentTimeMillis
+        const now = DateTime.makeUnsafe(nowMillis)
         const preparation = yield* preparations.read({
           workspaceId: input.scope.workspaceId,
           preparationTokenDigest: preparationDigest
@@ -91,8 +92,8 @@ export const makeGovernedActionExecutionRecordBlocked = Effect.gen(function*() {
           DateTime.Order(input.observedAt, record.authorization.expiresAt) >= 0 ||
           DateTime.Order(input.observedAt, record.envelope.proposalExpiresAt) >= 0
         ) {
-          const transitionId = GovernedActionTransitionId.make(yield* cryptoService.randomUUIDv7)
-          const auditEventId = DomainEventId.make(yield* cryptoService.randomUUIDv7)
+          const transitionId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(GovernedActionTransitionId.make))
+          const auditEventId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(DomainEventId.make))
           const expired = yield* Schema.decodeUnknownEffect(Schema.toType(GovernedActionCommitInput))({
             envelope: record.envelope,
             expectedHeadTransitionId: record.headTransition.transitionId,
@@ -115,8 +116,8 @@ export const makeGovernedActionExecutionRecordBlocked = Effect.gen(function*() {
           return record.head.state
         }
 
-        const transitionId = GovernedActionTransitionId.make(yield* cryptoService.randomUUIDv7)
-        const auditEventId = DomainEventId.make(yield* cryptoService.randomUUIDv7)
+        const transitionId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(GovernedActionTransitionId.make))
+        const auditEventId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(DomainEventId.make))
         const denied = yield* Schema.decodeUnknownEffect(Schema.toType(GovernedActionCommitInput))({
           envelope: record.envelope,
           expectedHeadTransitionId: record.headTransition.transitionId,

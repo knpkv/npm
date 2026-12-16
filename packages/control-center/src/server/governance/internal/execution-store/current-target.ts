@@ -105,8 +105,9 @@ export const makeGovernedActionCurrentTargetReader = Effect.gen(function*() {
     WHERE entity.workspace_id = ${input.workspaceId}
       AND entity.entity_id = ${input.entityId}
     LIMIT 2`
+    const entities = yield* decodeCurrentEntity(entityRows, input.workspaceId, input.entityId)
     const entity = yield* exactlyOne(
-      yield* decodeCurrentEntity(entityRows, input.workspaceId, input.entityId),
+      entities,
       input.workspaceId,
       input.entityId,
       "entity"
@@ -162,8 +163,9 @@ export const makeGovernedActionCurrentTargetReader = Effect.gen(function*() {
         Effect.mapError(() => invalidTarget(input.workspaceId, input.entityId, "current-target-snapshot-invalid"))
       )
     }
+    const projections = yield* decodeCurrentProjection(projectionRows, input.workspaceId, input.entityId)
     const projectionRow = yield* exactlyOne(
-      yield* decodeCurrentProjection(projectionRows, input.workspaceId, input.entityId),
+      projections,
       input.workspaceId,
       input.entityId,
       "projection"

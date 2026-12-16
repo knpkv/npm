@@ -235,7 +235,8 @@ const makePluginConnectionRepository = Effect.gen(function*() {
       for (const row of rows) {
         const decoded = Schema.decodeUnknownResult(PluginConnectionRow)(row)
         if (Result.isSuccess(decoded)) {
-          records.push(yield* decodeRecord(decoded.success))
+          const record = yield* decodeRecord(decoded.success)
+          records.push(record)
         } else {
           yield* quarantineMalformed(workspaceId, row, workspaceId)
         }

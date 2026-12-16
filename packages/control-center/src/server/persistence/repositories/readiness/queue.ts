@@ -136,7 +136,7 @@ export const makeReadinessQueue = Effect.gen(function*() {
         reason = excluded.reason, source_evidence_id = NULL, source_plugin_connection_id = NULL,
         queued_at = excluded.queued_at, available_at = excluded.available_at,
         claim_owner = NULL, claim_token = NULL, claim_expires_at = NULL`
-      return yield* environmentRecord(yield* readEnvironmentQueue(request), null)
+      return yield* readEnvironmentQueue(request).pipe(Effect.flatMap((row) => environmentRecord(row, null)))
     }
     yield* sql`INSERT INTO readiness_release_queue (
       workspace_id, release_id, invalidation_revision, reason, source_environment_id,
@@ -149,7 +149,7 @@ export const makeReadinessQueue = Effect.gen(function*() {
       reason = excluded.reason, source_environment_id = NULL,
       queued_at = excluded.queued_at, available_at = excluded.available_at,
       claim_owner = NULL, claim_token = NULL, claim_expires_at = NULL`
-    return yield* releaseRecord(yield* readReleaseQueue(request), null)
+    return yield* readReleaseQueue(request).pipe(Effect.flatMap((row) => releaseRecord(row, null)))
   })
 
   const claim = Effect.fn("ReadinessQueue.claim")(function*(request: ClaimReadinessInvalidationRequest) {
@@ -163,10 +163,9 @@ export const makeReadinessQueue = Effect.gen(function*() {
     }
     const claimedAt = encodeTimestamp(claimedAtValue)
     const expiresAt = encodeTimestamp(request.leaseExpiresAt)
-    const token = ReadinessLeaseToken.make(
-      yield* cryptoService.randomUUIDv7.pipe(
-        Effect.mapError(() => new PersistenceOperationError({ operation: "readiness.claim-token" }))
-      )
+    const token = yield* cryptoService.randomUUIDv7.pipe(
+      Effect.mapError(() => new PersistenceOperationError({ operation: "readiness.claim-token" })),
+      Effect.map(ReadinessLeaseToken.make)
     )
     if (request._tag === "environment") {
       yield* sql`UPDATE readiness_environment_queue
@@ -244,7 +243,8 @@ export const makeReadinessQueue = Effect.gen(function*() {
 
   const acknowledge = Effect.fn("ReadinessQueue.acknowledge")(
     function*(request: typeof AcknowledgeReadinessInvalidationRequest.Type) {
-      const now = encodeTimestamp(yield* DateTime.now)
+      const nowValue = yield* DateTime.now
+      const now = encodeTimestamp(nowValue)
       if (request._tag === "environment") {
         yield* sql`DELETE FROM readiness_environment_queue WHERE workspace_id = ${request.workspaceId}
         AND release_id = ${request.releaseId} AND environment_id = ${request.environmentId}
@@ -262,10 +262,12 @@ export const makeReadinessQueue = Effect.gen(function*() {
   )
 
   const defer = Effect.fn("ReadinessQueue.defer")(function*(request: typeof DeferReadinessInvalidationRequest.Type) {
-    const now = encodeTimestamp(yield* DateTime.now)
+    const nowValue = yield* DateTime.now
+    const now = encodeTimestamp(nowValue)
     const { target } = request
     const availableAt = encodeTimestamp(request.availableAt)
-    if (DateTime.Order(request.availableAt, yield* DateTime.now) <= 0) {
+    const checkedAt = yield* DateTime.now
+    if (DateTime.Order(request.availableAt, checkedAt) <= 0) {
       return yield* new ReadinessInputError({ operation: "defer-invalidation", reason: "invalid-request" })
     }
     if (target._tag === "environment") {

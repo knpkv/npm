@@ -601,12 +601,10 @@ export const makeDeliveryGraphWriter = Effect.gen(function*() {
     const enqueuedAt = yield* DateTime.now
     for (const [workspaceId, releaseIds] of affected) {
       for (const releaseId of releaseIds) {
-        const targets = yield* decodeRows(
-          Schema.Struct({ environmentId: EnvironmentId }),
-          yield* sql`
+        const targetRows = yield* sql`
           SELECT environment_id AS environmentId FROM release_targets
           WHERE workspace_id = ${workspaceId} AND release_id = ${releaseId} AND lifecycle_kind = 'active'`
-        )
+        const targets = yield* decodeRows(Schema.Struct({ environmentId: EnvironmentId }), targetRows)
         for (const { environmentId } of targets) {
           yield* readinessQueue.enqueue({
             _tag: "environment",

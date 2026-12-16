@@ -68,7 +68,8 @@ export const makeGovernedActionExecutionInspect = Effect.gen(function*() {
       "governed-action.execution-inspect",
       Effect.gen(function*() {
         const record = yield* transaction.read(reference)
-        const observedAt = DateTime.makeUnsafe(yield* clock.currentTimeMillis)
+        const observedAtMillis = yield* clock.currentTimeMillis
+        const observedAt = DateTime.makeUnsafe(observedAtMillis)
         const recoveryPlan = yield* recovery.claim(record, observedAt)
         if (recoveryPlan !== null) return recoveryPlan
         if (record.head.state !== "authorized" || record.authorization === null) {
