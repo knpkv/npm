@@ -73,6 +73,12 @@ const restartRequest: Sent = {
   token: "start-token"
 }
 
+const loginRequest: Sent = {
+  method: "POST",
+  url: "http://127.0.0.1:4180/v1/session/local-code",
+  token: "start-token"
+}
+
 const statesBody = {
   contract: 1,
   apps: [{ _tag: "Unavailable", id: "notes", manifest: null, reason: "not_running", detail: "stopped" }]
@@ -97,7 +103,8 @@ describe("makeHubClient", () => {
         expect(http.sent).toEqual([appsRequest])
       }))
 
-    it.effect("reports no states when the hub is unreachable, answers an error, non-JSON or an unknown app", () =>
+    // `states` checks no status: a 401 is none here because its body isn't app states.
+    it.effect("reports no states when the hub is unreachable or its answer doesn't decode as app states", () =>
       Effect.gen(function*() {
         const answers: ReadonlyArray<Response | "unreachable"> = [
           "unreachable",
@@ -138,6 +145,7 @@ describe("makeHubClient", () => {
         const hubClient = yield* client({ url: null, http: http.client, files: tokenFile("start-token").fileSystem })
         expect(yield* hubClient.states).toEqual(Option.none())
         expect(yield* Effect.flip(hubClient.restart(app))).toBeInstanceOf(HubNotRunning)
+        expect(yield* Effect.flip(hubClient.loginUrl)).toBeInstanceOf(HubNotRunning)
         expect(http.sent).toEqual([])
       }))
 
@@ -164,6 +172,39 @@ describe("makeHubClient", () => {
         const noToken = scriptedHub(() => new Response(null, { status: 202 }))
         const tokenless = yield* client({ url: hub, http: noToken.client, files: tokenFile(null).fileSystem })
         expect(yield* Effect.flip(tokenless.restart(app))).toBeInstanceOf(HubNotRunning)
+        expect(noToken.sent).toEqual([])
+      }))
+
+    it.effect("logs in with a code from POST v1/session/local-code, carried in the fragment, never the token", () =>
+      Effect.gen(function*() {
+        const http = scriptedHub(() => Response.json({ code: "one-time-code" }))
+        const hubClient = yield* client({ url: hub, http: http.client, files: tokenFile("start-token").fileSystem })
+        const login = new URL(yield* hubClient.loginUrl)
+        expect(login.href).toBe("http://127.0.0.1:4180/#login=one-time-code")
+        expect(login.hash).toBe("#login=one-time-code")
+        expect(login.search).toBe("")
+        expect(login.href).not.toContain("start-token")
+        expect(http.sent).toEqual([loginRequest])
+      }))
+
+    it.effect("gives no login URL when the hub refuses, is unreachable or answers no valid code", () =>
+      Effect.gen(function*() {
+        const answers: ReadonlyArray<Response | "unreachable"> = [
+          Response.json({ code: "one-time-code" }, { status: 401 }),
+          "unreachable",
+          Response.json({}),
+          Response.json({ code: "x".repeat(129) })
+        ]
+        for (const answer of answers) {
+          const http = scriptedHub(() => answer)
+          const hubClient = yield* client({ url: hub, http: http.client, files: tokenFile("start-token").fileSystem })
+          expect(yield* Effect.flip(hubClient.loginUrl)).toBeInstanceOf(HubNotRunning)
+          expect(http.sent).toEqual([loginRequest])
+        }
+
+        const noToken = scriptedHub(() => Response.json({ code: "one-time-code" }))
+        const tokenless = yield* client({ url: hub, http: noToken.client, files: tokenFile(null).fileSystem })
+        expect(yield* Effect.flip(tokenless.loginUrl)).toBeInstanceOf(HubNotRunning)
         expect(noToken.sent).toEqual([])
       }))
   })
