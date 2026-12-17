@@ -22,14 +22,12 @@ import {
   Result,
   Schedule,
   Schema,
-  Semaphore,
-  Stream
+  Semaphore
 } from "effect"
 import type { Success } from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import { ChildProcess } from "effect/process"
 import { SandboxRepo, type SandboxRow } from "../CacheService/repos/SandboxRepo.js"
-import * as ChildEnv from "../ChildEnv.js"
 import {
   ConfigService,
   defaultSandboxConfig,
@@ -45,6 +43,7 @@ import {
   SandboxTerminalStatus
 } from "../Domain.js"
 import { SandboxError } from "../Errors.js"
+import * as ProfileGitCheckout from "../ProfileGitCheckout.js"
 import {
   type ContainerConfig,
   DockerService,
@@ -566,7 +565,6 @@ const makeSandboxService = Effect.gen(function*() {
           releaseWorkerReservation(String(id))
         const worker = Effect.gen(function*() {
           const fs = yield* FileSystem.FileSystem
-          const host = yield* ChildEnv.HostEnvironment
           const log = (detail: string) => progress(id, detail)
 
           if (yield* isStopRequested(String(id))) return
@@ -575,52 +573,21 @@ const makeSandboxService = Effect.gen(function*() {
           // Clone via HTTPS + AWS credential helper
           yield* updateWorkerStatus(id, "cloning")
           yield* fs.makeDirectory(workspacePath, { recursive: true })
-          const cloneUrl = `https://git-codecommit.${params.region}.amazonaws.com/v1/repos/${params.repositoryName}`
+          const cloneUrl = ProfileGitCheckout.codeCommitCloneUrl(params)
           const branch = params.sourceBranch.replace(/^refs\/heads\//, "")
           const depthLabel = sandboxCfg.cloneDepth > 0 ? ` (depth ${sandboxCfg.cloneDepth})` : ""
           yield* log(`Cloning ${params.repositoryName}/${branch}${depthLabel}`)
           const depthArgs: Array<string> = sandboxCfg.cloneDepth > 0
             ? ["--depth", String(sandboxCfg.cloneDepth)]
             : []
-          const cloneResult = yield* Effect.gen(function*() {
-            const cloneProc = yield* ChildProcess.make(
-              "git",
-              [
-                "-c",
-                "credential.helper=!aws codecommit credential-helper $@",
-                "-c",
-                "credential.UseHttpPath=true",
-                "clone",
-                ...depthArgs,
-                "-b",
-                branch,
-                cloneUrl,
-                workspacePath
-              ],
-              {
-                // `git` and the `aws` credential helper both resolve from PATH, so the
-                // profile overrides must extend the inherited environment. Ambient AWS
-                // credentials would outrank them, so profileScopedEnv drops those.
-                env: ChildEnv.profileScopedEnv(host.variables, {
-                  AWS_PROFILE: params.profile,
-                  AWS_DEFAULT_REGION: params.region,
-                  AWS_REGION: params.region
-                }),
-                extendEnv: true,
-                stderr: "pipe"
-              }
-            )
-            const exitCode = yield* cloneProc.exitCode
-            const stderrChunks = yield* Stream.runCollect(cloneProc.stderr)
-            const stderrText = Array.from(stderrChunks).map((c) => new TextDecoder().decode(c)).join("").trim()
-            return { exitCode, stderrText }
-          }).pipe(Effect.scoped)
-          if (cloneResult.exitCode !== 0) {
-            const stderrText = cloneResult.stderrText
-            yield* log(`Clone failed: ${stderrText}`)
-            yield* updateWorkerStatus(id, "error", {
-              error: stderrText || `git clone failed (exit ${cloneResult.exitCode})`
-            })
+          const cloned = yield* Effect.result(ProfileGitCheckout.runProfileGit(
+            { profile: params.profile, region: params.region },
+            { args: ["clone", ...depthArgs, "-b", branch, cloneUrl, workspacePath] }
+          ))
+          if (Result.isFailure(cloned)) {
+            const summary = ProfileGitCheckout.gitFailureSummary(cloned.failure)
+            yield* log(`Clone failed: ${summary}`)
+            yield* updateWorkerStatus(id, "error", { error: summary })
             return
           }
           yield* log("Clone complete")

@@ -41,6 +41,8 @@ scratchpad/**/*.ts
 !.specs/control-center/**
 !.specs/control-center-governed-codepipeline-actions/
 !.specs/control-center-governed-codepipeline-actions/**
+!.specs/codecommit-vscode-review/
+!.specs/codecommit-vscode-review/**
 .context/
 .reference/
 .reviews/
