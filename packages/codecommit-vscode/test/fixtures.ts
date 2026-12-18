@@ -36,9 +36,12 @@ export const provider = (overrides: Partial<CodeCommitReadProviderService>): Cod
   ...overrides
 })
 
-/** The read client over a scripted provider. */
+/**
+ * The read client over a scripted provider. Fresh: Effect shares a built layer between provide
+ * calls, so without it a test's own provider would be ignored for the one the suite built first.
+ */
 export const clientLayer = (service: CodeCommitReadProviderService) =>
-  CodeCommitReadClient.layer.pipe(Layer.provide(Layer.succeed(CodeCommitReadProvider, service)))
+  Layer.fresh(CodeCommitReadClient.layer).pipe(Layer.provide(Layer.succeed(CodeCommitReadProvider, service)))
 
 /** PR 42 in payments-api as `get-pull-request` returns it; `mergeBase: null` leaves the field out. */
 export const rawPullRequest = ({ mergeBase }: { readonly mergeBase: string | null }) => {
