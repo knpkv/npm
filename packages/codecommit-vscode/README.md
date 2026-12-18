@@ -14,7 +14,7 @@ Private package, shipped as a `.vsix`.
   PR, title, profile, account and region, and clones only after you confirm.
 - **Clone the PR at its head.** One checkout per PR under
   `~/.codecommit/review/<account>/<region>/<repository>/pr-<id>`. The window then reopens on that
-  folder, so go-to-definition works. A checkout with local changes is left alone, and you are told why.
+  folder. A checkout with local changes is left alone, and you are told why.
   While a window clones, it holds a `pr-<id>.lock` directory next to the checkout, so a second window
   opening the same PR waits for it (up to two minutes). If a crash leaves the lock behind, the error
   names it: remove it and open again.
@@ -24,8 +24,8 @@ Private package, shipped as a `.vsix`.
 - **Show what changed.** The _Changed files_ view in Source Control lists the PR's files, sorted
   by path, and comes up by itself when the window opens on a checkout. Clicking a file opens a diff
   of the merge base against the PR head.
-- **The diff's right side is the checkout's own file.** That keeps go-to-definition and the language
-  server working in the diff, but it is editable: _Revert Block_ or typing changes the checkout.
+- **The diff's right side is the checkout's own file.** In a trusted window that keeps
+  go-to-definition and the language server working in the diff, but it is editable: _Revert Block_ or typing changes the checkout.
   A checkout with local changes is left alone on the next open, so run `git checkout -- .` in it,
   or delete the folder, to get back to the PR head.
 
@@ -71,12 +71,41 @@ code-server --bind-addr 127.0.0.1:7431
 
 Keep workspace trust on. The checkout is the PR author's code: when code-server asks whether you
 trust its authors, answer no. Restricted Mode then ignores the PR's `.vscode` tasks, settings and
-workspace extensions, and the built-in TypeScript server still gives go-to-definition. Trusting the
-checkout lets anyone who can push to the PR branch run code as you, with your AWS session.
+workspace extensions. Trusting the checkout lets anyone who can push to the PR branch run code as
+you, with your AWS session.
+
+Restricted Mode also turns off:
+
+- go-to-definition and the TypeScript language server, whose extension does not run in untrusted
+  workspaces;
+- the built-in Git extension, so Source Control shows no repository;
+- GitLens blame and history, which read the repository through that Git extension.
+
+The _Changed files_ view, the diffs and approve/revoke still work.
 
 Keep code-server's password login (`auth: password` in `~/.config/code-server/config.yaml`, the
-default). Never `--auth none`: any page that reaches `127.0.0.1:7431` would get a shell. Sign in once
-in a normal tab; the Firefox extension carries that login into the console page's frame.
+default). Never `--auth none`: any page that reaches `127.0.0.1:7431` would get a shell.
+
+## GitLens (optional)
+
+Install it from Open VSX, publisher `eamodio`, at the version the VS Code Marketplace lists as
+latest stable. Open VSX's own "latest" can be a pre-release:
+
+```bash
+code-server --install-extension eamodio.gitlens@19.8.0
+```
+
+Turn its telemetry off in code-server's user `settings.json`:
+
+```json
+{
+  "gitlens.telemetry.enabled": false,
+  "telemetry.telemetryLevel": "off"
+}
+```
+
+GitLens declares `untrustedWorkspaces: limited`. In a review checkout left in Restricted Mode, blame
+and history are off (see above).
 
 The bundle step fails if any libsql code gets into `dist/extension.cjs`. The extension imports
 `@knpkv/codecommit-core` only by subpath, never through its index.
