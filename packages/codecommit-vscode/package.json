@@ -41,6 +41,18 @@
         "command": "codecommit.openChangedFile",
         "title": "Open changed file diff",
         "category": "CodeCommit"
+      },
+      {
+        "command": "codecommit.approvePullRequest",
+        "title": "Approve PR",
+        "category": "CodeCommit",
+        "icon": "$(check)"
+      },
+      {
+        "command": "codecommit.revokeApproval",
+        "title": "Revoke PR approval",
+        "category": "CodeCommit",
+        "icon": "$(close)"
       }
     ],
     "menus": {
@@ -48,6 +60,18 @@
         {
           "command": "codecommit.openChangedFile",
           "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "codecommit.approvePullRequest",
+          "when": "view == codecommit.changedFiles",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codecommit.revokeApproval",
+          "when": "view == codecommit.changedFiles",
+          "group": "navigation@2"
         }
       ]
     },

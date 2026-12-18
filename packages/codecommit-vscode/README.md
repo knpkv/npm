@@ -29,7 +29,12 @@ Private package, shipped as a `.vsix`.
   A checkout with local changes is left alone on the next open, so run `git checkout -- .` in it,
   or delete the folder, to get back to the PR head.
 
-Comments, approve and revoke come in a later phase.
+- **Approve or revoke at the reviewed head.** The ✓ and ✕ buttons on the _Changed files_ view
+  (or `CodeCommit: Approve PR` / `CodeCommit: Revoke PR approval`) ask first, then approve the PR
+  revision at the commit the checkout was cloned at. If the author pushed since, CodeCommit is not
+  asked and you are told to open the PR again. A destination branch that moved does not block it.
+
+Comments come in a later phase.
 
 ## Requirements
 
@@ -40,12 +45,13 @@ Comments, approve and revoke come in a later phase.
 
 IAM actions used:
 
-| Action                      | Why                                          |
-| --------------------------- | -------------------------------------------- |
-| `sts:GetCallerIdentity`     | Read each profile's account id               |
-| `codecommit:GetPullRequest` | Find the PR and read its merge base and head |
-| `codecommit:GetDifferences` | List the changed files                       |
-| `codecommit:GitPull`        | Clone and fetch the PR checkout              |
+| Action                                      | Why                                          |
+| ------------------------------------------- | -------------------------------------------- |
+| `sts:GetCallerIdentity`                     | Read each profile's account id               |
+| `codecommit:GetPullRequest`                 | Find the PR and read its merge base and head |
+| `codecommit:GetDifferences`                 | List the changed files                       |
+| `codecommit:GitPull`                        | Clone and fetch the PR checkout              |
+| `codecommit:UpdatePullRequestApprovalState` | Approve or revoke                            |
 
 ## Build
 
@@ -54,6 +60,23 @@ pnpm --filter "@knpkv/codecommit-vscode^..." build
 pnpm --filter @knpkv/codecommit-vscode package   # dist/codecommit-vscode.vsix
 code-server --install-extension packages/codecommit-vscode/dist/codecommit-vscode.vsix
 ```
+
+## Run code-server
+
+The Firefox extension (`@knpkv/codecommit-firefox`) expects code-server on `127.0.0.1:7431`:
+
+```bash
+code-server --bind-addr 127.0.0.1:7431
+```
+
+Keep workspace trust on. The checkout is the PR author's code: when code-server asks whether you
+trust its authors, answer no. Restricted Mode then ignores the PR's `.vscode` tasks, settings and
+workspace extensions, and the built-in TypeScript server still gives go-to-definition. Trusting the
+checkout lets anyone who can push to the PR branch run code as you, with your AWS session.
+
+Keep code-server's password login (`auth: password` in `~/.config/code-server/config.yaml`, the
+default). Never `--auth none`: any page that reaches `127.0.0.1:7431` would get a shell. Sign in once
+in a normal tab; the Firefox extension carries that login into the console page's frame.
 
 The bundle step fails if any libsql code gets into `dist/extension.cjs`. The extension imports
 `@knpkv/codecommit-core` only by subpath, never through its index.

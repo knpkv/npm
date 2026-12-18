@@ -35,6 +35,18 @@ it.layer(NodeServices.layer)("extension manifest", (it) => {
       assert.strictEqual(manifest.capabilities.virtualWorkspaces, false)
     }))
 
+  /**
+   * The checkout is the PR author's code; with trust off its `.vscode` tasks and settings run as the
+   * reviewer, who holds an AWS session. The README must never tell people to turn trust off.
+   */
+  it.effect("README keeps workspace trust on", () =>
+    Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const readme = yield* fs.readFileString(path.join(import.meta.dirname, "..", "README.md"))
+      assert.isFalse(readme.includes("--disable-workspace-trust"))
+    }))
+
   /** Activation on a review checkout runs `codecommit.changedFiles.focus`, which exists only for a contributed view. */
   it.effect("contributes the Changed files view to Source Control", () =>
     Effect.gen(function*() {

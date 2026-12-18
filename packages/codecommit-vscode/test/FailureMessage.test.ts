@@ -3,8 +3,11 @@ import { AwsProfileName, AwsRegion, PullRequestId, RepositoryName } from "@knpkv
 import { AwsCredentialError } from "@knpkv/codecommit-core/Errors.js"
 import { GitCheckoutDirtyError, GitCommandError } from "@knpkv/codecommit-core/ProfileGitCheckout.js"
 import { PullRequestAccountSignInRequiredError } from "@knpkv/codecommit-core/ReadClient.js"
+import { CodeCommitReviewConflictError } from "@knpkv/codecommit-core/ReviewClient.js"
 
 import { AccountPickCancelledError } from "../src/AccountPicker.js"
+import { ApprovalDeclinedError, ReviewedHeadChangedError } from "../src/Approval.js"
+import { EditorCallError } from "../src/EditorCall.js"
 import { failureMessage, failureSeverity } from "../src/FailureMessage.js"
 import { OpenDeclinedError } from "../src/OpenConsent.js"
 
@@ -44,6 +47,31 @@ describe("failureMessage", () => {
     const error = new GitCommandError({ args: ["fetch"], exitCode: 128, stderr: "fatal: repository not found" })
     assert.strictEqual(failureMessage(error), "fatal: repository not found")
   })
+
+  it("tells the person to reopen when the PR moved past the reviewed head", () => {
+    const error = new CodeCommitReviewConflictError({ operation: "preflight", reason: "source-commit-changed" })
+    assert.strictEqual(
+      failureMessage(error),
+      "The PR was updated after this checkout; open it again and review the new head."
+    )
+  })
+
+  it("names the head the list showed and the head the checkout moved to", () => {
+    const error = new ReviewedHeadChangedError({
+      pullRequestId: "42",
+      shownCommit: "aaaaaaaaaaaa1111",
+      checkoutCommit: "bbbbbbbbbbbb2222"
+    })
+    assert.strictEqual(
+      failureMessage(error),
+      "PR 42 was reopened at bbbbbbbbbbbb after this list showed aaaaaaaaaaaa; the list is refreshed, review it before approving."
+    )
+  })
+
+  it("names the editor call that failed", () => {
+    const error = new EditorCallError({ call: "vscode.diff", message: "no editor" })
+    assert.strictEqual(failureMessage(error), "The editor refused vscode.diff: no editor")
+  })
 })
 
 describe("failureSeverity", () => {
@@ -51,6 +79,10 @@ describe("failureSeverity", () => {
     assert.strictEqual(failureSeverity(new AccountPickCancelledError({ candidates: 2 })), "quiet")
     assert.strictEqual(
       failureSeverity(new OpenDeclinedError({ repositoryName: "payments-api", pullRequestId: "42" })),
+      "quiet"
+    )
+    assert.strictEqual(
+      failureSeverity(new ApprovalDeclinedError({ change: "approve", pullRequestId: "42" })),
       "quiet"
     )
     assert.strictEqual(

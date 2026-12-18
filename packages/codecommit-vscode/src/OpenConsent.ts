@@ -7,6 +7,8 @@
  */
 import { Context, type Effect, Schema } from "effect"
 
+import type { EditorCallError } from "./EditorCall.js"
+
 /** What the person is asked to approve. */
 export interface OpenTarget {
   readonly repositoryName: string
@@ -25,5 +27,5 @@ export class OpenDeclinedError extends Schema.TaggedError<OpenDeclinedError>()(
 
 /** Asks the person whether to open one pull request. */
 export class OpenConsent extends Context.Service<OpenConsent, {
-  readonly confirm: (target: OpenTarget) => Effect.Effect<void, OpenDeclinedError>
+  readonly confirm: (target: OpenTarget) => Effect.Effect<void, OpenDeclinedError | EditorCallError>
 }>()("@knpkv/codecommit-vscode/OpenConsent") {}

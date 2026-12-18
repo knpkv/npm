@@ -14,16 +14,25 @@ import { EventsHub } from "@knpkv/codecommit-core/CacheService/EventsHub.js"
 import * as ChildEnv from "@knpkv/codecommit-core/ChildEnv.js"
 import { ConfigServiceLive } from "@knpkv/codecommit-core/ConfigService.js"
 import { CodeCommitReadClient, type PullRequestAccountMatch } from "@knpkv/codecommit-core/ReadClient.js"
-import type { Array } from "effect"
-import { Cause, Effect, Exit, Layer, ManagedRuntime, Option, Predicate } from "effect"
+import { CodeCommitReviewClient } from "@knpkv/codecommit-core/ReviewClient.js"
+import { Array, Cause, Effect, Exit, Layer, ManagedRuntime, Option, Predicate, Ref } from "effect"
 import { homedir } from "node:os"
 import * as nodePath from "node:path"
 import * as vscode from "vscode"
 
 import { AccountPickCancelledError, AccountPicker } from "./AccountPicker.js"
+import {
+  type ApprovalChange,
+  ApprovalConsent,
+  ApprovalDeclinedError,
+  type ApprovalPrompt,
+  changeApproval,
+  NotAReviewCheckoutError
+} from "./Approval.js"
 import { loadCandidates } from "./Candidates.js"
 import { type ChangedFileEntry, DiffSide, type DiffSide as DiffSideType, loadChangedFiles } from "./ChangedFiles.js"
 import { type BlobRequest, encodeBlobRequest, readBlobDocument } from "./DiffDocument.js"
+import { editorCall } from "./EditorCall.js"
 import { failureMessage, failureSeverity, type ReviewFailure } from "./FailureMessage.js"
 import { OpenConsent, OpenDeclinedError, type OpenTarget } from "./OpenConsent.js"
 import { openPullRequest } from "./OpenPullRequest.js"
@@ -43,8 +52,8 @@ interface ChangedFileRow {
 }
 
 const quickPickAccounts = (matches: Array.NonEmptyReadonlyArray<PullRequestAccountMatch>) =>
-  Effect.promise(() =>
-    Promise.resolve(vscode.window.showQuickPick(
+  editorCall("showQuickPick", () =>
+    vscode.window.showQuickPick(
       matches.map((match) => ({
         label: match.account.profile,
         description: match.account.region,
@@ -52,15 +61,14 @@ const quickPickAccounts = (matches: Array.NonEmptyReadonlyArray<PullRequestAccou
         match
       })),
       { title: "Several accounts hold this pull request", placeHolder: "Pick the account to review with" }
-    ))
-  ).pipe(
-    Effect.flatMap((picked) =>
-      Option.match(Option.fromNullishOr(picked), {
-        onNone: () => Effect.fail(new AccountPickCancelledError({ candidates: matches.length })),
-        onSome: (item) => Effect.succeed(item.match)
-      })
+    )).pipe(
+      Effect.flatMap((picked) =>
+        Option.match(Option.fromNullishOr(picked), {
+          onNone: () => Effect.fail(new AccountPickCancelledError({ candidates: matches.length })),
+          onSome: (item) => Effect.succeed(item.match)
+        })
+      )
     )
-  )
 
 const makeRuntime = () => {
   const hostEnvironment = ChildEnv.layerHostEnvironment(process.env)
@@ -68,11 +76,17 @@ const makeRuntime = () => {
     Layer.provide(NodeHttpClient.layerFetch),
     Layer.provide(AwsClientConfig.Default)
   )
+  const reviewClient = CodeCommitReviewClient.live.pipe(
+    Layer.provide(readClient),
+    Layer.provide(NodeHttpClient.layerFetch),
+    Layer.provide(AwsClientConfig.Default)
+  )
   const config = ConfigServiceLive.pipe(Layer.provide(EventsHub.Default))
   const picker = Layer.succeed(AccountPicker, AccountPicker.of({ pick: quickPickAccounts }))
   const consent = Layer.succeed(OpenConsent, OpenConsent.of({ confirm: confirmOpen }))
+  const approvalConsent = Layer.succeed(ApprovalConsent, ApprovalConsent.of({ confirm: confirmApproval }))
   return ManagedRuntime.make(
-    Layer.mergeAll(readClient, config, ReviewCheckout.layer, picker, consent).pipe(
+    Layer.mergeAll(readClient, reviewClient, config, ReviewCheckout.layer, picker, consent, approvalConsent).pipe(
       Layer.provide(hostEnvironment),
       Layer.provideMerge(NodeServices.layer)
     )
@@ -105,8 +119,8 @@ const openFolderPath = () =>
 const OPEN_ACTION = "Clone and open"
 
 const confirmOpen = (target: OpenTarget) =>
-  Effect.promise(() =>
-    Promise.resolve(vscode.window.showWarningMessage(
+  editorCall("showWarningMessage", () =>
+    vscode.window.showWarningMessage(
       `Open ${target.repositoryName} PR ${target.pullRequestId}?`,
       {
         modal: true,
@@ -114,16 +128,36 @@ const confirmOpen = (target: OpenTarget) =>
           `"${target.title}"\n\nClones the repository with profile ${target.profile} (account ${target.accountId}, ${target.region}) and reopens this window on the clone.`
       },
       OPEN_ACTION
-    ))
-  ).pipe(
-    Effect.flatMap((answer) =>
-      answer === OPEN_ACTION
-        ? Effect.void
-        : Effect.fail(
-          new OpenDeclinedError({ repositoryName: target.repositoryName, pullRequestId: target.pullRequestId })
-        )
+    )).pipe(
+      Effect.flatMap((answer) =>
+        answer === OPEN_ACTION
+          ? Effect.void
+          : Effect.fail(
+            new OpenDeclinedError({ repositoryName: target.repositoryName, pullRequestId: target.pullRequestId })
+          )
+      )
     )
-  )
+
+const confirmApproval = ({ change, metadata }: ApprovalPrompt) => {
+  const action = change === "approve" ? "Approve" : "Revoke approval"
+  return editorCall("showWarningMessage", () =>
+    vscode.window.showWarningMessage(
+      `${action}: ${metadata.repositoryName} PR ${metadata.pullRequestId}?`,
+      {
+        modal: true,
+        detail: `"${metadata.title}"\n\nAt the reviewed head ${
+          metadata.sourceCommit.slice(0, 12)
+        }, as profile ${metadata.profile} (account ${metadata.accountId}, ${metadata.region}). Refused if the PR was updated since.`
+      },
+      action
+    )).pipe(
+      Effect.flatMap((answer) =>
+        answer === action
+          ? Effect.void
+          : Effect.fail(new ApprovalDeclinedError({ change, pullRequestId: metadata.pullRequestId }))
+      )
+    )
+}
 
 /** Called by the editor when the extension starts. */
 export const activate = (context: vscode.ExtensionContext): void => {
@@ -166,12 +200,11 @@ export const activate = (context: vscode.ExtensionContext): void => {
               (unreachable) => Effect.sync(() => log.warn(`Could not ask profile ${unreachable.account.profile}`))
             )
             log.info(`${opened.cloned ? "Cloned" : "Reused"} ${opened.checkoutPath}`)
-            yield* Effect.promise(closeOpeningTabs)
-            yield* Effect.promise(() =>
+            yield* editorCall("close entry tabs", closeOpeningTabs)
+            yield* editorCall("vscode.openFolder", () =>
               vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(opened.checkoutPath), {
                 forceReuseWindow: true
-              })
-            )
+              }))
           }),
           undefined
         )
@@ -213,7 +246,47 @@ export const activate = (context: vscode.ExtensionContext): void => {
     }
   }
 
+  /** The head the changed-files view last listed; approval refuses any other. */
+  const shownCommit = Ref.makeUnsafe(Option.none<string>())
+
+  /** The changed-files rows of a review checkout; none when the folder is not one. */
+  const loadRows = (checkoutPath: string) =>
+    Effect.gen(function*() {
+      const maybeMetadata = yield* readReviewMetadata(checkoutPath)
+      if (Option.isNone(maybeMetadata)) return []
+      const metadata = maybeMetadata.value
+      const entries = yield* loadChangedFiles(metadata)
+      yield* Ref.set(shownCommit, Option.some(metadata.sourceCommit))
+      return entries.map((entry): ChangedFileRow => ({ checkoutPath, metadata, entry }))
+    })
+
   const treeChanged = new vscode.EventEmitter<void>()
+  const blobChanged = new vscode.EventEmitter<vscode.Uri>()
+
+  /**
+   * Another open of the same PR rewrites the review record when it moves the checkout to a newer head:
+   * relist the changed files and re-read open base-side diffs, so the window shows what it would approve.
+   */
+  const reviewRecordChanged = () => {
+    treeChanged.fire()
+    for (const document of vscode.workspace.textDocuments) {
+      if (document.uri.scheme === BLOB_SCHEME) blobChanged.fire(document.uri)
+    }
+  }
+  const recordWatcher = Option.match(Option.fromNullishOr(vscode.workspace.workspaceFolders?.[0]), {
+    onNone: () => vscode.Disposable.from(),
+    onSome: (folder) => {
+      const watcher = vscode.workspace.createFileSystemWatcher(
+        new vscode.RelativePattern(folder, ".git/codecommit-review.json")
+      )
+      return vscode.Disposable.from(
+        watcher,
+        watcher.onDidChange(reviewRecordChanged),
+        watcher.onDidCreate(reviewRecordChanged),
+        watcher.onDidDelete(reviewRecordChanged)
+      )
+    }
+  })
   const treeProvider: vscode.TreeDataProvider<ChangedFileRow> = {
     onDidChangeTreeData: treeChanged.event,
     getTreeItem: (row) => {
@@ -226,26 +299,42 @@ export const activate = (context: vscode.ExtensionContext): void => {
     getChildren: (row) => {
       const maybeFolder = openFolderPath()
       if (row !== undefined || Option.isNone(maybeFolder)) return []
-      const checkoutPath = maybeFolder.value
-      return run(
-        Effect.gen(function*() {
-          const maybeMetadata = yield* readReviewMetadata(checkoutPath)
-          if (Option.isNone(maybeMetadata)) return []
-          const metadata = maybeMetadata.value
-          const entries = yield* loadChangedFiles(metadata)
-          return entries.map((entry) => ({ checkoutPath, metadata, entry }))
-        }),
-        []
-      )
+      return run(loadRows(maybeFolder.value), [])
     }
   }
 
-  const openChangedFile = (row: ChangedFileRow) =>
-    vscode.commands.executeCommand(
-      "vscode.diff",
-      sideUri({ row, side: row.entry.left }),
-      sideUri({ row, side: row.entry.right }),
-      `${row.entry.path} (PR ${row.metadata.pullRequestId})`
+  const showDiff = (row: ChangedFileRow) =>
+    editorCall("vscode.diff", () =>
+      vscode.commands.executeCommand(
+        "vscode.diff",
+        sideUri({ row, side: row.entry.left }),
+        sideUri({ row, side: row.entry.right }),
+        `${row.entry.path} (PR ${row.metadata.pullRequestId})`
+      ))
+
+  const openChangedFile = (row: ChangedFileRow) => run(showDiff(row), undefined)
+
+  const approval = (change: ApprovalChange) => () =>
+    run(
+      Effect.gen(function*() {
+        const maybeFolder = openFolderPath()
+        const maybeShown = yield* Ref.get(shownCommit)
+        if (Option.isNone(maybeFolder) || Option.isNone(maybeShown)) {
+          return yield* new NotAReviewCheckoutError({ path: Option.getOrElse(maybeFolder, () => "") })
+        }
+        const summary = yield* changeApproval({
+          checkoutPath: maybeFolder.value,
+          change,
+          shownCommit: maybeShown.value
+        }).pipe(Effect.tapError((error) =>
+          Effect.sync(() => {
+            if (error._tag === "ReviewedHeadChangedError") treeChanged.fire()
+          })
+        ))
+        log.info(summary)
+        void vscode.window.showInformationMessage(summary)
+      }),
+      undefined
     )
 
   const promptForUrl = () =>
@@ -261,9 +350,12 @@ export const activate = (context: vscode.ExtensionContext): void => {
     log,
     changeEmitter,
     treeChanged,
+    blobChanged,
+    recordWatcher,
     { dispose: () => void runtime.dispose() },
     vscode.workspace.registerFileSystemProvider(OPEN_SCHEME, entryProvider, { isReadonly: true }),
     vscode.workspace.registerTextDocumentContentProvider(BLOB_SCHEME, {
+      onDidChange: blobChanged.event,
       provideTextDocumentContent: (uri) =>
         Option.match(openFolderPath(), {
           onNone: () => "",
@@ -272,17 +364,28 @@ export const activate = (context: vscode.ExtensionContext): void => {
     }),
     vscode.window.registerTreeDataProvider(CHANGED_FILES_VIEW, treeProvider),
     vscode.commands.registerCommand("codecommit.openPullRequestFromUrl", promptForUrl),
-    vscode.commands.registerCommand("codecommit.openChangedFile", openChangedFile)
+    vscode.commands.registerCommand("codecommit.openChangedFile", openChangedFile),
+    vscode.commands.registerCommand("codecommit.approvePullRequest", approval("approve")),
+    vscode.commands.registerCommand("codecommit.revokeApproval", approval("revoke-approval"))
   )
 
   // A window reopened on a review checkout shows Source Control with this view collapsed: bring it up.
+  // On arrival (no editor restored yet) also open the first changed file's diff, so the review starts
+  // on a diff rather than an empty editor.
+  const arrivedFresh = vscode.window.tabGroups.all.every((group) => group.tabs.length === 0)
   void run(
     Effect.gen(function*() {
       const maybeFolder = openFolderPath()
       if (Option.isNone(maybeFolder)) return
       const maybeMetadata = yield* readReviewMetadata(maybeFolder.value)
       if (Option.isNone(maybeMetadata)) return
-      yield* Effect.promise(() => vscode.commands.executeCommand(`${CHANGED_FILES_VIEW}.focus`))
+      yield* editorCall("focus changed files", () => vscode.commands.executeCommand(`${CHANGED_FILES_VIEW}.focus`))
+      if (!arrivedFresh) return
+      const rows = yield* loadRows(maybeFolder.value)
+      yield* Option.match(Array.head(rows), {
+        onNone: () => Effect.void,
+        onSome: showDiff
+      })
     }),
     undefined
   )
