@@ -22,7 +22,12 @@ Private package, shipped as a `.vsix`.
   window has open, at the merge base recorded when it was cloned. A diff link cannot point at another
   folder or commit.
 - **Show what changed.** The _Changed files_ view in Source Control lists the PR's files, sorted
-  by path. Clicking a file opens a diff of the merge base against the PR head.
+  by path, and comes up by itself when the window opens on a checkout. Clicking a file opens a diff
+  of the merge base against the PR head.
+- **The diff's right side is the checkout's own file.** That keeps go-to-definition and the language
+  server working in the diff, but it is editable: _Revert Block_ or typing changes the checkout.
+  A checkout with local changes is left alone on the next open, so run `git checkout -- .` in it,
+  or delete the folder, to get back to the PR head.
 
 Comments, approve and revoke come in a later phase.
 

@@ -33,6 +33,7 @@ import { readReviewMetadata, type ReviewMetadata } from "./ReviewMetadata.js"
 const OPEN_SCHEME = "codecommit-pr"
 const BLOB_SCHEME = "codecommit-pr-blob"
 const OPENING_TEXT = new TextEncoder().encode("Opening PR…\n")
+const CHANGED_FILES_VIEW = "codecommit.changedFiles"
 
 /** One row of the changed-files view, with the checkout its paths are relative to. */
 interface ChangedFileRow {
@@ -269,9 +270,21 @@ export const activate = (context: vscode.ExtensionContext): void => {
           onSome: (checkoutPath) => run(readBlobDocument({ checkoutPath, query: uri.query }), "")
         })
     }),
-    vscode.window.registerTreeDataProvider("codecommit.changedFiles", treeProvider),
+    vscode.window.registerTreeDataProvider(CHANGED_FILES_VIEW, treeProvider),
     vscode.commands.registerCommand("codecommit.openPullRequestFromUrl", promptForUrl),
     vscode.commands.registerCommand("codecommit.openChangedFile", openChangedFile)
+  )
+
+  // A window reopened on a review checkout shows Source Control with this view collapsed: bring it up.
+  void run(
+    Effect.gen(function*() {
+      const maybeFolder = openFolderPath()
+      if (Option.isNone(maybeFolder)) return
+      const maybeMetadata = yield* readReviewMetadata(maybeFolder.value)
+      if (Option.isNone(maybeMetadata)) return
+      yield* Effect.promise(() => vscode.commands.executeCommand(`${CHANGED_FILES_VIEW}.focus`))
+    }),
+    undefined
   )
 }
 

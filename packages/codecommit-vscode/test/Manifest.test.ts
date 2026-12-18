@@ -9,7 +9,17 @@ const ManifestCapabilities = Schema.Struct({
   capabilities: Schema.Struct({
     untrustedWorkspaces: Schema.Struct({ supported: Schema.Boolean }),
     virtualWorkspaces: Schema.Boolean
+  }),
+  contributes: Schema.Struct({
+    views: Schema.Struct({ scm: Schema.Array(Schema.Struct({ id: Schema.String })) })
   })
+})
+
+const readManifest = Effect.gen(function*() {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const text = yield* fs.readFileString(path.join(import.meta.dirname, "..", "package.json"))
+  return yield* Schema.decodeEffect(Schema.fromJsonString(ManifestCapabilities))(text)
 })
 
 it.layer(NodeServices.layer)("extension manifest", (it) => {
@@ -20,11 +30,15 @@ it.layer(NodeServices.layer)("extension manifest", (it) => {
    */
   it.effect("runs in untrusted workspaces and refuses virtual ones", () =>
     Effect.gen(function*() {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const text = yield* fs.readFileString(path.join(import.meta.dirname, "..", "package.json"))
-      const manifest = yield* Schema.decodeEffect(Schema.fromJsonString(ManifestCapabilities))(text)
+      const manifest = yield* readManifest
       assert.strictEqual(manifest.capabilities.untrustedWorkspaces.supported, true)
       assert.strictEqual(manifest.capabilities.virtualWorkspaces, false)
+    }))
+
+  /** Activation on a review checkout runs `codecommit.changedFiles.focus`, which exists only for a contributed view. */
+  it.effect("contributes the Changed files view to Source Control", () =>
+    Effect.gen(function*() {
+      const manifest = yield* readManifest
+      assert.deepStrictEqual(manifest.contributes.views.scm.map((view) => view.id), ["codecommit.changedFiles"])
     }))
 })
