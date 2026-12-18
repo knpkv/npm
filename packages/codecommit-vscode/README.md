@@ -10,8 +10,11 @@ Private package, shipped as a `.vsix`.
   `?folder=<empty workspace>&payload=[["openFile","codecommit-pr:/open?url=…"]]`). The extension
   finds which enabled account in `~/.codecommit/config.json` holds the PR. When more than one does,
   it asks you to pick.
-- **Ask before cloning.** A link can come from anywhere, so every open first shows the repository,
-  PR, title, profile, account and region, and clones only after you confirm.
+- **Ask before any AWS call.** A link can come from anywhere, so every open first shows the
+  repository, PR and region the link names, and nothing reads AWS until you confirm. The button says
+  _Open_ when a clone of that PR is already on disk, _Clone and open_ otherwise. If the clone on disk
+  turns out to belong to another account than the one holding the PR, you are asked again before
+  cloning.
 - **Clone the PR at its head.** One checkout per PR under
   `~/.codecommit/review/<account>/<region>/<repository>/pr-<id>`. The window then reopens on that
   folder. A checkout with local changes is left alone, and you are told why.
@@ -33,6 +36,8 @@ Private package, shipped as a `.vsix`.
   (or `CodeCommit: Approve PR` / `CodeCommit: Revoke PR approval`) ask first, then approve the PR
   revision at the commit the checkout was cloned at. If the author pushed since, CodeCommit is not
   asked and you are told to open the PR again. A destination branch that moved does not block it.
+  Before asking, git must report the checkout at that commit with no tracked file changed: you
+  approve what you read, not an edited or moved working tree.
 
 Comments come in a later phase.
 
