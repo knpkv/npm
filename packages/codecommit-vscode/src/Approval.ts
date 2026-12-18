@@ -6,11 +6,13 @@
  * is approved. The destination side is read fresh, so a busy destination branch does not block it.
  * The person confirms first; the editor shows a modal, tests answer directly.
  */
+import { GitCheckoutDirtyError, GitCheckoutHeadMismatchError } from "@knpkv/codecommit-core/ProfileGitCheckout.js"
 import { CodeCommitReadClient } from "@knpkv/codecommit-core/ReadClient.js"
 import { CodeCommitReviewClient } from "@knpkv/codecommit-core/ReviewClient.js"
 import { Context, Effect, Option, Schema } from "effect"
 
 import type { EditorCallError } from "./EditorCall.js"
+import { ReviewCheckout } from "./ReviewCheckout.js"
 import { readReviewMetadata, type ReviewMetadata } from "./ReviewMetadata.js"
 
 /** Which approval change to make. */
@@ -69,6 +71,21 @@ export const changeApproval = Effect.fn("Approval.change")(function*(
   const consent = yield* ApprovalConsent
   const readClient = yield* CodeCommitReadClient
   const reviewClient = yield* CodeCommitReviewClient
+  const checkout = yield* ReviewCheckout
+
+  // The diff's right side is the working file, so what the person read is the checkout as it is
+  // now: it must still be the recorded head, with no tracked file edited.
+  const state = yield* checkout.state(input.checkoutPath)
+  if (state.head !== metadata.sourceCommit) {
+    return yield* new GitCheckoutHeadMismatchError({
+      path: input.checkoutPath,
+      expected: metadata.sourceCommit,
+      actual: state.head
+    })
+  }
+  if (state.changedPaths.length > 0) {
+    return yield* new GitCheckoutDirtyError({ path: input.checkoutPath, changedPaths: state.changedPaths })
+  }
 
   yield* consent.confirm({ change: input.change, metadata })
   const account = { profile: metadata.profile, region: metadata.region }

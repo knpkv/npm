@@ -1,6 +1,7 @@
 import { NodeServices } from "@effect/platform-node"
 import { assert, it } from "@effect/vitest"
 import { AwsProfileName, PullRequestId, RepositoryName } from "@knpkv/codecommit-core/Domain.js"
+import { GitCheckoutDirtyError, GitCheckoutHeadMismatchError } from "@knpkv/codecommit-core/ProfileGitCheckout.js"
 import { CodeCommitCommitId } from "@knpkv/codecommit-core/ReadClient.js"
 import {
   type CodeCommitReviewAction,
@@ -19,8 +20,9 @@ import {
   NotAReviewCheckoutError,
   ReviewedHeadChangedError
 } from "../src/Approval.js"
+import { type CheckoutState, ReviewCheckout } from "../src/ReviewCheckout.js"
 import { ReviewMetadata, writeReviewMetadata } from "../src/ReviewMetadata.js"
-import { clientLayer, provider, rawPullRequest, region, unused } from "./fixtures.js"
+import { checkout, clientLayer, provider, rawPullRequest, region, unused } from "./fixtures.js"
 
 type ApprovalAction = Extract<CodeCommitReviewAction, { readonly _tag: "approve" | "revoke-approval" }>
 
@@ -63,9 +65,18 @@ const declines = ApprovalConsent.of({
  * Returns the outcome, what the approval provider was sent and how often the PR was read.
  */
 const changeIn = Effect.fn("changeIn")(function*(
-  { change, consent = agrees, pushedSince = false, shownCommit = metadata.sourceCommit, withRecord = true }: {
+  {
+    change,
+    consent = agrees,
+    gitState = { head: metadata.sourceCommit, changedPaths: [] },
+    pushedSince = false,
+    shownCommit = metadata.sourceCommit,
+    withRecord = true
+  }: {
     readonly change: ApprovalChange
     readonly consent?: ApprovalConsent["Service"]
+    /** What git reports for the checkout: its HEAD and tracked files with local changes. */
+    readonly gitState?: CheckoutState
     readonly pushedSince?: boolean
     readonly shownCommit?: string
     readonly withRecord?: boolean
@@ -98,10 +109,15 @@ const changeIn = Effect.fn("changeIn")(function*(
     Layer.provide(Layer.succeed(CodeCommitReviewProvider, reviewProvider))
   )
   const result = yield* changeApproval({ checkoutPath, change, shownCommit }).pipe(
-    Effect.provide(Layer.mergeAll(read, review, Layer.succeed(ApprovalConsent, consent))),
+    Effect.provide(Layer.mergeAll(
+      read,
+      review,
+      Layer.succeed(ApprovalConsent, consent),
+      Layer.succeed(ReviewCheckout, checkout({ state: () => Effect.succeed(gitState) }))
+    )),
     Effect.result
   )
-  return { result, sent: yield* Ref.get(sent), reads: yield* Ref.get(reads) }
+  return { checkoutPath, result, sent: yield* Ref.get(sent), reads: yield* Ref.get(reads) }
 })
 
 it.layer(NodeServices.layer)("changeApproval", (it) => {
@@ -169,6 +185,44 @@ it.layer(NodeServices.layer)("changeApproval", (it) => {
             checkoutCommit: "head-commit-42"
           })
         )
+      )
+      assert.strictEqual(reads, 0)
+      assert.deepStrictEqual(sent, [])
+    }))
+
+  /**
+   * The diff's right side is the working file: a checkout moved off the recorded head, or with an
+   * edited tracked file, showed something other than the PR. `declines` proves the person is not asked.
+   */
+  it.effect("refuses, before asking, when git's HEAD is not the recorded head", () =>
+    Effect.gen(function*() {
+      const { checkoutPath, reads, result, sent } = yield* changeIn({
+        change: "approve",
+        consent: declines,
+        gitState: { head: "local-commit-1", changedPaths: [] }
+      })
+
+      assert.deepStrictEqual(
+        result,
+        Result.fail(
+          new GitCheckoutHeadMismatchError({ path: checkoutPath, expected: "head-commit-42", actual: "local-commit-1" })
+        )
+      )
+      assert.strictEqual(reads, 0)
+      assert.deepStrictEqual(sent, [])
+    }))
+
+  it.effect("refuses, before asking, when a tracked file has local changes", () =>
+    Effect.gen(function*() {
+      const { checkoutPath, reads, result, sent } = yield* changeIn({
+        change: "revoke-approval",
+        consent: declines,
+        gitState: { head: "head-commit-42", changedPaths: ["src/a.ts"] }
+      })
+
+      assert.deepStrictEqual(
+        result,
+        Result.fail(new GitCheckoutDirtyError({ path: checkoutPath, changedPaths: ["src/a.ts"] }))
       )
       assert.strictEqual(reads, 0)
       assert.deepStrictEqual(sent, [])
