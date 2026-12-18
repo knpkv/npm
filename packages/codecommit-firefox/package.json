@@ -1,0 +1,25 @@
+{
+  "name": "@knpkv/codecommit-firefox",
+  "version": "0.0.0",
+  "description": "Firefox button that opens the CodeCommit pull request on the current console page in code-server.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/knpkv/npm.git",
+    "directory": "packages/codecommit-firefox"
+  },
+  "scripts": {
+    "build": "node scripts/bundle.mjs",
+    "check": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "lint": "eslint \"{src,test}/**/*.ts\""
+  },
+  "devDependencies": {
+    "@effect/vitest": "4.0.0",
+    "effect": "4.0.0",
+    "esbuild": "0.28.2",
+    "vitest": "catalog:"
+  }
+}

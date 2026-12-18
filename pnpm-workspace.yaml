@@ -13,6 +13,7 @@ catalog:
 allowBuilds:
   "@ast-grep/cli": true
   "@google/genai": false
+  "@vscode/vsce-sign": false
   esbuild: false
   msgpackr-extract: false
   protobufjs: false

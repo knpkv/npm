@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "CodeCommit PR review in code-server",
+  "version": "0.1.0",
+  "description": "Opens the CodeCommit pull request you are looking at in code-server.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "codecommit-review@knpkv.dev",
+      "strict_min_version": "120.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
+  "icons": {
+    "48": "icons/codecommit.svg",
+    "96": "icons/codecommit.svg"
+  },
+  "permissions": ["activeTab"],
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "page_action": {
+    "default_title": "Open PR in code-server",
+    "default_icon": "icons/codecommit.svg",
+    "show_matches": [
+      "https://*.console.aws.amazon.com/codesuite/codecommit/repositories/*/pull-requests/*",
+      "https://*.console.amazonaws.cn/codesuite/codecommit/repositories/*/pull-requests/*",
+      "https://*.console.amazonaws-us-gov.com/codesuite/codecommit/repositories/*/pull-requests/*"
+    ]
+  }
+}

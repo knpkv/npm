@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/typescript_rule.json
+
+id: no-effect-promise-in-vscode-extension
+language: tsx
+severity: error
+message: "Wrap editor calls with editorCall, not Effect.promise: a rejected call must fail typed"
+
+rule:
+  pattern: Effect.promise($$$ARGS)
+
+files:
+  - "packages/codecommit-vscode/src/**/*.ts"
+
+note: |
+  Effect.promise turns a rejected vscode call (openFolder, diff, a quick pick) into a defect that
+  only the log shows. Use editorCall from ./EditorCall.js, which fails with EditorCallError:
+
+  yield* editorCall("vscode.openFolder", () => vscode.commands.executeCommand("vscode.openFolder", uri))

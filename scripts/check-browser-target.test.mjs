@@ -14,7 +14,7 @@ import { BROWSER_TARGET } from "../browser-target.ts"
 // Every browser build takes its target from browser-target.ts: each Vite build config and each esbuild
 // script sets `target: BROWSER_TARGET` imported from there, and none names browsers or an ES level itself.
 // Scripts that bundle only for Node emit no browser code; each is named here and must say `platform: "node"`.
-const nodeBundles = ["packages/relay/scripts/bundle.mjs"]
+const nodeBundles = ["packages/relay/scripts/bundle.mjs", "packages/codecommit-vscode/scripts/bundle.mjs"]
 
 const root = fileURLToPath(new URL("..", import.meta.url))
 const runtime = ManagedRuntime.make(NodeServices.layer)

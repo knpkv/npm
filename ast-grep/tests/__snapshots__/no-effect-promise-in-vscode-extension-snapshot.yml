@@ -1,0 +1,16 @@
+id: no-effect-promise-in-vscode-extension
+snapshots:
+  ? |
+    yield* Effect.promise(() => vscode.commands.executeCommand("vscode.openFolder", uri))
+  : labels:
+    - source: Effect.promise(() => vscode.commands.executeCommand("vscode.openFolder", uri))
+      style: primary
+      start: 7
+      end: 85
+  ? |
+    yield* Effect.promise(closeOpeningTabs)
+  : labels:
+    - source: Effect.promise(closeOpeningTabs)
+      style: primary
+      start: 7
+      end: 39
