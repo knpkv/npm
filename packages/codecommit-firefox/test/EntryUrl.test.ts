@@ -21,7 +21,7 @@ describe("codeServerEntryUrl", () => {
   it("opens an empty code-server window with the PR's openFile entry", () => {
     assert.strictEqual(
       codeServerEntryUrl({ origin: CODE_SERVER_ORIGIN, consoleUrl }),
-      "http://127.0.0.1:8080/?ew=true&payload=%5B%5B%22openFile%22%2C%22codecommit-pr%3A%2Fopen%3Furl%3D" +
+      "http://127.0.0.1:7431/?ew=true&payload=%5B%5B%22openFile%22%2C%22codecommit-pr%3A%2Fopen%3Furl%3D" +
         "https%253A%252F%252Feu-central-1.console.aws.amazon.com%252Fcodesuite%252Fcodecommit%252Frepositories" +
         "%252Fexample-repo%252Fpull-requests%252F42%252Fdetails%253Fregion%253Deu-central-1%22%5D%5D"
     )

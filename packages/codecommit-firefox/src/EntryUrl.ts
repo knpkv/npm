@@ -10,7 +10,7 @@
  */
 
 /** code-server's fixed loopback address. */
-export const CODE_SERVER_ORIGIN = "http://127.0.0.1:8080"
+export const CODE_SERVER_ORIGIN = "http://127.0.0.1:7431"
 
 /** The `codecommit-pr:` file whose read starts the open flow for `consoleUrl`. */
 export const entryFile = (consoleUrl: string): string => `codecommit-pr:/open?url=${encodeURIComponent(consoleUrl)}`

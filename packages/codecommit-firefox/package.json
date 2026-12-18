@@ -18,8 +18,10 @@
   },
   "devDependencies": {
     "@effect/vitest": "4.0.0",
+    "@types/node": "catalog:",
     "effect": "4.0.0",
     "esbuild": "0.28.2",
+    "happy-dom": "21.0.4",
     "vitest": "catalog:"
   }
 }
