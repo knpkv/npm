@@ -69,8 +69,27 @@ const mergeBaseOf = (pullRequest: CodeCommitPullRequestRevision) =>
     : Effect.succeed(pullRequest.mergeBase)
 
 /**
- * Decode the URL, find the account, ask the person, then clone at the head and record the review
- * while holding the checkout's lock.
+ * Whether any account already holds a review clone of this pull request, read from disk alone: the
+ * account is not known before the AWS reads the person has not agreed to yet.
+ */
+const anyCheckoutOf = Effect.fnUntraced(function*(
+  reviewRoot: string,
+  pullRequest: { readonly region: string; readonly repositoryName: string; readonly pullRequestId: string }
+) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  if (!(yield* fs.exists(reviewRoot))) return false
+  const accounts = yield* fs.readDirectory(reviewRoot)
+  const found = yield* Effect.forEach(
+    accounts,
+    (accountId) => fs.exists(reviewCheckoutPath(path, { reviewRoot, accountId, ...pullRequest }))
+  )
+  return found.includes(true)
+})
+
+/**
+ * Decode the URL, ask the person, find the account, then clone at the head and record the review
+ * while holding the checkout's lock. Nothing reads AWS before the person agrees.
  */
 export const openPullRequest = Effect.fn("openPullRequest")(function*(input: OpenPullRequestInput) {
   const client = yield* CodeCommitReadClient
@@ -84,6 +103,14 @@ export const openPullRequest = Effect.fn("openPullRequest")(function*(input: Ope
   const locator = yield* Schema.decodeEffect(CodeCommitPullRequestUrl)(input.url.trim()).pipe(
     Effect.mapError(() => new InvalidPullRequestUrlError({ url: input.url }))
   )
+  const named = {
+    repositoryName: locator.repositoryName,
+    pullRequestId: locator.pullRequestId,
+    region: locator.region
+  }
+  const existing = yield* anyCheckoutOf(input.reviewRoot, named)
+  yield* consent.confirm({ ...named, checkout: existing ? "existing" : "new" })
+
   const resolution = yield* resolvePullRequestAccount(locator, input.candidates)
   const match = yield* PullRequestAccountResolution.$match(resolution, {
     Found: (found) => Effect.succeed(found.match),
@@ -100,14 +127,11 @@ export const openPullRequest = Effect.fn("openPullRequest")(function*(input: Ope
     repositoryName: locator.repositoryName,
     pullRequestId: locator.pullRequestId
   })
-  yield* consent.confirm({
-    repositoryName: pullRequest.repositoryName,
-    pullRequestId: pullRequest.pullRequestId,
-    title: pullRequest.title,
-    profile: account.profile,
-    accountId: identity.accountId,
-    region: account.region
-  })
+  // The clone found on disk may belong to another account than the one holding the pull request;
+  // then the open clones after all, and the person was told it would not.
+  if (existing && !(yield* fs.exists(checkoutPath))) {
+    yield* consent.confirm({ ...named, checkout: "new" })
+  }
 
   const metadata = new ReviewMetadata({
     profile: account.profile,

@@ -17,7 +17,7 @@ import { AccountPickCancelledError } from "./AccountPicker.js"
 import { ApprovalDeclinedError, type NotAReviewCheckoutError, type ReviewedHeadChangedError } from "./Approval.js"
 import type { ReviewConfigUnreadableError } from "./Candidates.js"
 import type { CheckoutBusyError } from "./CheckoutLock.js"
-import type { BlobRequestInvalidError } from "./DiffDocument.js"
+import type { BlobRequestInvalidError, ChangedPathInvalidError } from "./DiffDocument.js"
 import type { EditorCallError } from "./EditorCall.js"
 import { OpenDeclinedError } from "./OpenConsent.js"
 import type { InvalidPullRequestUrlError, MergeBaseMissingError } from "./OpenPullRequest.js"
@@ -28,6 +28,7 @@ export type ReviewFailure =
   | AccountPickCancelledError
   | ApprovalDeclinedError
   | BlobRequestInvalidError
+  | ChangedPathInvalidError
   | CheckoutBusyError
   | CodeCommitReadError
   | CodeCommitReviewConflictError
@@ -81,6 +82,8 @@ export const failureMessage = (error: ReviewFailure): string =>
     ApprovalDeclinedError: ({ change, pullRequestId }) =>
       `PR ${pullRequestId} was not ${change === "approve" ? "approved" : "revoked"}.`,
     BlobRequestInvalidError: () => "This diff side was not made by the CodeCommit extension.",
+    ChangedPathInvalidError: ({ path }) =>
+      `CodeCommit names a changed file "${path}" that is not inside the repository; its diff is not opened.`,
     AwsApiError: awsFailure,
     AwsCredentialError: awsFailure,
     AwsThrottleError: awsFailure,

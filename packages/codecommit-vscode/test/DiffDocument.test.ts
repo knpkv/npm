@@ -1,12 +1,18 @@
 import { NodeServices } from "@effect/platform-node"
-import { assert, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { AwsProfileName, PullRequestId, RepositoryName } from "@knpkv/codecommit-core/Domain.js"
 import { CodeCommitCommitId } from "@knpkv/codecommit-core/ReadClient.js"
 import { Array, Effect, Ref, Result } from "effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
 
-import { BlobRequestInvalidError, encodeBlobRequest, readBlobDocument } from "../src/DiffDocument.js"
+import {
+  BlobRequestInvalidError,
+  ChangedPathInvalidError,
+  encodeBlobRequest,
+  readBlobDocument,
+  repositoryPath
+} from "../src/DiffDocument.js"
 import { type BlobAtCommit, ReviewCheckout } from "../src/ReviewCheckout.js"
 import { ReviewMetadata, writeReviewMetadata } from "../src/ReviewMetadata.js"
 import { checkout, region } from "./fixtures.js"
@@ -52,7 +58,7 @@ it.layer(NodeServices.layer)("readBlobDocument", (it) => {
   it.effect("shows the file at the review's merge base in the open checkout, untouched", () =>
     Effect.gen(function*() {
       const checkoutPath = yield* checkoutDirectory({ withRecord: true })
-      const query = encodeBlobRequest({ side: "base", path: "src/a b.ts" })
+      const query = yield* encodeBlobRequest({ side: "base", path: "src/a b.ts" })
       const { asked, result } = yield* readIn({ checkoutPath, query })
       assert.deepStrictEqual(result, Result.succeed("line\n"))
       assert.deepStrictEqual(asked, [{ checkoutPath, path: "src/a b.ts", commit: "merge-base-42" }])
@@ -61,7 +67,7 @@ it.layer(NodeServices.layer)("readBlobDocument", (it) => {
   it.effect("shows an absent side as an empty document without asking git", () =>
     Effect.gen(function*() {
       const checkoutPath = yield* checkoutDirectory({ withRecord: true })
-      const query = encodeBlobRequest({ side: "absent", path: "src/added.ts" })
+      const query = yield* encodeBlobRequest({ side: "absent", path: "src/added.ts" })
       const { asked, result } = yield* readIn({ checkoutPath, query })
       assert.deepStrictEqual(result, Result.succeed(""))
       assert.deepStrictEqual(asked, [])
@@ -98,9 +104,22 @@ it.layer(NodeServices.layer)("readBlobDocument", (it) => {
   it.effect("refuses a base side when the open folder is not a review checkout", () =>
     Effect.gen(function*() {
       const checkoutPath = yield* checkoutDirectory({ withRecord: false })
-      const query = encodeBlobRequest({ side: "base", path: "src/a.ts" })
+      const query = yield* encodeBlobRequest({ side: "base", path: "src/a.ts" })
       const { asked, result } = yield* readIn({ checkoutPath, query })
       assert.deepStrictEqual(result, Result.fail(new BlobRequestInvalidError({ query })))
       assert.deepStrictEqual(asked, [])
+    }))
+})
+
+describe("encodeBlobRequest and repositoryPath", () => {
+  it.effect("fail typed, not thrown, on a changed-file path that leaves the repository", () =>
+    Effect.gen(function*() {
+      for (const path of ["a//b", "../outside.ts", "/etc/passwd"]) {
+        const encoded = yield* Effect.result(encodeBlobRequest({ side: "base", path }))
+        const joined = yield* Effect.result(repositoryPath(path))
+        assert.deepStrictEqual(encoded, Result.fail(new ChangedPathInvalidError({ path })))
+        assert.deepStrictEqual(joined, Result.fail(new ChangedPathInvalidError({ path })))
+      }
+      assert.deepStrictEqual(yield* Effect.result(repositoryPath("src/a.ts")), Result.succeed("src/a.ts"))
     }))
 })

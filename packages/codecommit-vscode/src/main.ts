@@ -31,10 +31,10 @@ import {
 } from "./Approval.js"
 import { loadCandidates } from "./Candidates.js"
 import { type ChangedFileEntry, DiffSide, type DiffSide as DiffSideType, loadChangedFiles } from "./ChangedFiles.js"
-import { type BlobRequest, encodeBlobRequest, readBlobDocument } from "./DiffDocument.js"
+import { type BlobRequest, encodeBlobRequest, readBlobDocument, repositoryPath } from "./DiffDocument.js"
 import { editorCall } from "./EditorCall.js"
 import { failureMessage, failureSeverity, type ReviewFailure } from "./FailureMessage.js"
-import { OpenConsent, OpenDeclinedError, type OpenTarget } from "./OpenConsent.js"
+import { OpenConsent, OpenDeclinedError, openPrompt, type OpenTarget } from "./OpenConsent.js"
 import { openPullRequest } from "./OpenPullRequest.js"
 import * as ReviewCheckout from "./ReviewCheckout.js"
 import { readReviewMetadata, type ReviewMetadata } from "./ReviewMetadata.js"
@@ -103,40 +103,40 @@ const closeOpeningTabs = () =>
   vscode.window.tabGroups.close(vscode.window.tabGroups.all.flatMap((group) => group.tabs.filter(isOpeningTab)))
 
 const blobUri = (request: BlobRequest) =>
-  vscode.Uri.from({ scheme: BLOB_SCHEME, path: `/${request.path}`, query: encodeBlobRequest(request) })
+  Effect.map(
+    encodeBlobRequest(request),
+    (query) => vscode.Uri.from({ scheme: BLOB_SCHEME, path: `/${request.path}`, query })
+  )
 
+// Every side's path is checked before use: CodeCommit's paths are provider data, and a working-tree
+// path is joined to the checkout.
 const sideUri = ({ row, side }: { readonly row: ChangedFileRow; readonly side: DiffSideType }) =>
   DiffSide.$match(side, {
     Absent: () => blobUri({ side: "absent", path: row.entry.path }),
     AtBase: ({ path }) => blobUri({ side: "base", path }),
-    WorkingTree: ({ path }) => vscode.Uri.file(nodePath.join(row.checkoutPath, path))
+    WorkingTree: ({ path }) =>
+      Effect.map(repositoryPath(path), (inside) => vscode.Uri.file(nodePath.join(row.checkoutPath, inside)))
   })
 
 /** The folder open in this window: the review checkout, when the window holds one. */
 const openFolderPath = () =>
   Option.map(Option.fromNullishOr(vscode.workspace.workspaceFolders?.[0]), (f) => f.uri.fsPath)
 
-const OPEN_ACTION = "Clone and open"
-
-const confirmOpen = (target: OpenTarget) =>
-  editorCall("showWarningMessage", () =>
-    vscode.window.showWarningMessage(
-      `Open ${target.repositoryName} PR ${target.pullRequestId}?`,
-      {
-        modal: true,
-        detail:
-          `"${target.title}"\n\nClones the repository with profile ${target.profile} (account ${target.accountId}, ${target.region}) and reopens this window on the clone.`
-      },
-      OPEN_ACTION
-    )).pipe(
-      Effect.flatMap((answer) =>
-        answer === OPEN_ACTION
-          ? Effect.void
-          : Effect.fail(
-            new OpenDeclinedError({ repositoryName: target.repositoryName, pullRequestId: target.pullRequestId })
-          )
-      )
+const confirmOpen = (target: OpenTarget) => {
+  const prompt = openPrompt(target)
+  return editorCall(
+    "showWarningMessage",
+    () => vscode.window.showWarningMessage(prompt.message, { modal: true, detail: prompt.detail }, prompt.action)
+  ).pipe(
+    Effect.flatMap((answer) =>
+      answer === prompt.action
+        ? Effect.void
+        : Effect.fail(
+          new OpenDeclinedError({ repositoryName: target.repositoryName, pullRequestId: target.pullRequestId })
+        )
     )
+  )
+}
 
 const confirmApproval = ({ change, metadata }: ApprovalPrompt) => {
   const action = change === "approve" ? "Approve" : "Revoke approval"
@@ -303,14 +303,20 @@ export const activate = (context: vscode.ExtensionContext): void => {
     }
   }
 
-  const showDiff = (row: ChangedFileRow) =>
-    editorCall("vscode.diff", () =>
-      vscode.commands.executeCommand(
-        "vscode.diff",
-        sideUri({ row, side: row.entry.left }),
-        sideUri({ row, side: row.entry.right }),
-        `${row.entry.path} (PR ${row.metadata.pullRequestId})`
-      ))
+  const showDiff = Effect.fnUntraced(function*(row: ChangedFileRow) {
+    const left = yield* sideUri({ row, side: row.entry.left })
+    const right = yield* sideUri({ row, side: row.entry.right })
+    yield* editorCall(
+      "vscode.diff",
+      () =>
+        vscode.commands.executeCommand(
+          "vscode.diff",
+          left,
+          right,
+          `${row.entry.path} (PR ${row.metadata.pullRequestId})`
+        )
+    )
+  })
 
   const openChangedFile = (row: ChangedFileRow) => run(showDiff(row), undefined)
 

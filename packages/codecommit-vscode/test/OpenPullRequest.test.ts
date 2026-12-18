@@ -53,10 +53,14 @@ const fakeClone = (
     Effect.orDie
   )
 
-/** Runs the open in a fresh temp review root, recording what the git boundary was asked to place. */
+/**
+ * Runs the open in a fresh temp review root, recording what the git boundary was asked to place.
+ * `clonedFor` leaves an earlier review clone of PR 42 under each named account id.
+ */
 const openIn = Effect.fn("openIn")(function*(
-  { candidates, consent = consentThatAgrees, picker = pickerThatFails }: {
+  { candidates, clonedFor = [], consent = consentThatAgrees, picker = pickerThatFails }: {
     readonly candidates: ReadonlyArray<CodeCommitReadAccount>
+    readonly clonedFor?: ReadonlyArray<string>
     readonly picker?: AccountPicker["Service"]
     readonly consent?: OpenConsent["Service"]
   }
@@ -65,6 +69,13 @@ const openIn = Effect.fn("openIn")(function*(
   const path = yield* Path.Path
   const tempDirectory = yield* fs.makeTempDirectoryScoped({ prefix: "codecommit-review-" })
   const reviewRoot = path.join(tempDirectory, "review")
+  yield* Effect.forEach(
+    clonedFor,
+    (accountId) =>
+      fs.makeDirectory(path.join(reviewRoot, accountId, "eu-west-1", "payments-api", "pr-42", ".git"), {
+        recursive: true
+      })
+  )
   const placed = yield* Ref.make<ReadonlyArray<EnsureCheckoutInput>>([])
   const result = yield* openPullRequest({ url: consoleUrl, candidates, reviewRoot }).pipe(
     Effect.provideService(AccountPicker, picker),
@@ -127,9 +138,15 @@ it.layer(Layer.mergeAll(clientLayer(scripted), NodeServices.layer))("openPullReq
       assert.deepStrictEqual(placed, [])
     }))
 
-  it.effect("asks the person, naming the repository, pull request and account, before any clone", () =>
+  it.effect("asks the person from the URL alone, and reads nothing from AWS when they decline", () =>
     Effect.gen(function*() {
       const asked = yield* Ref.make<ReadonlyArray<OpenTarget>>([])
+      const reads = yield* Ref.make(0)
+      const counted = <A>(answer: Effect.Effect<A>) => Ref.update(reads, (n) => n + 1).pipe(Effect.andThen(answer))
+      const counting = provider({
+        getCallerIdentity: () => counted(Effect.succeed(rawCallerIdentity)),
+        getPullRequest: () => counted(Effect.succeed(rawPullRequest({ mergeBase: "merge-base-42" })))
+      })
       const { placed, result, reviewRoot } = yield* openIn({
         candidates: [account("team-b.holds")],
         consent: OpenConsent.of({
@@ -140,25 +157,47 @@ it.layer(Layer.mergeAll(clientLayer(scripted), NodeServices.layer))("openPullReq
               )
             )
         })
-      })
-      const targets = yield* Ref.get(asked)
+      }).pipe(Effect.provide(clientLayer(counting)))
       const fs = yield* FileSystem.FileSystem
-      const reviewRootMade = yield* fs.exists(reviewRoot)
 
-      assert.deepStrictEqual(targets, [{
+      assert.deepStrictEqual(yield* Ref.get(asked), [{
         repositoryName: "payments-api",
         pullRequestId: "42",
-        title: "Review in code-server",
-        profile: "team-b.holds",
-        accountId: "111111111111",
-        region: "eu-west-1"
+        region: "eu-west-1",
+        checkout: "new"
       }])
       assert.deepStrictEqual(
         result,
         Result.fail(new OpenDeclinedError({ repositoryName: "payments-api", pullRequestId: "42" }))
       )
+      assert.strictEqual(yield* Ref.get(reads), 0)
       assert.deepStrictEqual(placed, [])
-      assert.isFalse(reviewRootMade)
+      assert.isFalse(yield* fs.exists(reviewRoot))
+    }))
+
+  it.effect("tells the person the clone exists when this pull request was opened before", () =>
+    Effect.gen(function*() {
+      const asked = yield* Ref.make<ReadonlyArray<OpenTarget>>([])
+      const { result } = yield* openIn({
+        candidates: [account("team-b.holds")],
+        clonedFor: ["111111111111"],
+        consent: OpenConsent.of({ confirm: (target) => Ref.update(asked, Array.append(target)) })
+      })
+      assert.deepStrictEqual(Result.getFailure(result), Option.none())
+      assert.deepStrictEqual((yield* Ref.get(asked)).map((target) => target.checkout), ["existing"])
+    }))
+
+  it.effect("asks again before cloning when the clone on disk belongs to another account", () =>
+    Effect.gen(function*() {
+      const asked = yield* Ref.make<ReadonlyArray<OpenTarget>>([])
+      const { placed, result } = yield* openIn({
+        candidates: [account("team-b.holds")],
+        clonedFor: ["999999999999"],
+        consent: OpenConsent.of({ confirm: (target) => Ref.update(asked, Array.append(target)) })
+      })
+      assert.deepStrictEqual(Result.getFailure(result), Option.none())
+      assert.deepStrictEqual((yield* Ref.get(asked)).map((target) => target.checkout), ["existing", "new"])
+      assert.strictEqual(placed.length, 1)
     }))
 
   it.effect("opens a pasted URL that carries surrounding whitespace", () =>

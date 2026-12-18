@@ -38,8 +38,24 @@ export class BlobRequestInvalidError extends Schema.TaggedError<BlobRequestInval
   { query: Schema.String }
 ) {}
 
-/** The query text for a request. */
-export const encodeBlobRequest = (request: BlobRequest): string => Schema.encodeSync(BlobRequestJson)(request)
+/**
+ * CodeCommit named a changed file by a path that is not inside the repository. Its diff is not
+ * opened: the path would reach outside the checkout.
+ */
+export class ChangedPathInvalidError extends Schema.TaggedError<ChangedPathInvalidError>()(
+  "ChangedPathInvalidError",
+  { path: Schema.String }
+) {}
+
+/** A changed file's path, checked to stay inside the repository before it is joined to the checkout. */
+export const repositoryPath = (path: string) =>
+  Schema.decodeEffect(RepositoryPath)(path).pipe(Effect.mapError(() => new ChangedPathInvalidError({ path })))
+
+/** The query text for a request; a path outside the repository fails typed instead of throwing. */
+export const encodeBlobRequest = (request: BlobRequest) =>
+  Schema.encodeEffect(BlobRequestJson)(request).pipe(
+    Effect.mapError(() => new ChangedPathInvalidError({ path: request.path }))
+  )
 
 /** The document text for a URI query, read from the review checkout open in this window. */
 export const readBlobDocument = Effect.fn("readBlobDocument")(function*(
