@@ -1,0 +1,141 @@
+/**
+ * Turn a CodeCommit console URL into a local checkout at the pull request's head, with the record
+ * the reopened window needs to show the pull request's changes.
+ *
+ * The URL names region, repository and id but not the account, so every enabled account in that
+ * region is asked; when several hold a match, the person picks.
+ */
+import { CodeCommitPullRequestUrl } from "@knpkv/codecommit-core/Domain.js"
+import { codeCommitCloneUrl } from "@knpkv/codecommit-core/ProfileGitCheckout.js"
+import {
+  type CodeCommitPullRequestRevision,
+  type CodeCommitReadAccount,
+  CodeCommitReadClient,
+  PullRequestAccountResolution,
+  type PullRequestAccountUnreachable,
+  resolvePullRequestAccount
+} from "@knpkv/codecommit-core/ReadClient.js"
+import { Effect, Schema } from "effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Path from "effect/Path"
+
+import { AccountPicker } from "./AccountPicker.js"
+import { withCheckoutLock } from "./CheckoutLock.js"
+import { OpenConsent } from "./OpenConsent.js"
+import { ReviewCheckout } from "./ReviewCheckout.js"
+import { reviewCheckoutPath, ReviewMetadata, writeReviewMetadata } from "./ReviewMetadata.js"
+
+/** The text is not a CodeCommit console pull request URL. */
+export class InvalidPullRequestUrlError extends Schema.TaggedError<InvalidPullRequestUrlError>()(
+  "InvalidPullRequestUrlError",
+  { url: Schema.String }
+) {}
+
+/**
+ * CodeCommit reported no merge base. The diff would have to guess its left side, and a guess against
+ * the destination tip shows changes the pull request did not make, so the open stops instead.
+ */
+export class MergeBaseMissingError extends Schema.TaggedError<MergeBaseMissingError>()(
+  "MergeBaseMissingError",
+  { repositoryName: Schema.String, pullRequestId: Schema.String }
+) {}
+
+/** What {@link openPullRequest} needs: the URL, the accounts to ask, and where checkouts live. */
+export interface OpenPullRequestInput {
+  readonly url: string
+  readonly candidates: ReadonlyArray<CodeCommitReadAccount>
+  readonly reviewRoot: string
+}
+
+/** A checkout ready to open as the window's folder. */
+export interface OpenedPullRequest {
+  readonly checkoutPath: string
+  readonly metadata: ReviewMetadata
+  readonly cloned: boolean
+  /** Accounts that could not be asked; a match there was not ruled out. */
+  readonly unreachable: ReadonlyArray<PullRequestAccountUnreachable>
+}
+
+const OWNER_ONLY = 0o700
+
+const mergeBaseOf = (pullRequest: CodeCommitPullRequestRevision) =>
+  pullRequest.mergeBase === null
+    ? Effect.fail(
+      new MergeBaseMissingError({
+        repositoryName: pullRequest.repositoryName,
+        pullRequestId: pullRequest.pullRequestId
+      })
+    )
+    : Effect.succeed(pullRequest.mergeBase)
+
+/**
+ * Decode the URL, find the account, ask the person, then clone at the head and record the review
+ * while holding the checkout's lock.
+ */
+export const openPullRequest = Effect.fn("openPullRequest")(function*(input: OpenPullRequestInput) {
+  const client = yield* CodeCommitReadClient
+  const picker = yield* AccountPicker
+  const consent = yield* OpenConsent
+  const checkout = yield* ReviewCheckout
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+
+  // Pasted URLs often carry a trailing newline or space.
+  const locator = yield* Schema.decodeEffect(CodeCommitPullRequestUrl)(input.url.trim()).pipe(
+    Effect.mapError(() => new InvalidPullRequestUrlError({ url: input.url }))
+  )
+  const resolution = yield* resolvePullRequestAccount(locator, input.candidates)
+  const match = yield* PullRequestAccountResolution.$match(resolution, {
+    Found: (found) => Effect.succeed(found.match),
+    Ambiguous: (ambiguous) => picker.pick(ambiguous.matches)
+  })
+  const { account, pullRequest } = match
+  const baseCommit = yield* mergeBaseOf(pullRequest)
+  const identity = yield* client.discoverAccount(account)
+
+  const checkoutPath = reviewCheckoutPath(path, {
+    reviewRoot: input.reviewRoot,
+    accountId: identity.accountId,
+    region: account.region,
+    repositoryName: locator.repositoryName,
+    pullRequestId: locator.pullRequestId
+  })
+  yield* consent.confirm({
+    repositoryName: pullRequest.repositoryName,
+    pullRequestId: pullRequest.pullRequestId,
+    title: pullRequest.title,
+    profile: account.profile,
+    accountId: identity.accountId,
+    region: account.region
+  })
+
+  const metadata = new ReviewMetadata({
+    profile: account.profile,
+    region: account.region,
+    accountId: identity.accountId,
+    repositoryName: pullRequest.repositoryName,
+    pullRequestId: pullRequest.pullRequestId,
+    title: pullRequest.title,
+    sourceReference: pullRequest.sourceReference,
+    sourceCommit: pullRequest.sourceCommit,
+    baseCommit
+  })
+  yield* fs.makeDirectory(input.reviewRoot, { recursive: true, mode: OWNER_ONLY })
+  const placed = yield* withCheckoutLock(
+    checkoutPath,
+    checkout.ensure({
+      account,
+      remote: codeCommitCloneUrl(locator),
+      path: checkoutPath,
+      sourceReference: pullRequest.sourceReference,
+      sourceCommit: pullRequest.sourceCommit
+    }).pipe(Effect.tap(() => writeReviewMetadata({ checkoutPath, metadata })))
+  )
+
+  return {
+    checkoutPath,
+    metadata,
+    cloned: placed.cloned,
+    unreachable: resolution.unreachable
+  } satisfies OpenedPullRequest
+})

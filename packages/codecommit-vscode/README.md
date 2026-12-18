@@ -1,0 +1,54 @@
+# @knpkv/codecommit-vscode
+
+Review AWS CodeCommit pull requests in VS Code or code-server, signed in with your AWS SSO profile.
+Private package, shipped as a `.vsix`.
+
+## What it does
+
+- **Open a PR from its console URL.** Run `CodeCommit: Open PR from URL`, or open
+  `codecommit-pr:/open?url=<console PR url>` (code-server:
+  `?folder=<empty workspace>&payload=[["openFile","codecommit-pr:/open?url=…"]]`). The extension
+  finds which enabled account in `~/.codecommit/config.json` holds the PR. When more than one does,
+  it asks you to pick.
+- **Ask before cloning.** A link can come from anywhere, so every open first shows the repository,
+  PR, title, profile, account and region, and clones only after you confirm.
+- **Clone the PR at its head.** One checkout per PR under
+  `~/.codecommit/review/<account>/<region>/<repository>/pr-<id>`. The window then reopens on that
+  folder, so go-to-definition works. A checkout with local changes is left alone, and you are told why.
+  While a window clones, it holds a `pr-<id>.lock` directory next to the checkout, so a second window
+  opening the same PR waits for it (up to two minutes). If a crash leaves the lock behind, the error
+  names it: remove it and open again.
+- **Diffs read only from the open checkout.** The base side of a diff is read from the folder the
+  window has open, at the merge base recorded when it was cloned. A diff link cannot point at another
+  folder or commit.
+- **Show what changed.** The _Changed files_ view in Source Control lists the PR's files, sorted
+  by path. Clicking a file opens a diff of the merge base against the PR head.
+
+Comments, approve and revoke come in a later phase.
+
+## Requirements
+
+- `git` and the AWS CLI v2 on `PATH`. Git fetches with `aws codecommit credential-helper`
+  under your profile, so no keys are stored.
+- A signed-in SSO session for every enabled profile you want searched. A profile that needs a
+  sign-in is named in the error, with the `aws sso login --profile …` command to run.
+
+IAM actions used:
+
+| Action                      | Why                                          |
+| --------------------------- | -------------------------------------------- |
+| `sts:GetCallerIdentity`     | Read each profile's account id               |
+| `codecommit:GetPullRequest` | Find the PR and read its merge base and head |
+| `codecommit:GetDifferences` | List the changed files                       |
+| `codecommit:GitPull`        | Clone and fetch the PR checkout              |
+
+## Build
+
+```bash
+pnpm --filter "@knpkv/codecommit-vscode^..." build
+pnpm --filter @knpkv/codecommit-vscode package   # dist/codecommit-vscode.vsix
+code-server --install-extension packages/codecommit-vscode/dist/codecommit-vscode.vsix
+```
+
+The bundle step fails if any libsql code gets into `dist/extension.cjs`. The extension imports
+`@knpkv/codecommit-core` only by subpath, never through its index.
