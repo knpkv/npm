@@ -20,6 +20,12 @@
     "dist/extension.cjs",
     "README.md"
   ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": false
+  },
   "activationEvents": [
     "onFileSystem:codecommit-pr",
     "workspaceContains:.git/codecommit-review.json"
