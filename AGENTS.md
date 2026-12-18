@@ -156,6 +156,9 @@ It is not named `precheck` because pnpm runs a `precheck` script before every `p
 by hand instead:
 
 - Run `set -o pipefail` first.
+- Run oxlint through the Effect wrapper, as the gate does:
+  `pnpm exec effect-tsgo --tsrs-lint oxlint --config oxlint.config.ts --type-aware <files>`. Plain `oxlint`
+  fails with `Unknown plugin: 'effecttsgo'`.
 - Never pipe a checker into `tail` or `head` before `&&`.
 - Chain check → commit → push with `&&` only, never `;`.
 - Pass file lists as arrays (zsh: `F=(${(f)"$(git diff --name-only …)"})`) and echo their count before acting.
