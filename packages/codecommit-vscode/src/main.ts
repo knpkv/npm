@@ -34,6 +34,13 @@ import { type ChangedFileEntry, DiffSide, type DiffSide as DiffSideType, loadCha
 import { type BlobRequest, encodeBlobRequest, readBlobDocument, repositoryPath } from "./DiffDocument.js"
 import { editorCall } from "./EditorCall.js"
 import { failureMessage, failureSeverity, type ReviewFailure } from "./FailureMessage.js"
+import {
+  GITLENS_COMPARE_COMMAND,
+  GITLENS_EXTENSION_ID,
+  GitLensCompareResult,
+  GitLensHost,
+  openGitLensCompare
+} from "./GitLensCompare.js"
 import { OpenConsent, OpenDeclinedError, openPrompt, type OpenTarget } from "./OpenConsent.js"
 import { openPullRequest } from "./OpenPullRequest.js"
 import * as ReviewCheckout from "./ReviewCheckout.js"
@@ -85,11 +92,20 @@ const makeRuntime = () => {
   const picker = Layer.succeed(AccountPicker, AccountPicker.of({ pick: quickPickAccounts }))
   const consent = Layer.succeed(OpenConsent, OpenConsent.of({ confirm: confirmOpen }))
   const approvalConsent = Layer.succeed(ApprovalConsent, ApprovalConsent.of({ confirm: confirmApproval }))
+  const gitLens = Layer.succeed(
+    GitLensHost,
+    GitLensHost.of({
+      installed: Effect.sync(() => vscode.extensions.getExtension(GITLENS_EXTENSION_ID) !== undefined),
+      compare: (args) =>
+        editorCall(GITLENS_COMPARE_COMMAND, () => vscode.commands.executeCommand(GITLENS_COMPARE_COMMAND, args))
+    })
+  )
   return ManagedRuntime.make(
-    Layer.mergeAll(readClient, reviewClient, config, ReviewCheckout.layer, picker, consent, approvalConsent).pipe(
-      Layer.provide(hostEnvironment),
-      Layer.provideMerge(NodeServices.layer)
-    )
+    Layer.mergeAll(readClient, reviewClient, config, ReviewCheckout.layer, picker, consent, approvalConsent, gitLens)
+      .pipe(
+        Layer.provide(hostEnvironment),
+        Layer.provideMerge(NodeServices.layer)
+      )
   )
 }
 
@@ -320,6 +336,19 @@ export const activate = (context: vscode.ExtensionContext): void => {
 
   const openChangedFile = (row: ChangedFileRow) => run(showDiff(row), undefined)
 
+  const compareInGitLens = (review: { readonly checkoutPath: string; readonly metadata: ReviewMetadata }) =>
+    Effect.flatMap(
+      openGitLensCompare(review),
+      (compared) =>
+        Effect.sync(() =>
+          log.info(GitLensCompareResult.$match(compared, {
+            Opened: ({ args }) => `GitLens compare: ${args.ref2.slice(0, 12)}..${args.ref1.slice(0, 12)}`,
+            NotInstalled: () => "GitLens not installed: no compare view",
+            CommitMissing: ({ commit }) => `GitLens compare skipped: ${commit.slice(0, 12)} is not in the clone`
+          }))
+        )
+    )
+
   const approval = (change: ApprovalChange) => () =>
     run(
       Effect.gen(function*() {
@@ -387,6 +416,10 @@ export const activate = (context: vscode.ExtensionContext): void => {
       if (Option.isNone(maybeMetadata)) return
       yield* editorCall("focus changed files", () => vscode.commands.executeCommand(`${CHANGED_FILES_VIEW}.focus`))
       if (!arrivedFresh) return
+      // Its own run: a failed comparison is reported and leaves the review open; a failed diff
+      // leaves the comparison.
+      const review = { checkoutPath: maybeFolder.value, metadata: maybeMetadata.value }
+      yield* Effect.sync(() => void run(compareInGitLens(review), undefined))
       const rows = yield* loadRows(maybeFolder.value)
       yield* Option.match(Array.head(rows), {
         onNone: () => Effect.void,

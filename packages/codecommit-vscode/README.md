@@ -74,19 +74,51 @@ The Firefox extension (`@knpkv/codecommit-firefox`) expects code-server on `127.
 code-server --bind-addr 127.0.0.1:7431
 ```
 
-Keep workspace trust on. The checkout is the PR author's code: when code-server asks whether you
-trust its authors, answer no. Restricted Mode then ignores the PR's `.vscode` tasks, settings and
-workspace extensions. Trusting the checkout lets anyone who can push to the PR branch run code as
-you, with your AWS session.
+Keep workspace trust on: never start code-server with it turned off. Trust only the review root,
+once per browser profile:
 
-Restricted Mode also turns off:
+1. Run _Workspaces: Manage Workspace Trust_ from the command palette.
+2. Under _Trusted Folders & Workspaces_, choose _Add Folder_ and pick `~/.codecommit/review`.
 
-- go-to-definition and the TypeScript language server, whose extension does not run in untrusted
-  workspaces;
-- the built-in Git extension, so Source Control shows no repository;
-- GitLens blame and history, which read the repository through that Git extension.
+Every PR checkout lives below that folder, so it opens trusted: go-to-definition, the TypeScript
+language server, Source Control and GitLens blame work. Any other folder still asks. code-server
+keeps the list in the browser's storage, not on the server, so a new browser profile starts with
+none.
 
-The _Changed files_ view, the diffs and approve/revoke still work.
+To undo it, open _Manage Workspace Trust_ again and choose _Remove_ on that row. Checkouts then open
+in Restricted Mode: the _Changed files_ view, the diffs and approve/revoke still work, but
+go-to-definition, Source Control and GitLens blame are off.
+
+A trusted checkout is still the PR author's code. The settings below close the ways a trusted
+workspace runs it on its own. Put them in code-server's user `settings.json`
+(`<user-data-dir>/User/settings.json`).
+
+| Setting                            | Value   | What it closes                                                              |
+| ---------------------------------- | ------- | --------------------------------------------------------------------------- |
+| `task.allowAutomaticTasks`         | `"off"` | `.vscode/tasks.json` tasks with `runOn: folderOpen` running on open         |
+| `typescript.tsserver.pluginPaths`  | `[]`    | tsserver plugins loaded from paths the workspace names                      |
+| `json.schemaDownload.enable`       | `false` | `$schema` URLs in the PR's JSON files fetched from the network              |
+| `extensions.ignoreRecommendations` | `true`  | prompts to install the extensions in `.vscode/extensions.json`              |
+| `npm.autoDetect`                   | `"off"` | `package.json` scripts offered as tasks                                     |
+| `git.autofetch`                    | `false` | background fetches that run the repository's git config and credential help |
+| `gitlens.telemetry.enabled`        | `false` | GitLens usage data                                                          |
+| `telemetry.telemetryLevel`         | `"off"` | VS Code usage data                                                          |
+
+```json
+{
+  "task.allowAutomaticTasks": "off",
+  "typescript.tsserver.pluginPaths": [],
+  "json.schemaDownload.enable": false,
+  "extensions.ignoreRecommendations": true,
+  "npm.autoDetect": "off",
+  "git.autofetch": false,
+  "gitlens.telemetry.enabled": false,
+  "telemetry.telemetryLevel": "off"
+}
+```
+
+Never accept a prompt to use the workspace's TypeScript version or a workspace node path. Either one
+runs a binary from the PR's own `node_modules` or paths it names, as you, with your AWS session.
 
 Keep code-server's password login (`auth: password` in `~/.config/code-server/config.yaml`, the
 default). Never `--auth none`: any page that reaches `127.0.0.1:7431` would get a shell.
@@ -100,17 +132,16 @@ latest stable. Open VSX's own "latest" can be a pre-release:
 code-server --install-extension eamodio.gitlens@19.8.0
 ```
 
-Turn its telemetry off in code-server's user `settings.json`:
+Its telemetry setting is in the table above.
 
-```json
-{
-  "gitlens.telemetry.enabled": false,
-  "telemetry.telemetryLevel": "off"
-}
-```
+When a PR opens, the extension also opens GitLens's _Search & Compare_ view on the merge base
+against the PR head, through `gitlens.compareWith` with `{ repoPath, ref1: <head>, ref2: <merge base> }`.
+GitLens lists the files of `ref2..ref1`, so the view shows the PR's own changes. Both commits are
+checked in the clone first. Without GitLens, or with a commit missing, the compare is skipped and
+logged in the _CodeCommit_ output; the PR still opens.
 
-GitLens declares `untrustedWorkspaces: limited`. In a review checkout left in Restricted Mode, blame
-and history are off (see above).
+GitLens declares `untrustedWorkspaces: limited`. In a checkout outside the trusted review root,
+blame and history are off.
 
 The bundle step fails if any libsql code gets into `dist/extension.cjs`. The extension imports
 `@knpkv/codecommit-core` only by subpath, never through its index.

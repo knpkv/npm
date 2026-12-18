@@ -82,5 +82,6 @@ export const checkout = (overrides: Partial<ReviewCheckoutService>) =>
       ),
     // A clean checkout at PR 42's head, as an open leaves it.
     state: () => Effect.succeed({ head: "head-commit-42", changedPaths: [] }),
+    hasCommit: () => Effect.succeed(true),
     ...overrides
   })

@@ -34,6 +34,8 @@ export interface ReviewCheckoutService {
   readonly show: (blob: BlobAtCommit) => Effect.Effect<string, GitCommandError | GitSpawnError>
   /** Where the checkout's HEAD is and which tracked files differ from it. */
   readonly state: (checkoutPath: string) => Effect.Effect<CheckoutState, GitCommandError | GitSpawnError>
+  /** Whether the checkout's object store holds the commit, read locally without fetching. */
+  readonly hasCommit: (checkoutPath: string, commit: string) => Effect.Effect<boolean, GitSpawnError>
 }
 
 /** A checkout's HEAD and its tracked files with local changes, staged or not. */
@@ -107,6 +109,13 @@ const checkoutState = Effect.fn("ReviewCheckout.state")(function*(checkoutPath: 
   return { head: head.trim(), changedPaths: changedPathsOfStatus(status) } satisfies CheckoutState
 })
 
+/** `git cat-file -e <commit>^{commit}`: exit 0 when present, a non-zero exit when not. */
+const hasCommit = (checkoutPath: string, commit: string) =>
+  runLocalGit(checkoutPath, ["cat-file", "-e", "--end-of-options", `${commit}^{commit}`]).pipe(
+    Effect.as(true),
+    Effect.catchTag("GitCommandError", () => Effect.succeed(false))
+  )
+
 /** Git through the host's `git`, with core's profile-pinned clone. */
 export const layer = Layer.effect(
   ReviewCheckout,
@@ -118,7 +127,8 @@ export const layer = Layer.effect(
     return ReviewCheckout.of({
       ensure: (input) => ensureCheckout(input).pipe(Effect.provideContext(services)),
       show: (blob) => showBlob(blob).pipe(Effect.provideContext(services)),
-      state: (checkoutPath) => checkoutState(checkoutPath).pipe(Effect.provideContext(services))
+      state: (checkoutPath) => checkoutState(checkoutPath).pipe(Effect.provideContext(services)),
+      hasCommit: (checkoutPath, commit) => hasCommit(checkoutPath, commit).pipe(Effect.provideContext(services))
     })
   })
 )
