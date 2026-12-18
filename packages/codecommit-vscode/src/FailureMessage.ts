@@ -62,7 +62,7 @@ const conflictMessage = ({ reason }: CodeCommitReviewConflictError): string => {
     case "pull-request-closed":
       return "The PR is closed or merged; its approval cannot change."
     case "approval-by-author":
-      return "CodeCommit does not let a PR's author approve it."
+      return "CodeCommit does not let a PR's author approve it or revoke an approval."
     case "approval-rules-unsatisfied":
     case "caller-account-changed":
     case "destination-commit-changed":

@@ -56,6 +56,14 @@ describe("failureMessage", () => {
     )
   })
 
+  it("says the author can neither approve nor revoke, since CodeCommit refuses both", () => {
+    const error = new CodeCommitReviewConflictError({ operation: "revoke", reason: "approval-by-author" })
+    assert.strictEqual(
+      failureMessage(error),
+      "CodeCommit does not let a PR's author approve it or revoke an approval."
+    )
+  })
+
   it("names the head the list showed and the head the checkout moved to", () => {
     const error = new ReviewedHeadChangedError({
       pullRequestId: "42",
