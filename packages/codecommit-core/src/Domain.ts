@@ -465,8 +465,11 @@ export const codecommitConsoleUrl = (region: string, repo: string, prId: string)
 const CodeCommitLocatorRegion = AwsRegion.check(
   Schema.isPattern(/^[a-z]{2}(?:-gov)?-[a-z0-9-]+-[0-9]+$/u)
 )
+// `.` and `..` match the character class but name a directory step, not a repository: a caller
+// joining the name into a path would leave the folder it meant.
 const CodeCommitLocatorRepositoryName = RepositoryName.check(
-  Schema.isPattern(/^[A-Za-z0-9._-]{1,100}$/u)
+  Schema.isPattern(/^[A-Za-z0-9._-]{1,100}$/u),
+  Schema.makeFilter((name: string) => name !== "." && name !== "..", { expected: "a repository name, not . or .." })
 )
 const CodeCommitLocatorPullRequestId = PullRequestId.check(
   Schema.isPattern(/^[0-9]{1,200}$/u)

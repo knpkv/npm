@@ -34,6 +34,28 @@ describe("Domain", () => {
         })
       }))
 
+    it.effect("rejects . and .. as a repository name, which would step out of a checkout folder", () =>
+      Effect.gen(function*() {
+        const decodeLocator = SchemaParser.decodeUnknownEffect(CodeCommitPullRequestLocator)
+        const dot = yield* decodeLocator({ region: "eu-west-1", repositoryName: ".", pullRequestId: "1" }).pipe(
+          Effect.flip
+        )
+        const dotDot = yield* decodeLocator({ region: "eu-west-1", repositoryName: "..", pullRequestId: "1" }).pipe(
+          Effect.flip
+        )
+        const viaUrl = yield* SchemaParser.decodeUnknownEffect(CodeCommitPullRequestUrl)(
+          "https://eu-west-1.console.aws.amazon.com/codesuite/codecommit/repositories/../pull-requests/1"
+        ).pipe(Effect.flip)
+        const dotted = yield* SchemaParser.decodeUnknownEffect(CodeCommitPullRequestUrl)(
+          "https://eu-west-1.console.aws.amazon.com/codesuite/codecommit/repositories/my.repo/pull-requests/1"
+        )
+
+        expect(dot).toBeDefined()
+        expect(dotDot).toBeDefined()
+        expect(viaUrl).toBeDefined()
+        expect(dotted.repositoryName).toBe("my.repo")
+      }))
+
     it.effect("rejects a link whose query points at another region", () =>
       Effect.gen(function*() {
         const failure = yield* SchemaParser.decodeUnknownEffect(CodeCommitPullRequestUrl)(
