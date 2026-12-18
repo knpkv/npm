@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 
-import { startsReview } from "../src/Arrival.js"
+import { clearsArrival, startsReview } from "../src/Arrival.js"
 
 const checkoutPath = "/review/111111111111/eu-west-1/payments-api/pr-42"
 
@@ -26,6 +26,19 @@ describe("startsReview", () => {
         pendingArrival: "/review/111111111111/eu-west-1/payments-api/pr-43",
         hasRestoredTabs: true
       })
+    )
+  })
+})
+
+describe("clearsArrival", () => {
+  it("clears the arrival recorded for this checkout", () => {
+    assert.isTrue(clearsArrival({ checkoutPath, pendingArrival: checkoutPath }))
+  })
+
+  /** Another review window activating first must not take the arrival meant for the reopened one. */
+  it("leaves an arrival recorded for another checkout", () => {
+    assert.isFalse(
+      clearsArrival({ checkoutPath, pendingArrival: "/review/111111111111/eu-west-1/payments-api/pr-43" })
     )
   })
 })

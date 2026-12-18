@@ -29,7 +29,7 @@ import {
   changeApproval,
   NotAReviewCheckoutError
 } from "./Approval.js"
-import { PENDING_ARRIVAL_KEY, startsReview } from "./Arrival.js"
+import { clearsArrival, PENDING_ARRIVAL_KEY, startsReview } from "./Arrival.js"
 import { loadCandidates } from "./Candidates.js"
 import { type ChangedFileEntry, DiffSide, type DiffSide as DiffSideType, loadChangedFiles } from "./ChangedFiles.js"
 import { type BlobRequest, encodeBlobRequest, readBlobDocument, repositoryPath } from "./DiffDocument.js"
@@ -46,6 +46,7 @@ import { OpenConsent, OpenDeclinedError, openPrompt, type OpenTarget } from "./O
 import { openPullRequest } from "./OpenPullRequest.js"
 import * as ReviewCheckout from "./ReviewCheckout.js"
 import { readReviewMetadata, type ReviewMetadata } from "./ReviewMetadata.js"
+import { pinAfterListing } from "./ShownHead.js"
 
 const OPEN_SCHEME = "codecommit-pr"
 const BLOB_SCHEME = "codecommit-pr-blob"
@@ -131,6 +132,7 @@ const sideUri = ({ row, side }: { readonly row: ChangedFileRow; readonly side: D
   DiffSide.$match(side, {
     Absent: () => blobUri({ side: "absent", path: row.entry.path }),
     AtBase: ({ path }) => blobUri({ side: "base", path }),
+    AtSource: ({ path }) => blobUri({ side: "source", path }),
     WorkingTree: ({ path }) =>
       Effect.map(repositoryPath(path), (inside) => vscode.Uri.file(nodePath.join(row.checkoutPath, inside)))
   })
@@ -267,8 +269,12 @@ export const activate = (context: vscode.ExtensionContext): void => {
     }
   }
 
-  /** The head the changed-files view last listed; approval refuses any other. */
+  /** The head the reviewer was shown and approval is pinned to; it moves only as `pinAfterListing` allows. */
   const shownCommit = Ref.makeUnsafe(Option.none<string>())
+  /** Set by an approval refused for a moved head: the next listing moves the pin to the new head. */
+  const headAcknowledged = Ref.makeUnsafe(false)
+  /** The held head last warned about, so a re-render does not repeat the warning. */
+  const warnedHead = Ref.makeUnsafe(Option.none<string>())
 
   /** The changed-files rows of a review checkout; none when the folder is not one. */
   const loadRows = (checkoutPath: string) =>
@@ -277,7 +283,21 @@ export const activate = (context: vscode.ExtensionContext): void => {
       if (Option.isNone(maybeMetadata)) return []
       const metadata = maybeMetadata.value
       const entries = yield* loadChangedFiles(metadata)
-      yield* Ref.set(shownCommit, Option.some(metadata.sourceCommit))
+      const pinned = yield* Ref.get(shownCommit)
+      const acknowledged = yield* Ref.getAndSet(headAcknowledged, false)
+      const pin = pinAfterListing({ pinned, listed: metadata.sourceCommit, acknowledged })
+      if (pin._tag === "Pinned") {
+        yield* Ref.set(shownCommit, Option.some(pin.head))
+        return entries.map((entry): ChangedFileRow => ({ checkoutPath, metadata, entry }))
+      }
+      const warned = yield* Ref.getAndSet(warnedHead, Option.some(pin.listed))
+      if (!Option.exists(warned, (head) => head === pin.listed)) {
+        void vscode.window.showWarningMessage(
+          `PR ${metadata.pullRequestId} moved to ${pin.listed.slice(0, 12)} after you reviewed ${
+            pin.pinned.slice(0, 12)
+          }. The list shows the new head; approve stays pinned to the reviewed one until you review again.`
+        )
+      }
       return entries.map((entry): ChangedFileRow => ({ checkoutPath, metadata, entry }))
     })
 
@@ -286,7 +306,8 @@ export const activate = (context: vscode.ExtensionContext): void => {
 
   /**
    * Another open of the same PR rewrites the review record when it moves the checkout to a newer head:
-   * relist the changed files and re-read open base-side diffs, so the window shows what it would approve.
+   * relist the changed files and re-read open blob diffs. Approval stays pinned to the head the reviewer
+   * saw until an approve is refused for the moved head.
    */
   const reviewRecordChanged = () => {
     treeChanged.fire()
@@ -367,9 +388,9 @@ export const activate = (context: vscode.ExtensionContext): void => {
           change,
           shownCommit: maybeShown.value
         }).pipe(Effect.tapError((error) =>
-          Effect.sync(() => {
-            if (error._tag === "ReviewedHeadChangedError") treeChanged.fire()
-          })
+          error._tag === "ReviewedHeadChangedError"
+            ? Ref.set(headAcknowledged, true).pipe(Effect.andThen(Effect.sync(() => treeChanged.fire())))
+            : Effect.void
         ))
         log.info(summary)
         void vscode.window.showInformationMessage(summary)
@@ -421,7 +442,7 @@ export const activate = (context: vscode.ExtensionContext): void => {
       const maybeMetadata = yield* readReviewMetadata(maybeFolder.value)
       if (Option.isNone(maybeMetadata)) return
       yield* editorCall("focus changed files", () => vscode.commands.executeCommand(`${CHANGED_FILES_VIEW}.focus`))
-      if (pendingArrival !== undefined) {
+      if (clearsArrival({ checkoutPath: maybeFolder.value, pendingArrival })) {
         yield* editorCall("clear arrival", () => context.globalState.update(PENDING_ARRIVAL_KEY, undefined))
       }
       if (!startsReview({ checkoutPath: maybeFolder.value, pendingArrival, hasRestoredTabs })) return

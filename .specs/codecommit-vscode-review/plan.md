@@ -193,7 +193,6 @@ The console URL has region + repo + PR id, no account id (account lives in the c
 - No nix/launchd files (named above only).
 - No merge from the extension.
 - No AMO listing (unlisted signing only).
-- Nothing under `~/dev/ockto`.
 
 ## Phases
 

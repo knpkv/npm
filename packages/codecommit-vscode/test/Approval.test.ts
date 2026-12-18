@@ -108,13 +108,14 @@ const changeIn = Effect.fn("changeIn")(function*(
     Layer.provide(read),
     Layer.provide(Layer.succeed(CodeCommitReviewProvider, reviewProvider))
   )
+  const services = yield* Layer.build(Layer.mergeAll(
+    read,
+    review,
+    Layer.succeed(ApprovalConsent, consent),
+    Layer.succeed(ReviewCheckout, checkout({ state: () => Effect.succeed(gitState) }))
+  ))
   const result = yield* changeApproval({ checkoutPath, change, shownCommit }).pipe(
-    Effect.provide(Layer.mergeAll(
-      read,
-      review,
-      Layer.succeed(ApprovalConsent, consent),
-      Layer.succeed(ReviewCheckout, checkout({ state: () => Effect.succeed(gitState) }))
-    )),
+    Effect.provideContext(services),
     Effect.result
   )
   return { checkoutPath, result, sent: yield* Ref.get(sent), reads: yield* Ref.get(reads) }

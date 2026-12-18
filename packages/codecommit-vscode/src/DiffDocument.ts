@@ -1,9 +1,9 @@
 /**
- * The read-only document behind a diff's left side.
+ * The read-only document behind a diff side that is not a working-tree file.
  *
  * The editor addresses it by a URI whose query is a {@link BlobRequest} as JSON. Anything can build
  * such a URI, so the query names only a side and a repository-relative path: the checkout is the
- * folder open in this window and the commit is the merge base in its review record. A query cannot
+ * folder open in this window and the commit is the merge base or source commit in its review record. A query cannot
  * point git at another directory or another revision. An absent side is an empty document.
  */
 import { Effect, Option, Schema } from "effect"
@@ -20,9 +20,12 @@ export const RepositoryPath = Schema.String.check(
   Schema.makeFilter(isRepositoryPath, { expected: "a relative path inside the repository" })
 )
 
-/** Which file to show: at the merge base, or nothing because the file is absent on that side. */
+/**
+ * Which file to show: at the merge base, at the source commit (a symlink or submodule, which the
+ * working tree would resolve), or nothing because the file is absent on that side.
+ */
 export const BlobRequest = Schema.Struct({
-  side: Schema.Literals(["base", "absent"]),
+  side: Schema.Literals(["base", "source", "absent"]),
   path: RepositoryPath
 })
 
@@ -71,7 +74,7 @@ export const readBlobDocument = Effect.fn("readBlobDocument")(function*(
 
   return yield* checkout.show({
     checkoutPath: input.checkoutPath,
-    commit: maybeMetadata.value.baseCommit,
+    commit: request.side === "base" ? maybeMetadata.value.baseCommit : maybeMetadata.value.sourceCommit,
     path: request.path
   })
 })

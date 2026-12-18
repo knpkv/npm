@@ -16,8 +16,14 @@ export type DiffSide = Data.TaggedEnum<{
   Absent: {}
   /** The file at the review's merge base. */
   AtBase: { readonly path: string }
+  /** The blob at the source commit: a symlink or submodule, never followed into the working tree. */
+  AtSource: { readonly path: string }
+  /** The regular file in the checkout, which sits at the source commit. */
   WorkingTree: { readonly path: string }
 }>
+
+/** Git's modes for a regular file; anything else (120000 symlink, 160000 submodule) is not opened from disk. */
+const isRegularFile = (mode: string) => mode === "100644" || mode === "100755"
 
 /** Constructors and `$match` for {@link DiffSide}. */
 export const DiffSide = Data.taggedEnum<DiffSide>()
@@ -37,7 +43,11 @@ export interface ChangedFileEntry {
  */
 export const changedFileEntry = (file: CodeCommitChangedFile): Option.Option<ChangedFileEntry> => {
   const left = file.before === null ? DiffSide.Absent() : DiffSide.AtBase({ path: file.before.path })
-  const right = file.after === null ? DiffSide.Absent() : DiffSide.WorkingTree({ path: file.after.path })
+  const right = file.after === null
+    ? DiffSide.Absent()
+    : isRegularFile(file.after.mode)
+    ? DiffSide.WorkingTree({ path: file.after.path })
+    : DiffSide.AtSource({ path: file.after.path })
   const maybePath = Option.orElse(
     Option.map(Option.fromNullishOr(file.after), (blob) => blob.path),
     () => Option.map(Option.fromNullishOr(file.before), (blob) => blob.path)

@@ -19,7 +19,7 @@ const metadata = new ReviewMetadata({
   baseCommit: CodeCommitCommitId.make("merge-base-42")
 })
 
-const blob = (path: string) => ({ blobId: `blob-${path}`, path, mode: "100644" })
+const blob = (path: string, mode = "100644") => ({ blobId: `blob-${path}`, path, mode })
 
 /** Answers only the merge-base..head comparison of payments-api; any other range is a stray read. */
 const scripted = provider({
@@ -31,7 +31,10 @@ const scripted = provider({
           { changeType: "M", beforeBlob: blob("src/z.ts"), afterBlob: blob("src/z.ts") },
           { changeType: "A", afterBlob: blob("src/added.ts") },
           { changeType: "D", beforeBlob: blob("docs/gone.md") },
-          { changeType: "M", beforeBlob: blob("src/old.ts"), afterBlob: blob("src/new.ts") }
+          { changeType: "M", beforeBlob: blob("src/old.ts"), afterBlob: blob("src/new.ts") },
+          { changeType: "A", afterBlob: blob("bin/run", "100755") },
+          { changeType: "A", afterBlob: blob("config/link", "120000") },
+          { changeType: "A", afterBlob: blob("vendor/lib", "160000") }
         ]
       })
       : unused("getDifferencesPage")()
@@ -42,6 +45,19 @@ it.layer(clientLayer(scripted))("loadChangedFiles", (it) => {
     Effect.gen(function*() {
       const entries = yield* loadChangedFiles(metadata)
       assert.deepStrictEqual(entries, [
+        {
+          status: "added",
+          path: "bin/run",
+          left: DiffSide.Absent(),
+          right: DiffSide.WorkingTree({ path: "bin/run" })
+        },
+        // A symlink in the working tree would open its target, which may sit outside the checkout.
+        {
+          status: "added",
+          path: "config/link",
+          left: DiffSide.Absent(),
+          right: DiffSide.AtSource({ path: "config/link" })
+        },
         {
           status: "deleted",
           path: "docs/gone.md",
@@ -65,6 +81,12 @@ it.layer(clientLayer(scripted))("loadChangedFiles", (it) => {
           path: "src/z.ts",
           left: DiffSide.AtBase({ path: "src/z.ts" }),
           right: DiffSide.WorkingTree({ path: "src/z.ts" })
+        },
+        {
+          status: "added",
+          path: "vendor/lib",
+          left: DiffSide.Absent(),
+          right: DiffSide.AtSource({ path: "vendor/lib" })
         }
       ])
     }))

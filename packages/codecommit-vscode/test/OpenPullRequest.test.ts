@@ -147,6 +147,7 @@ it.layer(Layer.mergeAll(clientLayer(scripted), NodeServices.layer))("openPullReq
         getCallerIdentity: () => counted(Effect.succeed(rawCallerIdentity)),
         getPullRequest: () => counted(Effect.succeed(rawPullRequest({ mergeBase: "merge-base-42" })))
       })
+      const countingClient = yield* Layer.build(clientLayer(counting))
       const { placed, result, reviewRoot } = yield* openIn({
         candidates: [account("team-b.holds")],
         consent: OpenConsent.of({
@@ -157,7 +158,7 @@ it.layer(Layer.mergeAll(clientLayer(scripted), NodeServices.layer))("openPullReq
               )
             )
         })
-      }).pipe(Effect.provide(clientLayer(counting)))
+      }).pipe(Effect.provideContext(countingClient))
       const fs = yield* FileSystem.FileSystem
 
       assert.deepStrictEqual(yield* Ref.get(asked), [{

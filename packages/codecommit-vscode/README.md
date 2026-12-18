@@ -30,14 +30,18 @@ Private package, shipped as a `.vsix`.
 - **The diff's right side is the checkout's own file.** In a trusted window that keeps
   go-to-definition and the language server working in the diff, but it is editable: _Revert Block_ or typing changes the checkout.
   A checkout with local changes is left alone on the next open, so run `git checkout -- .` in it,
-  or delete the folder, to get back to the PR head.
+  or delete the folder, to get back to the PR head. A symlink or submodule is the exception: its
+  right side is the read-only blob git stores, so the diff never follows a link out of the checkout.
 
 - **Approve or revoke at the reviewed head.** The ✓ and ✕ buttons on the _Changed files_ view
   (or `CodeCommit: Approve PR` / `CodeCommit: Revoke PR approval`) ask first, then approve the PR
   revision at the commit the checkout was cloned at. If the author pushed since, CodeCommit is not
   asked and you are told to open the PR again. A destination branch that moved does not block it.
   Before asking, git must report the checkout at that commit with no tracked file changed: you
-  approve what you read, not an edited or moved working tree.
+  approve what you read, not an edited or moved working tree. If another open moves the checkout
+  to a newer head while the window is open, the list shows it with a warning, but approve stays
+  pinned to the head you reviewed: the next approve is refused, and the one after it approves the
+  new head.
 
 Comments come in a later phase.
 
@@ -93,9 +97,15 @@ To undo it, open _Manage Workspace Trust_ again and choose _Remove_ on that row.
 in Restricted Mode: the _Changed files_ view, the diffs and approve/revoke still work, but
 go-to-definition, Source Control and GitLens blame are off.
 
-A trusted checkout is still the PR author's code. The settings below close the ways a trusted
-workspace runs it on its own. Put them in code-server's user `settings.json`
+A trusted checkout is still the PR author's code. The settings below close the ways VS Code itself
+and GitLens run it on their own. Put them in code-server's user `settings.json`
 (`<user-data-dir>/User/settings.json`).
+
+They do not cover other extensions. A linter, formatter, test explorer or language server that trusts
+the workspace can load the PR's own config, plugins or binaries (an ESLint config, a Prettier plugin,
+a Python interpreter path), and a PR's `.vscode/settings.json` can point those extensions at its own
+files. Run code-server for reviews with its own `--extensions-dir` and `--user-data-dir`, holding
+only this extension and GitLens, so no such extension is installed there.
 
 | Setting                            | Value   | What it closes                                                              |
 | ---------------------------------- | ------- | --------------------------------------------------------------------------- |

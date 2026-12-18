@@ -64,6 +64,16 @@ it.layer(NodeServices.layer)("readBlobDocument", (it) => {
       assert.deepStrictEqual(asked, [{ checkoutPath, path: "src/a b.ts", commit: "merge-base-42" }])
     }))
 
+  /** A symlink or submodule's new side is the blob git stores, not whatever the link points at on disk. */
+  it.effect("shows a source side as the blob at the review's source commit", () =>
+    Effect.gen(function*() {
+      const checkoutPath = yield* checkoutDirectory({ withRecord: true })
+      const query = yield* encodeBlobRequest({ side: "source", path: "link" })
+      const { asked, result } = yield* readIn({ checkoutPath, query })
+      assert.deepStrictEqual(result, Result.succeed("line\n"))
+      assert.deepStrictEqual(asked, [{ checkoutPath, path: "link", commit: "head-commit-42" }])
+    }))
+
   it.effect("shows an absent side as an empty document without asking git", () =>
     Effect.gen(function*() {
       const checkoutPath = yield* checkoutDirectory({ withRecord: true })

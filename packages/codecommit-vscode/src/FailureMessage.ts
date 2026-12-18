@@ -46,7 +46,7 @@ export type ReviewFailure =
   | ReviewMetadataInvalidError
 
 const signInHint = (profiles: ReadonlyArray<string>) =>
-  profiles.map((profile) => `aws sso login --profile '${profile}'`).join(" or ")
+  profiles.map((profile) => `aws sso login --profile '${profile.replaceAll("'", "'\\''")}'`).join(" or ")
 
 const awsFailure = (error: AwsApiError | AwsCredentialError | AwsThrottleError) =>
   Match.valueTags(error, {

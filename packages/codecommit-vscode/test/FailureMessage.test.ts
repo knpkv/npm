@@ -35,6 +35,15 @@ describe("failureMessage", () => {
     )
   })
 
+  /** The hint is pasted into a shell: a quote in a profile name must not end the quoted argument. */
+  it("quotes a profile name with a single quote in the sign-in command", () => {
+    const error = new AwsCredentialError({ profile: AwsProfileName.make("team-a's"), region, cause: "expired" })
+    assert.strictEqual(
+      failureMessage(error),
+      "Profile team-a's needs a sign-in: run aws sso login --profile 'team-a'\\''s'."
+    )
+  })
+
   it("lists the local changes that block a checkout", () => {
     const error = new GitCheckoutDirtyError({ path: "/review/pr-42", changedPaths: ["src/a.ts", "notes.md"] })
     assert.strictEqual(
