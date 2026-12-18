@@ -29,6 +29,7 @@ import {
   changeApproval,
   NotAReviewCheckoutError
 } from "./Approval.js"
+import { PENDING_ARRIVAL_KEY, startsReview } from "./Arrival.js"
 import { loadCandidates } from "./Candidates.js"
 import { type ChangedFileEntry, DiffSide, type DiffSide as DiffSideType, loadChangedFiles } from "./ChangedFiles.js"
 import { type BlobRequest, encodeBlobRequest, readBlobDocument, repositoryPath } from "./DiffDocument.js"
@@ -217,6 +218,10 @@ export const activate = (context: vscode.ExtensionContext): void => {
             )
             log.info(`${opened.cloned ? "Cloned" : "Reused"} ${opened.checkoutPath}`)
             yield* editorCall("close entry tabs", closeOpeningTabs)
+            yield* editorCall(
+              "record arrival",
+              () => context.globalState.update(PENDING_ARRIVAL_KEY, opened.checkoutPath)
+            )
             yield* editorCall("vscode.openFolder", () =>
               vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(opened.checkoutPath), {
                 forceReuseWindow: true
@@ -405,9 +410,10 @@ export const activate = (context: vscode.ExtensionContext): void => {
   )
 
   // A window reopened on a review checkout shows Source Control with this view collapsed: bring it up.
-  // On arrival (no editor restored yet) also open the first changed file's diff, so the review starts
-  // on a diff rather than an empty editor.
-  const arrivedFresh = vscode.window.tabGroups.all.every((group) => group.tabs.length === 0)
+  // When the review starts (see `startsReview`) also open the first changed file's diff and the GitLens
+  // compare, so the review starts on a diff rather than an empty editor or a tab restored from before.
+  const hasRestoredTabs = vscode.window.tabGroups.all.some((group) => group.tabs.length > 0)
+  const pendingArrival: unknown = context.globalState.get(PENDING_ARRIVAL_KEY)
   void run(
     Effect.gen(function*() {
       const maybeFolder = openFolderPath()
@@ -415,7 +421,10 @@ export const activate = (context: vscode.ExtensionContext): void => {
       const maybeMetadata = yield* readReviewMetadata(maybeFolder.value)
       if (Option.isNone(maybeMetadata)) return
       yield* editorCall("focus changed files", () => vscode.commands.executeCommand(`${CHANGED_FILES_VIEW}.focus`))
-      if (!arrivedFresh) return
+      if (pendingArrival !== undefined) {
+        yield* editorCall("clear arrival", () => context.globalState.update(PENDING_ARRIVAL_KEY, undefined))
+      }
+      if (!startsReview({ checkoutPath: maybeFolder.value, pendingArrival, hasRestoredTabs })) return
       // Its own run: a failed comparison is reported and leaves the review open; a failed diff
       // leaves the comparison.
       const review = { checkoutPath: maybeFolder.value, metadata: maybeMetadata.value }

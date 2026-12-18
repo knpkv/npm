@@ -80,6 +80,10 @@ once per browser profile:
 1. Run _Workspaces: Manage Workspace Trust_ from the command palette.
 2. Under _Trusted Folders & Workspaces_, choose _Add Folder_ and pick `~/.codecommit/review`.
 
+_Add Folder_ fails with "Opening Local Folders is Unsupported" in a window with no folder open, such
+as the one the Firefox button lands on. Run these steps from inside an opened checkout instead, or
+double-click the path of a row already in the list and type `~/.codecommit/review` over it.
+
 Every PR checkout lives below that folder, so it opens trusted: go-to-definition, the TypeScript
 language server, Source Control and GitLens blame work. Any other folder still asks. code-server
 keeps the list in the browser's storage, not on the server, so a new browser profile starts with
@@ -139,6 +143,10 @@ against the PR head, through `gitlens.compareWith` with `{ repoPath, ref1: <head
 GitLens lists the files of `ref2..ref1`, so the view shows the PR's own changes. Both commits are
 checked in the clone first. Without GitLens, or with a commit missing, the compare is skipped and
 logged in the _CodeCommit_ output; the PR still opens.
+
+The compare and the first file's diff open when the open flow reopened the window on that checkout,
+even if editors from an earlier visit come back with it, and on any checkout window that opens with
+no editors. A reload with editors open leaves them as they were.
 
 GitLens declares `untrustedWorkspaces: limited`. In a checkout outside the trusted review root,
 blame and history are off.
