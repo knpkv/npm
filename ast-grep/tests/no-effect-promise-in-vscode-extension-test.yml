@@ -1,0 +1,11 @@
+id: no-effect-promise-in-vscode-extension
+valid:
+  - |
+    yield* editorCall("vscode.diff", () => vscode.commands.executeCommand("vscode.diff", left, right))
+  - |
+    const run = Effect.tryPromise({ try: () => load(), catch: (cause) => new LoadError({ cause }) })
+invalid:
+  - |
+    yield* Effect.promise(() => vscode.commands.executeCommand("vscode.openFolder", uri))
+  - |
+    yield* Effect.promise(closeOpeningTabs)

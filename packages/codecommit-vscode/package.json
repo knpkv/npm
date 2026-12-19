@@ -1,0 +1,108 @@
+{
+  "name": "@knpkv/codecommit-vscode",
+  "displayName": "CodeCommit PR review",
+  "description": "Review AWS CodeCommit pull requests in VS Code with your SSO profile.",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "publisher": "knpkv",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/knpkv/npm.git",
+    "directory": "packages/codecommit-vscode"
+  },
+  "engines": {
+    "vscode": "^1.145.0"
+  },
+  "main": "dist/extension.cjs",
+  "files": [
+    "dist/extension.cjs",
+    "README.md"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": false
+  },
+  "activationEvents": [
+    "onFileSystem:codecommit-pr",
+    "workspaceContains:.git/codecommit-review.json"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "codecommit.openPullRequestFromUrl",
+        "title": "Open PR from URL",
+        "category": "CodeCommit"
+      },
+      {
+        "command": "codecommit.openChangedFile",
+        "title": "Open changed file diff",
+        "category": "CodeCommit"
+      },
+      {
+        "command": "codecommit.approvePullRequest",
+        "title": "Approve PR",
+        "category": "CodeCommit",
+        "icon": "$(check)"
+      },
+      {
+        "command": "codecommit.revokeApproval",
+        "title": "Revoke PR approval",
+        "category": "CodeCommit",
+        "icon": "$(close)"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "codecommit.openChangedFile",
+          "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "codecommit.approvePullRequest",
+          "when": "view == codecommit.changedFiles",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codecommit.revokeApproval",
+          "when": "view == codecommit.changedFiles",
+          "group": "navigation@2"
+        }
+      ]
+    },
+    "views": {
+      "scm": [
+        {
+          "id": "codecommit.changedFiles",
+          "name": "Changed files"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc -b && node scripts/bundle.mjs",
+    "package": "pnpm build && node scripts/package.mjs",
+    "check": "tsc -b tsconfig.json && tsc -p test/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "lint": "eslint \"{src,test}/**/*.ts\""
+  },
+  "dependencies": {
+    "@effect/platform-node": "4.0.0",
+    "@effect/platform-node-shared": "4.0.0",
+    "@knpkv/codecommit-core": "workspace:^",
+    "effect": "4.0.0"
+  },
+  "devDependencies": {
+    "@effect/vitest": "4.0.0",
+    "@types/node": "catalog:",
+    "@types/vscode": "1.145.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "0.28.2",
+    "vitest": "catalog:"
+  }
+}
