@@ -12,8 +12,13 @@
  *   and calls `views.searchAndCompare.compare(repoPath, ref1, ref2)`.
  * - The comparison's files list diffs `${ref2}..${ref1}`, two dots, so it does not find a merge base
  *   itself: `ref2` must be the merge base, not the destination tip.
+ *
+ * GitLens labels the comparison with the refs it was given. When the destination's remote-tracking
+ * branch (`origin/main` for `refs/heads/main`) still points at the merge base, `ref2` is that name,
+ * which reads better than a SHA and diffs the same commit. Once the destination has moved on, `ref2`
+ * stays the merge base's SHA.
  */
-import { Context, Data, Effect } from "effect"
+import { Context, Data, Effect, Option } from "effect"
 
 import type { EditorCallError } from "./EditorCall.js"
 import { ReviewCheckout } from "./ReviewCheckout.js"
@@ -55,6 +60,27 @@ export type GitLensCompareResult = Data.TaggedEnum<{
 /** Constructors and `$match` for {@link GitLensCompareResult}. */
 export const GitLensCompareResult = Data.taggedEnum<GitLensCompareResult>()
 
+const BRANCH_PREFIX = "refs/heads/"
+
+/** The clone's remote-tracking name of a branch reference: `refs/heads/main` → `origin/main`. */
+export const remoteTrackingName = (reference: string): Option.Option<string> =>
+  reference.startsWith(BRANCH_PREFIX) && reference.length > BRANCH_PREFIX.length
+    ? Option.some(`origin/${reference.slice(BRANCH_PREFIX.length)}`)
+    : Option.none()
+
+/** The destination's remote-tracking name when it resolves to `baseCommit`, else `baseCommit` itself. */
+const baseRef = Effect.fn("GitLensCompare.baseRef")(function*(
+  checkoutPath: string,
+  metadata: ReviewMetadata
+) {
+  const checkout = yield* ReviewCheckout
+  const name = Option.flatMap(Option.fromUndefinedOr(metadata.destinationReference), remoteTrackingName)
+  if (Option.isNone(name)) return metadata.baseCommit
+
+  const resolved = yield* checkout.resolveCommit(checkoutPath, name.value)
+  return Option.contains(resolved, metadata.baseCommit) ? name.value : metadata.baseCommit
+})
+
 /** Open the merge base vs head comparison of the review checkout at `checkoutPath`. */
 export const openGitLensCompare = Effect.fn("openGitLensCompare")(function*(
   review: { readonly checkoutPath: string; readonly metadata: ReviewMetadata }
@@ -71,7 +97,8 @@ export const openGitLensCompare = Effect.fn("openGitLensCompare")(function*(
     }
   }
 
-  const args: GitLensCompareArgs = { repoPath: review.checkoutPath, ref1: sourceCommit, ref2: baseCommit }
+  const ref2 = yield* baseRef(review.checkoutPath, review.metadata)
+  const args: GitLensCompareArgs = { repoPath: review.checkoutPath, ref1: sourceCommit, ref2 }
   yield* gitLens.compare(args)
   return GitLensCompareResult.Opened({ args })
 })

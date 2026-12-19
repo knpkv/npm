@@ -22,7 +22,13 @@ export class ReviewMetadata extends Schema.Class<ReviewMetadata>("ReviewMetadata
   sourceReference: Schema.NonEmptyString,
   sourceCommit: CodeCommitCommitId,
   /** The merge base the diff's left side is read from, so the diff matches CodeCommit's. */
-  baseCommit: CodeCommitCommitId
+  baseCommit: CodeCommitCommitId,
+  /**
+   * The branch the pull request merges into, such as `refs/heads/main`. GitLens names the compare's
+   * left side by it when it still points at the merge base. Absent in records written before it was
+   * kept; those compare against the merge base's SHA.
+   */
+  destinationReference: Schema.optionalKey(Schema.NonEmptyString)
 }) {}
 
 /** JSON text of {@link ReviewMetadata}, both ways. */

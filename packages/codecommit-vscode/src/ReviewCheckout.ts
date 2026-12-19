@@ -12,7 +12,7 @@ import {
   GitCommandError,
   GitSpawnError
 } from "@knpkv/codecommit-core/ProfileGitCheckout.js"
-import { Context, Effect, Layer, Stream } from "effect"
+import { Context, Effect, Layer, Option, Stream } from "effect"
 import type * as FileSystem from "effect/FileSystem"
 import type * as Path from "effect/Path"
 import type * as PlatformError from "effect/PlatformError"
@@ -36,6 +36,8 @@ export interface ReviewCheckoutService {
   readonly state: (checkoutPath: string) => Effect.Effect<CheckoutState, GitCommandError | GitSpawnError>
   /** Whether the checkout's object store holds the commit, read locally without fetching. */
   readonly hasCommit: (checkoutPath: string, commit: string) => Effect.Effect<boolean, GitSpawnError>
+  /** The commit `ref` names in the checkout, read locally; `Option.none()` when it names none. */
+  readonly resolveCommit: (checkoutPath: string, ref: string) => Effect.Effect<Option.Option<string>, GitSpawnError>
 }
 
 /** A checkout's HEAD and its tracked files with local changes, staged or not. */
@@ -116,6 +118,13 @@ const hasCommit = (checkoutPath: string, commit: string) =>
     Effect.catchTag("GitCommandError", () => Effect.succeed(false))
   )
 
+/** `git rev-parse --verify --quiet <ref>^{commit}`: the SHA, or a non-zero exit when `ref` names no commit. */
+const resolveCommit = (checkoutPath: string, ref: string) =>
+  runLocalGit(checkoutPath, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`]).pipe(
+    Effect.map((sha) => Option.some(sha.trim())),
+    Effect.catchTag("GitCommandError", () => Effect.succeed(Option.none<string>()))
+  )
+
 /** Git through the host's `git`, with core's profile-pinned clone. */
 export const layer = Layer.effect(
   ReviewCheckout,
@@ -128,7 +137,8 @@ export const layer = Layer.effect(
       ensure: (input) => ensureCheckout(input).pipe(Effect.provideContext(services)),
       show: (blob) => showBlob(blob).pipe(Effect.provideContext(services)),
       state: (checkoutPath) => checkoutState(checkoutPath).pipe(Effect.provideContext(services)),
-      hasCommit: (checkoutPath, commit) => hasCommit(checkoutPath, commit).pipe(Effect.provideContext(services))
+      hasCommit: (checkoutPath, commit) => hasCommit(checkoutPath, commit).pipe(Effect.provideContext(services)),
+      resolveCommit: (checkoutPath, ref) => resolveCommit(checkoutPath, ref).pipe(Effect.provideContext(services))
     })
   })
 )
