@@ -79,7 +79,8 @@ overrides:
   # and vite 8.3.3, which bundles it. The workspace's own vite ranges start at 8.3.3; these reach only transitive
   # copies. Drop launch-editor once @changesets/cli requires >=2.14.2, and vite once astro requires >=8.3.3.
   launch-editor@<2.14.2: ^2.14.2
-  vite@>=8.3.0 <8.3.3: ^8.3.3
+  # GHSA-p4f5-76q4-ffq7: vite 8.3.0-8.3.6 network-exposed dev server (via vitest)
+  vite@>=8.3.0 <8.3.7: ^8.3.7
   # GHSA-68fv-2mgg-jv7q: source-map-js <1.2.2 event-loop DoS (via tailwind and vitest coverage)
   source-map-js@>=1.0.0 <1.2.2: 1.2.2
   # GHSA-c8x8-7fp4-3x9w: prosemirror-view <1.42.3 XSS; @atlaskit/editor-prosemirror 9.0.0 pins 1.41.5
@@ -90,6 +91,9 @@ overrides:
   # GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75 and GHSA-cf2h-pxjq-68xw: minimatch 11.0.0-11.0.7 (via glob and eslint)
   # GHSA-3924-r96c-gp9w: minimatch 11.0.6-11.0.9 (via eslint); keep 11.x
   minimatch@>=11.0.0 <11.0.10: 11.0.10
+  # GHSA-c859-jr93-m5j4: @vscode/vsce 4.1.1 requires minimatch ^10.2.6 and 10.x has no patched release; vsce only
+  # calls the named minimatch() export, which 11.x keeps. Drop once vsce requires >=11.0.8.
+  "@vscode/vsce>minimatch": 11.0.10
   # GHSA-6jpm-p5cq-9q44: terser <5.51.3 copies input source-map sourcesContent into output maps (via astro > vite)
   terser@>=5.0.0 <5.51.3: 5.51.3
   # GHSA-37g9-w4hg-h9qr: ws unbounded automatic pong responses exhaust memory; patched 7.5.14 (react-devtools-core) and 8.23.0
