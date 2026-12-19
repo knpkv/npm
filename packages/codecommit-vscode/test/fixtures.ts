@@ -10,7 +10,7 @@ import {
   CodeCommitReadProvider,
   type CodeCommitReadProviderService
 } from "@knpkv/codecommit-core/ReadClient.js"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Option } from "effect"
 
 import { ReviewCheckout, type ReviewCheckoutService } from "../src/ReviewCheckout.js"
 
@@ -83,5 +83,6 @@ export const checkout = (overrides: Partial<ReviewCheckoutService>) =>
     // A clean checkout at PR 42's head, as an open leaves it.
     state: () => Effect.succeed({ head: "head-commit-42", changedPaths: [] }),
     hasCommit: () => Effect.succeed(true),
+    resolveCommit: () => Effect.succeed(Option.none()),
     ...overrides
   })

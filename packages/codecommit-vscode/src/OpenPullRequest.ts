@@ -142,7 +142,8 @@ export const openPullRequest = Effect.fn("openPullRequest")(function*(input: Ope
     title: pullRequest.title,
     sourceReference: pullRequest.sourceReference,
     sourceCommit: pullRequest.sourceCommit,
-    baseCommit
+    baseCommit,
+    destinationReference: pullRequest.destinationReference
   })
   yield* fs.makeDirectory(input.reviewRoot, { recursive: true, mode: OWNER_ONLY })
   const placed = yield* withCheckoutLock(
