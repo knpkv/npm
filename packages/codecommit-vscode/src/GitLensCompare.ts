@@ -21,7 +21,7 @@
 import { Context, Data, Effect, Option } from "effect"
 
 import type { EditorCallError } from "./EditorCall.js"
-import { ReviewCheckout } from "./ReviewCheckout.js"
+import { branchOfReference, ReviewCheckout } from "./ReviewCheckout.js"
 import type { ReviewMetadata } from "./ReviewMetadata.js"
 
 /** GitLens's extension id on Open VSX and the Marketplace. */
@@ -60,13 +60,9 @@ export type GitLensCompareResult = Data.TaggedEnum<{
 /** Constructors and `$match` for {@link GitLensCompareResult}. */
 export const GitLensCompareResult = Data.taggedEnum<GitLensCompareResult>()
 
-const BRANCH_PREFIX = "refs/heads/"
-
 /** The clone's remote-tracking name of a branch reference: `refs/heads/main` → `origin/main`. */
 export const remoteTrackingName = (reference: string): Option.Option<string> =>
-  reference.startsWith(BRANCH_PREFIX) && reference.length > BRANCH_PREFIX.length
-    ? Option.some(`origin/${reference.slice(BRANCH_PREFIX.length)}`)
-    : Option.none()
+  Option.map(branchOfReference(reference), (branch) => `origin/${branch}`)
 
 /** The destination's remote-tracking name when it resolves to `baseCommit`, else `baseCommit` itself. */
 const baseRef = Effect.fn("GitLensCompare.baseRef")(function*(

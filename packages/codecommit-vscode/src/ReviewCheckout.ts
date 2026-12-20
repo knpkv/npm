@@ -38,6 +38,24 @@ export interface ReviewCheckoutService {
   readonly hasCommit: (checkoutPath: string, commit: string) => Effect.Effect<boolean, GitSpawnError>
   /** The commit `ref` names in the checkout, read locally; `Option.none()` when it names none. */
   readonly resolveCommit: (checkoutPath: string, ref: string) => Effect.Effect<Option.Option<string>, GitSpawnError>
+  /**
+   * Points `origin/HEAD` at `origin/<branch>`, locally. A clone sets it to the remote's default
+   * branch, which may not be the pull request's destination; tools that read the default branch,
+   * such as GitLens, then compare against the wrong one. `false` when git refuses, for example when
+   * the clone has no `origin/<branch>`.
+   */
+  readonly pointOriginHead: (checkoutPath: string, branch: string) => Effect.Effect<boolean, GitSpawnError>
+}
+
+const BRANCH_PREFIX = "refs/heads/"
+
+/**
+ * The branch a branch reference names: `refs/heads/main` → `main`. None for any other reference,
+ * and for a name git would read as an option.
+ */
+export const branchOfReference = (reference: string): Option.Option<string> => {
+  const branch = reference.startsWith(BRANCH_PREFIX) ? reference.slice(BRANCH_PREFIX.length) : ""
+  return branch.length > 0 && !branch.startsWith("-") ? Option.some(branch) : Option.none()
 }
 
 /** A checkout's HEAD and its tracked files with local changes, staged or not. */
@@ -125,6 +143,13 @@ const resolveCommit = (checkoutPath: string, ref: string) =>
     Effect.catchTag("GitCommandError", () => Effect.succeed(Option.none<string>()))
   )
 
+/** `git remote set-head origin <branch>`: writes the symbolic ref, no network. */
+const pointOriginHead = (checkoutPath: string, branch: string) =>
+  runLocalGit(checkoutPath, ["remote", "set-head", "--end-of-options", "origin", branch]).pipe(
+    Effect.as(true),
+    Effect.catchTag("GitCommandError", () => Effect.succeed(false))
+  )
+
 /** Git through the host's `git`, with core's profile-pinned clone. */
 export const layer = Layer.effect(
   ReviewCheckout,
@@ -138,7 +163,9 @@ export const layer = Layer.effect(
       show: (blob) => showBlob(blob).pipe(Effect.provideContext(services)),
       state: (checkoutPath) => checkoutState(checkoutPath).pipe(Effect.provideContext(services)),
       hasCommit: (checkoutPath, commit) => hasCommit(checkoutPath, commit).pipe(Effect.provideContext(services)),
-      resolveCommit: (checkoutPath, ref) => resolveCommit(checkoutPath, ref).pipe(Effect.provideContext(services))
+      resolveCommit: (checkoutPath, ref) => resolveCommit(checkoutPath, ref).pipe(Effect.provideContext(services)),
+      pointOriginHead: (checkoutPath, branch) =>
+        pointOriginHead(checkoutPath, branch).pipe(Effect.provideContext(services))
     })
   })
 )

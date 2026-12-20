@@ -15,14 +15,14 @@ import {
   type PullRequestAccountUnreachable,
   resolvePullRequestAccount
 } from "@knpkv/codecommit-core/ReadClient.js"
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
 
 import { AccountPicker } from "./AccountPicker.js"
 import { withCheckoutLock } from "./CheckoutLock.js"
 import { OpenConsent } from "./OpenConsent.js"
-import { ReviewCheckout } from "./ReviewCheckout.js"
+import { branchOfReference, ReviewCheckout, type ReviewCheckoutService } from "./ReviewCheckout.js"
 import { reviewCheckoutPath, ReviewMetadata, writeReviewMetadata } from "./ReviewMetadata.js"
 
 /** The text is not a CodeCommit console pull request URL. */
@@ -52,11 +52,32 @@ export interface OpenedPullRequest {
   readonly checkoutPath: string
   readonly metadata: ReviewMetadata
   readonly cloned: boolean
+  /** The branch `origin/HEAD` now names; none when the destination is no branch or git refused. */
+  readonly originHead: Option.Option<string>
   /** Accounts that could not be asked; a match there was not ruled out. */
   readonly unreachable: ReadonlyArray<PullRequestAccountUnreachable>
 }
 
 const OWNER_ONLY = 0o700
+
+/**
+ * Points the clone's `origin/HEAD` at the pull request's destination branch, so tools that compare
+ * against the default branch, such as GitLens, use the destination rather than the remote's default.
+ * Optional: git refusing or failing to start leaves `origin/HEAD` as it was and the open goes on.
+ */
+const pointOriginHeadAtDestination = (
+  checkout: ReviewCheckoutService,
+  checkoutPath: string,
+  metadata: ReviewMetadata
+) =>
+  Option.match(Option.flatMap(Option.fromUndefinedOr(metadata.destinationReference), branchOfReference), {
+    onNone: () => Effect.succeed(Option.none<string>()),
+    onSome: (branch) =>
+      checkout.pointOriginHead(checkoutPath, branch).pipe(
+        Effect.catchTag("GitSpawnError", () => Effect.succeed(false)),
+        Effect.map((pointed) => (pointed ? Option.some(branch) : Option.none()))
+      )
+  })
 
 const mergeBaseOf = (pullRequest: CodeCommitPullRequestRevision) =>
   pullRequest.mergeBase === null
@@ -146,21 +167,27 @@ export const openPullRequest = Effect.fn("openPullRequest")(function*(input: Ope
     destinationReference: pullRequest.destinationReference
   })
   yield* fs.makeDirectory(input.reviewRoot, { recursive: true, mode: OWNER_ONLY })
-  const placed = yield* withCheckoutLock(
+  const { cloned, originHead } = yield* withCheckoutLock(
     checkoutPath,
-    checkout.ensure({
-      account,
-      remote: codeCommitCloneUrl(locator),
-      path: checkoutPath,
-      sourceReference: pullRequest.sourceReference,
-      sourceCommit: pullRequest.sourceCommit
-    }).pipe(Effect.tap(() => writeReviewMetadata({ checkoutPath, metadata })))
+    Effect.gen(function*() {
+      const placed = yield* checkout.ensure({
+        account,
+        remote: codeCommitCloneUrl(locator),
+        path: checkoutPath,
+        sourceReference: pullRequest.sourceReference,
+        sourceCommit: pullRequest.sourceCommit
+      })
+      yield* writeReviewMetadata({ checkoutPath, metadata })
+      const originHead = yield* pointOriginHeadAtDestination(checkout, checkoutPath, metadata)
+      return { cloned: placed.cloned, originHead }
+    })
   )
 
   return {
     checkoutPath,
     metadata,
-    cloned: placed.cloned,
+    cloned,
+    originHead,
     unreachable: resolution.unreachable
   } satisfies OpenedPullRequest
 })

@@ -2,7 +2,7 @@ import { NodeServices } from "@effect/platform-node"
 import { assert, it } from "@effect/vitest"
 import { AwsProfileName } from "@knpkv/codecommit-core/Domain.js"
 import { AwsApiError } from "@knpkv/codecommit-core/Errors.js"
-import type { EnsureCheckoutInput } from "@knpkv/codecommit-core/ProfileGitCheckout.js"
+import { type EnsureCheckoutInput, GitSpawnError } from "@knpkv/codecommit-core/ProfileGitCheckout.js"
 import type { CodeCommitReadAccount } from "@knpkv/codecommit-core/ReadClient.js"
 import { Array, Deferred, Effect, Fiber, Layer, Option, Ref, Result } from "effect"
 import * as FileSystem from "effect/FileSystem"
@@ -58,9 +58,17 @@ const fakeClone = (
  * `clonedFor` leaves an earlier review clone of PR 42 under each named account id.
  */
 const openIn = Effect.fn("openIn")(function*(
-  { candidates, clonedFor = [], consent = consentThatAgrees, picker = pickerThatFails }: {
+  {
+    candidates,
+    clonedFor = [],
+    consent = consentThatAgrees,
+    picker = pickerThatFails,
+    pointing = Effect.succeed(true)
+  }: {
     readonly candidates: ReadonlyArray<CodeCommitReadAccount>
     readonly clonedFor?: ReadonlyArray<string>
+    /** What `git remote set-head` reports: set, refused (`false`) or failed to start. */
+    readonly pointing?: Effect.Effect<boolean, GitSpawnError>
     readonly picker?: AccountPicker["Service"]
     readonly consent?: OpenConsent["Service"]
   }
@@ -77,18 +85,21 @@ const openIn = Effect.fn("openIn")(function*(
       })
   )
   const placed = yield* Ref.make<ReadonlyArray<EnsureCheckoutInput>>([])
+  const pointed = yield* Ref.make<ReadonlyArray<{ readonly checkoutPath: string; readonly branch: string }>>([])
   const result = yield* openPullRequest({ url: consoleUrl, candidates, reviewRoot }).pipe(
     Effect.provideService(AccountPicker, picker),
     Effect.provideService(OpenConsent, consent),
     Effect.provideService(
       ReviewCheckout,
       checkout({
-        ensure: (input) => Ref.update(placed, Array.append(input)).pipe(Effect.andThen(fakeClone({ fs, path }, input)))
+        ensure: (input) => Ref.update(placed, Array.append(input)).pipe(Effect.andThen(fakeClone({ fs, path }, input))),
+        pointOriginHead: (checkoutPath, branch) =>
+          Ref.update(pointed, Array.append({ checkoutPath, branch })).pipe(Effect.andThen(pointing))
       })
     ),
     Effect.result
   )
-  return { result, reviewRoot, placed: yield* Ref.get(placed) }
+  return { result, reviewRoot, placed: yield* Ref.get(placed), pointed: yield* Ref.get(pointed) }
 })
 
 it.layer(Layer.mergeAll(clientLayer(scripted), NodeServices.layer))("openPullRequest", (it) => {
@@ -119,6 +130,32 @@ it.layer(Layer.mergeAll(clientLayer(scripted), NodeServices.layer))("openPullReq
       assert.strictEqual(maybeMetadata.value.profile, "team-b.holds")
       assert.strictEqual(maybeMetadata.value.baseCommit, "merge-base-42")
       assert.strictEqual(maybeMetadata.value.sourceCommit, "head-commit-42")
+    }))
+
+  it.effect("points the clone's origin/HEAD at the destination branch, not the remote's default", () =>
+    Effect.gen(function*() {
+      const path = yield* Path.Path
+      const { pointed, result, reviewRoot } = yield* openIn({ candidates: [account("team-b.holds")] })
+      assert.isTrue(Result.isSuccess(result))
+      if (!Result.isSuccess(result)) return
+      const expectedPath = path.join(reviewRoot, "111111111111", "eu-west-1", "payments-api", "pr-42")
+      assert.deepStrictEqual(pointed, [{ checkoutPath: expectedPath, branch: "main" }])
+      assert.deepStrictEqual(result.success.originHead, Option.some("main"))
+    }))
+
+  /** `origin/HEAD` only helps GitLens: the clone and its record are in place, so the open goes on. */
+  it.effect("still opens when git refuses or fails to start setting origin/HEAD", () =>
+    Effect.gen(function*() {
+      const refused = yield* openIn({ candidates: [account("team-b.holds")], pointing: Effect.succeed(false) })
+      const failed = yield* openIn({
+        candidates: [account("team-b.holds")],
+        pointing: Effect.fail(new GitSpawnError({ args: ["remote", "set-head"], message: "spawn git ENOENT" }))
+      })
+      for (const { result } of [refused, failed]) {
+        assert.isTrue(Result.isSuccess(result))
+        if (!Result.isSuccess(result)) return
+        assert.deepStrictEqual(result.success.originHead, Option.none())
+      }
     }))
 
   it.effect("asks the person when two accounts hold the pull request, and uses the one picked", () =>

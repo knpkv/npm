@@ -156,7 +156,14 @@ logged in the _CodeCommit_ output; the PR still opens.
 
 The compare and the first file's diff open when the open flow reopened the window on that checkout,
 even if editors from an earlier visit come back with it, and on any checkout window that opens with
-no editors. A reload with editors open leaves them as they were.
+no editors. The compare opens first, then the diff, and _Changed files_ ends up focused. A compare
+that takes longer than 5 seconds is logged and left behind, so the diff and the focus still come. A
+reload with editors open leaves them as they were, and only focuses _Changed files_.
+
+Each open points the clone's `origin/HEAD` at the PR's destination branch with
+`git remote set-head origin <branch>`, so GitLens and a plain `git log origin/HEAD` compare against
+the destination rather than the remote's default branch. If git refuses, `origin/HEAD` stays as it
+was and the PR still opens; the _CodeCommit_ output says which.
 
 GitLens declares `untrustedWorkspaces: limited`. In a checkout outside the trusted review root,
 blame and history are off.
