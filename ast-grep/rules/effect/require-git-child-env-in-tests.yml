@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ast-grep/ast-grep/main/schemas/typescript_rule.json
+
+id: require-git-child-env-in-tests
+language: tsx
+severity: error
+message: "Tests that spawn git must clear the hook's GIT_DIR family: pass `env: ChildEnv.gitChildEnv(...)` with `extendEnv: true`"
+
+rule:
+  all:
+    - pattern: ChildProcess.make("git", $$$ARGS)
+    - not:
+        has:
+          pattern:
+            context: |
+              const $_ = { env: $ENV }
+            selector: pair
+          stopBy: end
+
+files:
+  - "packages/*/test/**/*.ts"
+  - "packages/*/src/**/*.test.ts"
+
+note: |
+  A pre-commit hook exports GIT_DIR and GIT_INDEX_FILE. A test that spawns git
+  with the inherited environment then runs its setup (commit, update-ref,
+  symbolic-ref) against the repository running the hook, not its temp repo.
+  This check sees only the direct `ChildProcess.make("git", ...)` shape; that
+  the `env` really clears the GIT_DIR family is still a review judgment.
+  `e2e/` is left out: harnesses there, such as control-center's visual base,
+  deliberately run git on the real repository.
