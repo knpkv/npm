@@ -486,7 +486,7 @@ export type CodeCommitPullRequestLocator = typeof CodeCommitPullRequestLocator.T
 const codeCommitConsoleHost =
   /^(?<region>[a-z]{2}(?:-gov)?-[a-z0-9-]+-\d+)\.(?<domain>console\.aws\.amazon\.com|console\.amazonaws\.cn|console\.amazonaws-us-gov\.com)$/u
 const codeCommitPullRequestPath =
-  /^\/codesuite\/codecommit\/repositories\/(?<repositoryName>[A-Za-z0-9._-]{1,100})\/pull-requests\/(?<pullRequestId>[0-9]{1,200})(?:\/(?<view>activity|changes|details))?$/u
+  /^\/codesuite\/codecommit\/repositories\/(?<repositoryName>[A-Za-z0-9._-]{1,100})\/pull-requests\/(?<pullRequestId>[0-9]{1,200})(?:\/(?<view>activity|changes|commits|details))?\/?$/u
 
 const parseCodeCommitPullRequestUrl = (input: string): CodeCommitPullRequestLocator | null => {
   if (!URL.canParse(input)) return null

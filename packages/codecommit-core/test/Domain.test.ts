@@ -151,6 +151,28 @@ describe("Domain", () => {
         expect(details.pullRequestId).toBe("42")
       }))
 
+    it.effect("accepts links copied from the Commits tab, with or without a trailing slash", () =>
+      Effect.gen(function*() {
+        const commits = yield* SchemaParser.decodeUnknownEffect(CodeCommitPullRequestUrl)(
+          "https://eu-central-1.console.aws.amazon.com/codesuite/codecommit/repositories/payments/pull-requests/4410/commits?region=eu-central-1"
+        )
+        const trailing = yield* Effect.forEach([
+          "https://eu-central-1.console.aws.amazon.com/codesuite/codecommit/repositories/payments/pull-requests/4410/",
+          "https://eu-central-1.console.aws.amazon.com/codesuite/codecommit/repositories/payments/pull-requests/4410/commits/"
+        ], (url) => SchemaParser.decodeUnknownEffect(CodeCommitPullRequestUrl)(url))
+        const rejected = yield* Effect.forEach(
+          ["/4410/commits//", "/4410/commits/x", "/4410/commitsx", "/4410/commits#x", "/4410/#x"],
+          (suffix) =>
+            SchemaParser.decodeUnknownEffect(CodeCommitPullRequestUrl)(
+              `https://eu-central-1.console.aws.amazon.com/codesuite/codecommit/repositories/payments/pull-requests${suffix}`
+            ).pipe(Effect.match({ onFailure: () => "rejected", onSuccess: () => suffix }))
+        )
+
+        expect(commits).toMatchObject({ region: "eu-central-1", repositoryName: "payments", pullRequestId: "4410" })
+        expect(trailing.map((locator) => locator.pullRequestId)).toEqual(["4410", "4410"])
+        expect(rejected).toEqual(["rejected", "rejected", "rejected", "rejected", "rejected"])
+      }))
+
     it.effect("rejects invalid coordinates at the locator schema boundary", () =>
       Effect.gen(function*() {
         const valid = yield* SchemaParser.decodeUnknownEffect(CodeCommitPullRequestLocator)({
