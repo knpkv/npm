@@ -1,5 +1,19 @@
 # @knpkv/jcf-web
 
+## 0.13.0
+
+### Minor Changes
+
+- [#1225](https://github.com/knpkv/npm/pull/1225) [`5db8a38`](https://github.com/knpkv/npm/commit/5db8a38018a8e005eccde317d8647fb9c6e32ce5) Thanks [@konopkov](https://github.com/konopkov)! - Keep the week page's suggestion filter and its read state as one value each, with no change to what the page shows. A read is now failed or cancelled, never both; the page offers cancel only while reading, so it never reached that state. The web client's state types changed; no export of `src/index.ts` moved.
+
+### Patch Changes
+
+- [#1239](https://github.com/knpkv/npm/pull/1239) [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170) Thanks [@konopkov](https://github.com/konopkov)! - Bind each `yield*` result to a const before passing it to a call. Behaviour is unchanged.
+- Updated dependencies [[`a509b2c`](https://github.com/knpkv/npm/commit/a509b2c07dd58241231846c62f5210dd8fd08ec9), [`238cb88`](https://github.com/knpkv/npm/commit/238cb88a31ad0a08ab6084264491c272dbc9a6fd), [`aba3f6f`](https://github.com/knpkv/npm/commit/aba3f6f32523e710cb37f53bb1c7371a304511c5), [`5d69ec2`](https://github.com/knpkv/npm/commit/5d69ec2e320dda72047edfa69d600a5fbdd1b1c7), [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170)]:
+  - @knpkv/jira-clockify@1.13.0
+  - @knpkv/rly@0.25.1
+  - @knpkv/browser-pairing@0.8.1
+
 ## 0.12.0
 
 ### Minor Changes

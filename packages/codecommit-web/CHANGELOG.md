@@ -1,5 +1,22 @@
 # @knpkv/codecommit-web
 
+## 0.41.1
+
+### Patch Changes
+
+- [#1223](https://github.com/knpkv/npm/pull/1223) [`024d12a`](https://github.com/knpkv/npm/commit/024d12aa5a1982cc3476160e8f71e5ef6394882b) Thanks [@konopkov](https://github.com/konopkov)! - Keep the sandbox settings save in one state: idle, saving, saved or refused. What the Save button and its message show is unchanged.
+
+- [#1232](https://github.com/knpkv/npm/pull/1232) [`5d69ec2`](https://github.com/knpkv/npm/commit/5d69ec2e320dda72047edfa69d600a5fbdd1b1c7) Thanks [@konopkov](https://github.com/konopkov)! - Name every case of a closed union in each switch instead of absorbing the rest in a default. Behaviour is unchanged.
+
+- [#1239](https://github.com/knpkv/npm/pull/1239) [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170) Thanks [@konopkov](https://github.com/konopkov)! - Bind each `yield*` result to a const before passing it to a call. Behaviour is unchanged.
+- Updated dependencies [[`3a89986`](https://github.com/knpkv/npm/commit/3a8998642675771b7e4887e85a633d9d206309c3), [`33e4a97`](https://github.com/knpkv/npm/commit/33e4a979e6daedbfb814356ee995d1d6758b67c4), [`e84210b`](https://github.com/knpkv/npm/commit/e84210b073419d9485be3ef5622ab76a4f4e8cdb), [`db21b3d`](https://github.com/knpkv/npm/commit/db21b3d1615c572d200d3b68f71481043ccef6b1), [`5d69ec2`](https://github.com/knpkv/npm/commit/5d69ec2e320dda72047edfa69d600a5fbdd1b1c7), [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170)]:
+  - @knpkv/codecommit-core@0.32.0
+  - @knpkv/relay@0.2.4
+  - @knpkv/ai-claude@0.4.5
+  - @knpkv/ai-codex@0.5.6
+  - @knpkv/rly@0.25.1
+  - @knpkv/browser-pairing@0.8.1
+
 ## 0.41.0
 
 ### Minor Changes
