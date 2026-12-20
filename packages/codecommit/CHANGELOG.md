@@ -1,5 +1,26 @@
 # @knpkv/codecommit
 
+## 0.19.0
+
+### Minor Changes
+
+- [#1228](https://github.com/knpkv/npm/pull/1228) [`e128512`](https://github.com/knpkv/npm/commit/e128512230ac44dfc029f1b065f9ea2bc8c69797) Thanks [@konopkov](https://github.com/konopkov)! - Keep the create-PR dialog's branch list and template scan as one value each, either loading or loaded, with no change to what the dialog shows. Adds the `tui/create-pr-loads` module the dialog uses for them.
+
+### Patch Changes
+
+- [#1229](https://github.com/knpkv/npm/pull/1229) [`4978ef6`](https://github.com/knpkv/npm/commit/4978ef6669003103e29b41f01b8ca4e6684eee91) Thanks [@konopkov](https://github.com/konopkov)! - Fix the create-PR dialog listing the previous repository's branches after another repository is picked. The dialog now shows its loading row until the new repository's branches arrive, and a failed read lists no branches, so a branch from the wrong repository can no longer be chosen.
+
+- [#1235](https://github.com/knpkv/npm/pull/1235) [`a509b2c`](https://github.com/knpkv/npm/commit/a509b2c07dd58241231846c62f5210dd8fd08ec9) Thanks [@konopkov](https://github.com/konopkov)! - Write `flatMap` callbacks that only drop elements as `filter`, or `map` then `filter`. Behaviour is unchanged.
+
+- [#1232](https://github.com/knpkv/npm/pull/1232) [`5d69ec2`](https://github.com/knpkv/npm/commit/5d69ec2e320dda72047edfa69d600a5fbdd1b1c7) Thanks [@konopkov](https://github.com/konopkov)! - Name every case of a closed union in each switch instead of absorbing the rest in a default. Behaviour is unchanged.
+
+- [#1239](https://github.com/knpkv/npm/pull/1239) [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170) Thanks [@konopkov](https://github.com/konopkov)! - Bind each `yield*` result to a const before passing it to a call. Behaviour is unchanged.
+- Updated dependencies [[`3a89986`](https://github.com/knpkv/npm/commit/3a8998642675771b7e4887e85a633d9d206309c3), [`33e4a97`](https://github.com/knpkv/npm/commit/33e4a979e6daedbfb814356ee995d1d6758b67c4), [`e84210b`](https://github.com/knpkv/npm/commit/e84210b073419d9485be3ef5622ab76a4f4e8cdb), [`024d12a`](https://github.com/knpkv/npm/commit/024d12aa5a1982cc3476160e8f71e5ef6394882b), [`5d69ec2`](https://github.com/knpkv/npm/commit/5d69ec2e320dda72047edfa69d600a5fbdd1b1c7), [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170)]:
+  - @knpkv/codecommit-core@0.32.0
+  - @knpkv/codecommit-web@0.41.1
+  - @knpkv/ai-codex@0.5.6
+  - @knpkv/browser-pairing@0.8.1
+
 ## 0.18.13
 
 ### Patch Changes

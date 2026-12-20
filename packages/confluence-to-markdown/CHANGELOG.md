@@ -1,5 +1,15 @@
 # @knpkv/confluence-to-markdown
 
+## 2.5.7
+
+### Patch Changes
+
+- [#1226](https://github.com/knpkv/npm/pull/1226) [`d04642b`](https://github.com/knpkv/npm/commit/d04642bc6974946f834ab5cea45e9bb69fa38315) Thanks [@konopkov](https://github.com/konopkov)! - Record what pushing each file did as one outcome (unchanged, updated, created or failed) and count the push summary from those, with no change in behaviour.
+
+- [#1239](https://github.com/knpkv/npm/pull/1239) [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170) Thanks [@konopkov](https://github.com/konopkov)! - Bind each `yield*` result to a const before passing it to a call. Behaviour is unchanged.
+- Updated dependencies [[`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170)]:
+  - @knpkv/atlassian-common@1.9.6
+
 ## 2.5.6
 
 ### Patch Changes

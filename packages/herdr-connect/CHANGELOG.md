@@ -1,5 +1,16 @@
 # @knpkv/herdr-connect
 
+## 0.31.8
+
+### Patch Changes
+
+- [#1239](https://github.com/knpkv/npm/pull/1239) [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170) Thanks [@konopkov](https://github.com/konopkov)! - Bind each `yield*` result to a const before passing it to a call. Behaviour is unchanged.
+- Updated dependencies [[`7e82339`](https://github.com/knpkv/npm/commit/7e823396e103d3db37736ee26bfeed12b1cc7a26), [`5d69ec2`](https://github.com/knpkv/npm/commit/5d69ec2e320dda72047edfa69d600a5fbdd1b1c7), [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170)]:
+  - @knpkv/agent-usage@0.13.0
+  - @knpkv/herdr-fleet@0.24.1
+  - @knpkv/rly@0.25.1
+  - @knpkv/herdr-work@0.13.2
+
 ## 0.31.7
 
 ### Patch Changes

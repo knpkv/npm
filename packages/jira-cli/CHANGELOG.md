@@ -1,5 +1,12 @@
 # @knpkv/jira-cli
 
+## 1.6.15
+
+### Patch Changes
+
+- Updated dependencies [[`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170)]:
+  - @knpkv/atlassian-common@1.9.6
+
 ## 1.6.14
 
 ### Patch Changes

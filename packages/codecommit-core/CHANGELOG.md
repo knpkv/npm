@@ -1,5 +1,25 @@
 # @knpkv/codecommit-core
 
+## 0.32.0
+
+### Minor Changes
+
+- [#1246](https://github.com/knpkv/npm/pull/1246) [`3a89986`](https://github.com/knpkv/npm/commit/3a8998642675771b7e4887e85a633d9d206309c3) Thanks [@konopkov](https://github.com/konopkov)! - `CodeCommitPullRequestUrl` accepts links copied from the console's Commits tab (`/pull-requests/<id>/commits`) and a single trailing slash. Before, they were rejected as not a pull request URL.
+
+- [#1218](https://github.com/knpkv/npm/pull/1218) [`33e4a97`](https://github.com/knpkv/npm/commit/33e4a979e6daedbfb814356ee995d1d6758b67c4) Thanks [@konopkov](https://github.com/konopkov)! - Both CodeCommit pull request reads, the listing and the single read, now decode the status CodeCommit reports as `PullRequestStatus`. A status the client does not know, or a missing one, fails the read with `UnknownPullRequestStatus` (inside `AwsApiError`, its type exported from `AwsClient`). In the listing that ends the account's stream: the refresh keeps that scope's cached rows and reports the error. Before, the listing read it as `CLOSED` and the single read passed it on as text, which the single-PR refresh then threw on. `PullRequestDetail.status`, `DiffablePR.status` and the read passed to `rowGroupOfRead` are now `PullRequestStatus`.
+
+- [#1244](https://github.com/knpkv/npm/pull/1244) [`e84210b`](https://github.com/knpkv/npm/commit/e84210b073419d9485be3ef5622ab76a4f4e8cdb) Thanks [@konopkov](https://github.com/konopkov)! - `CodeCommitPullRequestLocator` and `CodeCommitPullRequestUrl` now reject `.` and `..` as a repository name, so a locator joined into a path cannot leave its folder.
+
+  `ReadClient` exports `resolvePullRequestAccount`, which finds the configured account that holds the pull request a console URL names. It checks each enabled account in the URL's region and returns `found` or `ambiguous`. If none holds it, it fails with `PullRequestAccountSignInRequiredError` when a profile needs `aws sso login`, and with `PullRequestAccountNotFoundError` otherwise. `accountsFromConfig` turns config accounts into the candidate list.
+
+  The new `ProfileGitCheckout` module runs git over CodeCommit HTTPS signed by one AWS profile, with no stored keys. `ensureCheckout` clones a pull request into a folder at its exact source commit, or moves an existing clone there. It refuses a clone that has local edits or tracks another remote. The clone keeps a credential helper pinned to the profile. Sandbox clones now use it too: `aws codecommit credential-helper` is the only credential helper, so a global keychain helper no longer stores the short-lived signature, and a missing sign-in fails the clone instead of waiting for a prompt.
+
+### Patch Changes
+
+- [#1232](https://github.com/knpkv/npm/pull/1232) [`5d69ec2`](https://github.com/knpkv/npm/commit/5d69ec2e320dda72047edfa69d600a5fbdd1b1c7) Thanks [@konopkov](https://github.com/konopkov)! - Name every case of a closed union in each switch instead of absorbing the rest in a default. Behaviour is unchanged.
+
+- [#1239](https://github.com/knpkv/npm/pull/1239) [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170) Thanks [@konopkov](https://github.com/konopkov)! - Bind each `yield*` result to a const before passing it to a call. Behaviour is unchanged.
+
 ## 0.31.0
 
 ### Minor Changes
