@@ -8,13 +8,22 @@ message: "Tests that spawn git must clear the hook's GIT_DIR family: pass `env: 
 rule:
   all:
     - pattern: ChildProcess.make("git", $$$ARGS)
+    # `env` must sit on the options object, the third argument; an `env`
+    # elsewhere in the call (inside the argument list, say) does not count.
     - not:
         has:
-          pattern:
-            context: |
-              const $_ = { env: $ENV }
-            selector: pair
-          stopBy: end
+          kind: arguments
+          has:
+            nthChild: 3
+            kind: object
+            has:
+              any:
+                - kind: pair
+                  has:
+                    field: key
+                    regex: ^["']?env["']?$
+                - kind: shorthand_property_identifier
+                  regex: ^env$
 
 files:
   - "packages/*/test/**/*.ts"

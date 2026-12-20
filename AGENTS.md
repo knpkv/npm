@@ -191,7 +191,7 @@ Use synthetic role-based identities in tests, e2e, stories, and mock scenarios; 
 
 - **Typechecked Tests**: Every test file (`test/`, `e2e/`, `dtslint/`, `*.test.*`, `*.spec.*`) must be in a TypeScript project the package's `check` script typechecks, usually `test/tsconfig.json` run as `tsc -p test/tsconfig.json --noEmit`. `scripts/check-test-typecheck-coverage.mjs` (part of `pnpm lint`) enforces it; `scripts/test-typecheck-allowlist.json` names the packages still catching up and their owners, and only shrinks.
 
-- **Git in Tests**: Tests that spawn git use `env: ChildEnv.gitChildEnv(...)` with `extendEnv: true`. A pre-commit hook exports `GIT_DIR` and `GIT_INDEX_FILE`; inherited, they make a scratch repo's setup commit and move refs in the repository running the hook. `ast-grep/rules/effect/require-git-child-env-in-tests.yml` flags `ChildProcess.make("git", …)` with no `env` under `packages/*/test/` and in `*.test.ts`.
+- **Git in Tests**: Tests that spawn git use `env: ChildEnv.gitChildEnv(...)` with `extendEnv: true`. A pre-commit hook exports `GIT_DIR` and `GIT_INDEX_FILE`; inherited, they make a scratch repo's setup commit and move refs in the repository running the hook. `ast-grep/rules/effect/require-git-child-env-in-tests.yml` flags `ChildProcess.make("git", …)` whose options object has no `env`, in `packages/*/test/**/*.ts` and `packages/*/src/**/*.test.ts`; `e2e/` and root `scripts/` are not covered.
 
 ### Review Findings Become Guardrails
 

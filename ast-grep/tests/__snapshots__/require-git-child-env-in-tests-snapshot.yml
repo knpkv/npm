@@ -14,3 +14,10 @@ snapshots:
         style: primary
         start: 0
         end: 45
+  ? |
+    ChildProcess.make("git", buildArgs({ env: "test" }), { cwd })
+  : labels:
+      - source: 'ChildProcess.make("git", buildArgs({ env: "test" }), { cwd })'
+        style: primary
+        start: 0
+        end: 61
