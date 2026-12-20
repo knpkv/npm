@@ -1,0 +1,23 @@
+id: require-git-child-env-in-tests
+snapshots:
+  ? |
+    ChildProcess.make("git", ["commit", "-m", "initial"], { cwd })
+  : labels:
+      - source: ChildProcess.make("git", ["commit", "-m", "initial"], { cwd })
+        style: primary
+        start: 0
+        end: 62
+  ? |
+    ChildProcess.make("git", ["init", "--quiet"])
+  : labels:
+      - source: ChildProcess.make("git", ["init", "--quiet"])
+        style: primary
+        start: 0
+        end: 45
+  ? |
+    ChildProcess.make("git", buildArgs({ env: "test" }), { cwd })
+  : labels:
+      - source: 'ChildProcess.make("git", buildArgs({ env: "test" }), { cwd })'
+        style: primary
+        start: 0
+        end: 61

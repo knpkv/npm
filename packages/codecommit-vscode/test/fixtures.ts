@@ -84,5 +84,6 @@ export const checkout = (overrides: Partial<ReviewCheckoutService>) =>
     state: () => Effect.succeed({ head: "head-commit-42", changedPaths: [] }),
     hasCommit: () => Effect.succeed(true),
     resolveCommit: () => Effect.succeed(Option.none()),
+    pointOriginHead: () => Effect.succeed(true),
     ...overrides
   })

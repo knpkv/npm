@@ -29,7 +29,7 @@ import {
   changeApproval,
   NotAReviewCheckoutError
 } from "./Approval.js"
-import { clearsArrival, PENDING_ARRIVAL_KEY, startsReview } from "./Arrival.js"
+import { clearsArrival, COMPARE_TIMEOUT, PENDING_ARRIVAL_KEY, startReview, startsReview } from "./Arrival.js"
 import { loadCandidates } from "./Candidates.js"
 import { type ChangedFileEntry, DiffSide, type DiffSide as DiffSideType, loadChangedFiles } from "./ChangedFiles.js"
 import { type BlobRequest, encodeBlobRequest, readBlobDocument, repositoryPath } from "./DiffDocument.js"
@@ -219,6 +219,10 @@ export const activate = (context: vscode.ExtensionContext): void => {
               (unreachable) => Effect.sync(() => log.warn(`Could not ask profile ${unreachable.account.profile}`))
             )
             log.info(`${opened.cloned ? "Cloned" : "Reused"} ${opened.checkoutPath}`)
+            log.info(Option.match(opened.originHead, {
+              onNone: () => "origin/HEAD unchanged: the destination is no branch of the clone, or git could not set it",
+              onSome: (branch) => `origin/HEAD -> origin/${branch}`
+            }))
             yield* editorCall("close entry tabs", closeOpeningTabs)
             yield* editorCall(
               "record arrival",
@@ -441,19 +445,31 @@ export const activate = (context: vscode.ExtensionContext): void => {
       if (Option.isNone(maybeFolder)) return
       const maybeMetadata = yield* readReviewMetadata(maybeFolder.value)
       if (Option.isNone(maybeMetadata)) return
-      yield* editorCall("focus changed files", () => vscode.commands.executeCommand(`${CHANGED_FILES_VIEW}.focus`))
+      const focusChangedFiles = editorCall(
+        "focus changed files",
+        () => vscode.commands.executeCommand(`${CHANGED_FILES_VIEW}.focus`)
+      ).pipe(Effect.tap(() => Effect.sync(() => log.info("Focused Changed files"))))
       if (clearsArrival({ checkoutPath: maybeFolder.value, pendingArrival })) {
-        yield* editorCall("clear arrival", () => context.globalState.update(PENDING_ARRIVAL_KEY, undefined))
+        yield* editorCall("clear arrival", () => context.globalState.update(PENDING_ARRIVAL_KEY, undefined)).pipe(
+          Effect.catch(report)
+        )
       }
-      if (!startsReview({ checkoutPath: maybeFolder.value, pendingArrival, hasRestoredTabs })) return
-      // Its own run: a failed comparison is reported and leaves the review open; a failed diff
-      // leaves the comparison.
+      if (!startsReview({ checkoutPath: maybeFolder.value, pendingArrival, hasRestoredTabs })) {
+        return yield* focusChangedFiles
+      }
+      // Each step reports its own failure: a failed comparison still opens the diff, and either
+      // failing still focuses Changed files.
       const review = { checkoutPath: maybeFolder.value, metadata: maybeMetadata.value }
-      yield* Effect.sync(() => void run(compareInGitLens(review), undefined))
-      const rows = yield* loadRows(maybeFolder.value)
-      yield* Option.match(Array.head(rows), {
-        onNone: () => Effect.void,
-        onSome: showDiff
+      yield* startReview({
+        compare: compareInGitLens(review).pipe(Effect.catch(report)),
+        compareTimedOut: Effect.sync(() =>
+          log.warn(`GitLens compare did not finish within ${COMPARE_TIMEOUT}; opening the diff anyway`)
+        ),
+        showFirstDiff: loadRows(maybeFolder.value).pipe(
+          Effect.flatMap((rows) => Option.match(Array.head(rows), { onNone: () => Effect.void, onSome: showDiff })),
+          Effect.catch(report)
+        ),
+        focusChangedFiles: focusChangedFiles.pipe(Effect.catch(report))
       })
     }),
     undefined

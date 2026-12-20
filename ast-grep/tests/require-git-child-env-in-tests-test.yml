@@ -1,0 +1,21 @@
+id: require-git-child-env-in-tests
+valid:
+  - |
+    ChildProcess.make("git", ["commit", "-m", "initial"], {
+      cwd,
+      env: ChildEnv.gitChildEnv({}),
+      extendEnv: true
+    })
+  - |
+    ChildProcess.make("git", ["init"], { cwd, env, extendEnv: true })
+  - |
+    ChildProcess.make("git", ["init"], { "env": ChildEnv.gitChildEnv({}), extendEnv: true })
+  - |
+    ChildProcess.make("node", ["script.mjs"], { cwd })
+invalid:
+  - |
+    ChildProcess.make("git", buildArgs({ env: "test" }), { cwd })
+  - |
+    ChildProcess.make("git", ["commit", "-m", "initial"], { cwd })
+  - |
+    ChildProcess.make("git", ["init", "--quiet"])
