@@ -67,6 +67,7 @@ const makeHandle = (
     exitCode: Effect.succeed(
       ChildProcessSpawner.ExitCode(response.exitCode ?? 0)
     ),
+    exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(response.exitCode ?? 0) }),
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
     isRunning: Effect.succeed(false),
@@ -130,14 +131,14 @@ const fakeSbxLayer = (
       calls.push(unknownCommand)
       assert.strictEqual(unknownCommand.command, "sbx")
       const args = unknownCommand.args
-      const shellCommand = args.at(-1)
+      const shellCommand = String(args.at(-1))
       const matched = responseRules.find(({ matches }) => matches(unknownCommand))
       const response = matched !== undefined
         ? matched.response
         : args[0] === "ls"
         ? { stdout: `${listedSandboxes}\n` }
         : args[0] === "exec" &&
-            shellCommand?.startsWith("for remote in $(git remote)") !== true
+            shellCommand.startsWith("for remote in $(git remote)") !== true
         ? undefined
         : {}
       if (response === undefined) {
@@ -327,13 +328,13 @@ describe("PrReviewSandboxSessions", () => {
       assert.notProperty(native?.options.env ?? {}, "AWS_SECRET_ACCESS_KEY")
       assert.isTrue(calls.every(({ options }) => options.env?.CODEX_API_KEY === undefined))
       assert.isTrue(
-        calls.some(({ args }) => args.at(-1)?.includes("git branch --force 'control-center-review-base'") === true)
+        calls.some(({ args }) => String(args.at(-1)).includes("git branch --force 'control-center-review-base'"))
       )
     }).pipe(
       Effect.provide(testLayer(calls, [
         {
           matches: ({ args }) =>
-            args.at(-1)?.startsWith("umask 077 && cat > '/tmp/control-center-review-schema.json'") === true,
+            String(args.at(-1)).startsWith("umask 077 && cat > '/tmp/control-center-review-schema.json'"),
           response: {}
         },
         {
@@ -344,7 +345,7 @@ describe("PrReviewSandboxSessions", () => {
           response: {}
         },
         {
-          matches: ({ args }) => args.at(-1)?.startsWith("test -s '/tmp/control-center-review-output.json'") === true,
+          matches: ({ args }) => String(args.at(-1)).startsWith("test -s '/tmp/control-center-review-output.json'"),
           response: { stdout: report }
         }
       ])),
@@ -419,7 +420,7 @@ describe("PrReviewSandboxSessions", () => {
       assert.notProperty(native?.options.env ?? {}, "AWS_SECRET_ACCESS_KEY")
       assert.isTrue(calls.every(({ options }) => options.env?.ANTHROPIC_API_KEY === undefined))
       assert.isTrue(
-        calls.some(({ args }) => args.at(-1)?.includes("git branch --force 'control-center-review-base'") === true)
+        calls.some(({ args }) => String(args.at(-1)).includes("git branch --force 'control-center-review-base'"))
       )
     }).pipe(
       Effect.provide(testLayer(calls, [{
@@ -944,7 +945,7 @@ describe("PrReviewSandboxSessions", () => {
             .map((argument) => argument === "HOME=/tmp" ? `HOME=${home}` : argument)
           assert.include(contained, `HOME=${home}`)
           return hostSpawner.spawn(
-            ChildProcess.make(command.args[environmentStart]!, contained, {
+            ChildProcess.make("env", contained, {
               ...command.options,
               cwd: repository
             })

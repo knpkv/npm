@@ -1,4 +1,5 @@
 /** @effect-diagnostics strictEffectProvide:skip-file */
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { Deferred, Effect, Fiber, FileSystem, Layer, Path, Result, Schema, Stream } from "effect"
@@ -391,7 +392,7 @@ describe("PR review source workspace", () => {
           assert.strictEqual(soleInvalidMatchingProfile.failure.reason, "connection-unavailable")
         }
       }).pipe(Effect.provide(Layer.mergeAll(persistence, resolver, secrets)))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("materializes an exact local Git head for the callback and removes it afterwards", () =>
     Effect.scoped(

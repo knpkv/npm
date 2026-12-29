@@ -347,14 +347,20 @@ describe("CodeCommitPlugin", () => {
         { status: "CLOSED", nextToken: null }
       ])
       assert.strictEqual(pages.first.length, 3)
-      assert.match(
-        pages.first[0]?.checkpointAfterPage ?? "",
-        /^next:v1:[0-9a-f]{64}:provider-page-2$/u
+      assert.strictEqual(
+        pages.first[0]?.checkpointAfterPage,
+        "next:v1:4a3dc428ceadee3c84d82c62e5b43fecd97a066855189d86fd1b6675974d9b7a:provider-page-2"
       )
       assert.isTrue(pages.first[0]?.hasMore)
-      assert.match(pages.first[1]?.checkpointAfterPage ?? "", /^closed:v1:[0-9a-f]{64}$/u)
+      assert.strictEqual(
+        pages.first[1]?.checkpointAfterPage,
+        "closed:v1:92a28a7dda64ef7456fc9a333197a499d63a3e09da7f5990f1b6b91af5da1391"
+      )
       assert.isTrue(pages.first[1]?.hasMore)
-      assert.match(pages.first[2]?.checkpointAfterPage ?? "", /^complete:v1:[0-9a-f]{64}$/u)
+      assert.strictEqual(
+        pages.first[2]?.checkpointAfterPage,
+        "complete:v1:758db31d31377fa015c6112cae4bbf6090b02c6c4ff14254374dd498211735e9"
+      )
       assert.isFalse(pages.first[2]?.hasMore)
       assert.match(pages.resumed[0]?.checkpointAfterPage ?? "", /^closed:v1:[0-9a-f]{64}$/u)
       assert.match(pages.resumed[1]?.checkpointAfterPage ?? "", /^complete:v1:[0-9a-f]{64}$/u)
@@ -1335,7 +1341,7 @@ describe("CodeCommitPlugin", () => {
 
   it.effect("maps every AWS throttle spelling to a rate limit", () =>
     Effect.forEach(
-      [{ _tag: "SlowDown" }, { _tag: "Throttling" }, { _tag: "UnknownAwsError", errorTag: "Throttling" }],
+      [{ _tag: "SlowDown" }, { _tag: "Throttling" }, { _tag: "UnknownAwsError", code: "Throttling" }],
       (cause) =>
         Effect.gen(function*() {
           const client = baseReadClient({

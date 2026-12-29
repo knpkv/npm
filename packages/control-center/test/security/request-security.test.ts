@@ -1,6 +1,7 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Redacted, Result, Schema } from "effect"
+import { Effect, Layer, Redacted, Result, Schema } from "effect"
 
 import { isAuthenticatedReadTransportEndpoint } from "../../src/server/api/ApiMiddleware.js"
 import { SecretRef } from "../../src/server/secrets/SecretRef.js"
@@ -437,7 +438,7 @@ describe("bind and request security", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer)
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))
     ))
 
   it.effect("verifies CSRF digests without retaining or returning token text", () =>
@@ -454,7 +455,7 @@ describe("bind and request security", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer)
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))
     ))
 
   it.effect("blocks agents and administration but permits ordinary release work on explicitly insecure LAN", () =>
@@ -547,6 +548,6 @@ describe("bind and request security", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer)
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))
     ))
 })

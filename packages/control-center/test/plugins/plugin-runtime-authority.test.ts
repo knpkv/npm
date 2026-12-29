@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Layer, Ref, Result, Schema } from "effect"
@@ -95,7 +96,7 @@ const withAuthority = <Success, Failure>(
         )
       )
     )
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const setup = Effect.gen(function*() {
   const workspaces = yield* WorkspaceRepository
@@ -166,7 +167,7 @@ describe("plugin runtime authority", () => {
       )
       assert.strictEqual(repeated, first)
       assert.notStrictEqual(next, first)
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("publishes idempotently, rejects stale heads, and prevents token ABA", () =>
     withAuthority(Effect.gen(function*() {

@@ -1,6 +1,8 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert } from "@effect/vitest"
-import * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -122,7 +124,8 @@ export const withBegin = <Success, Failure>(
   use: Effect.Effect<
     Success,
     Failure,
-    | Crypto.Crypto
+    | Digest.Digest
+    | SecureRandom.SecureRandom
     | Database
     | DeliveryGraphRepository
     | GovernedActionPolicyEvaluator
@@ -148,7 +151,7 @@ export const withBegin = <Success, Failure>(
         policyLayer
       ))
     )
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 export const seedCurrentInputs = Effect.fn("GovernedActionExecutionBeginTest.seedCurrentInputs")(function*() {
   const { sql } = yield* Database
@@ -279,12 +282,12 @@ export const requestCancellation = Effect.fn(
   "GovernedActionExecutionBeginTest.requestCancellation"
 )(function*(occurredAt: typeof UtcTimestamp.Type) {
   const actions = yield* GovernedActionRepository
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const record = yield* actions.read({ workspaceId: WORKSPACE, actionId: ACTION })
   const input = yield* Schema.decodeUnknownEffect(Schema.toType(GovernedActionCommitInput))({
     envelope: record.envelope,
     expectedHeadTransitionId: record.headTransition.transitionId,
-    transitionId: GovernedActionTransitionId.make(yield* cryptoService.randomUUIDv7),
+    transitionId: GovernedActionTransitionId.make(yield* secureRandom.uuidV7()),
     commandId: GovernedActionCommandId.make("test:request-cancellation"),
     command: { _tag: "requestCancellation", safeSummary: "Operator requested cancellation" },
     cause: { _tag: "system", component: "governed-action-execution-test" },
@@ -292,7 +295,7 @@ export const requestCancellation = Effect.fn(
     causationId: record.envelope.causationId,
     correlationId: record.envelope.correlationId,
     companion: { _tag: "none" },
-    auditEventId: DomainEventId.make(yield* cryptoService.randomUUIDv7)
+    auditEventId: DomainEventId.make(yield* secureRandom.uuidV7())
   })
   yield* actions.commit(input)
 })
@@ -310,15 +313,16 @@ export const claimStartedRecovery = Effect.fn(
   return recovery
 })
 
-export const makeMalformedSecondUuidCrypto = Effect.fn(
-  "GovernedActionExecutionBeginTest.makeMalformedSecondUuidCrypto"
+export const makeMalformedSecondUuidRandom = Effect.fn(
+  "GovernedActionExecutionBeginTest.makeMalformedSecondUuidRandom"
 )(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const uuidCalls = yield* Ref.make(0)
-  return Crypto.Crypto.of({
-    ...cryptoService,
-    randomUUIDv7: Ref.getAndUpdate(uuidCalls, (count) => count + 1).pipe(
-      Effect.flatMap((call) => call === 0 ? cryptoService.randomUUIDv7 : Effect.succeed("not-a-uuid"))
-    )
+  return SecureRandom.SecureRandom.of({
+    ...secureRandom,
+    uuidV7: () =>
+      Ref.getAndUpdate(uuidCalls, (count) => count + 1).pipe(
+        Effect.flatMap((call) => call === 0 ? secureRandom.uuidV7() : Effect.succeed("not-a-uuid"))
+      )
   })
 })

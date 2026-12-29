@@ -7,7 +7,8 @@ import {
   AgentRuntimeProtocolError
 } from "@knpkv/ai-runtime"
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -167,7 +168,7 @@ const normalizeDurableBoundFailure = (
   })
 
 const makeAgentJobWorker = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const jobs = yield* AgentJobRepository
   const taskExecutor = yield* AgentJobTaskExecutor
   const workspacePolicy = yield* AgentJobWorkspacePolicy
@@ -540,7 +541,7 @@ const makeAgentJobWorker = Effect.gen(function*() {
     runOnce: Effect.fn("AgentJobWorker.runOnce")(function*(workspaceId: WorkspaceId) {
       const leaseDuration = Duration.fromInputUnsafe(options.leaseDuration)
       const claimedAt = yield* DateTime.now
-      const leaseBytes = yield* cryptoService.randomBytes(32)
+      const leaseBytes = yield* secureRandom.randomBytes(32)
       const leaseToken = AgentLeaseToken.make(Hex.encode(leaseBytes))
       const claim = yield* jobs.claimNext({
         workspaceId,
@@ -583,16 +584,11 @@ const makeAgentJobWorker = Effect.gen(function*() {
                 jobId: claimed.jobId,
                 task: claimedTask
               }).pipe(
-                Effect.flatMap(({ reviewBudgetMillis }) =>
-                  DateTime.now.pipe(
-                    Effect.map((observedAt) =>
-                      DateTime.toEpochMillis(observedAt) - DateTime.toEpochMillis(executionStartedAt) >=
-                          (reviewBudgetMillis ?? claimedTask.reviewProfile.budgetMillis)
-                        ? "budget-exhausted"
-                        : null
-                    )
-                  )
-                ),
+                Effect.zipWith(DateTime.now, ({ reviewBudgetMillis }, observedAt) =>
+                  DateTime.toEpochMillis(observedAt) - DateTime.toEpochMillis(executionStartedAt) >=
+                      (reviewBudgetMillis ?? claimedTask.reviewProfile.budgetMillis)
+                    ? "budget-exhausted"
+                    : null),
                 Effect.flatMap((budgetState) =>
                   budgetState === "budget-exhausted"
                     ? Effect.succeed(budgetState)
@@ -649,7 +645,7 @@ export const agentJobWorkerLayer = (
 ): Layer.Layer<
   AgentJobWorker,
   never,
-  AgentJobRepository | AgentJobWorkspacePolicy | AgentRuntimeRegistry | Crypto.Crypto
+  AgentJobRepository | AgentJobWorkspacePolicy | AgentRuntimeRegistry | SecureRandom.SecureRandom
 > =>
   agentJobWorkerWithTaskExecutorLayer(options).pipe(
     Layer.provide(releaseChatTaskExecutorLayer)
@@ -664,7 +660,8 @@ export const agentJobWorkerWithPrReviewLayer = (
   | AgentJobRepository
   | AgentJobWorkspacePolicy
   | AgentRuntimeRegistry
-  | Crypto.Crypto
+  | Digest.Digest
+  | SecureRandom.SecureRandom
   | PrReviewSandboxSessions
 > =>
   agentJobWorkerWithTaskExecutorLayer(options).pipe(
@@ -688,7 +685,8 @@ export const prReviewAgentJobWorkerLayer = (
   | AgentJobRepository
   | AgentJobWorkspacePolicy
   | AgentRuntimeRegistry
-  | Crypto.Crypto
+  | Digest.Digest
+  | SecureRandom.SecureRandom
   | PrReviewSandboxSessions
 > =>
   agentJobWorkerWithTaskExecutorLayer(options).pipe(
@@ -709,7 +707,7 @@ export const agentJobWorkerWithTaskExecutorLayer = (
 ): Layer.Layer<
   AgentJobWorker,
   never,
-  AgentJobRepository | AgentJobTaskExecutor | AgentJobWorkspacePolicy | Crypto.Crypto
+  AgentJobRepository | AgentJobTaskExecutor | AgentJobWorkspacePolicy | SecureRandom.SecureRandom
 > =>
   Layer.effect(
     AgentJobWorker,

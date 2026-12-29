@@ -1,8 +1,10 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { AgentProviderError, AgentProviderId, makeAgentRuntime } from "@knpkv/ai-runtime"
 import { DateTime, Effect, Layer, Ref, Result, Schema, Stream } from "effect"
-import type * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as TestClock from "effect/testing/TestClock"
 
 import {
@@ -229,7 +231,7 @@ const withPersistence = <Success, Failure>(
   use: Effect.Effect<
     Success,
     Failure,
-    AgentRuntimeRegistry | Crypto.Crypto | Database | Persistence
+    AgentRuntimeRegistry | Digest.Digest | SecureRandom.SecureRandom | Database | Persistence
   >
 ) =>
   Effect.gen(function*() {
@@ -242,7 +244,7 @@ const withPersistence = <Success, Failure>(
       Effect.provideService(AgentRuntimeRegistry, configuredRegistry),
       Effect.provide(persistence)
     )
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 describe("release agent jobs", () => {
   it.effect("filters the runtime catalog through durable workspace policy", () =>

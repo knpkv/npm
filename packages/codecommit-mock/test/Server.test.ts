@@ -16,6 +16,7 @@ import * as Effect from "effect/Effect"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as Layer from "effect/Layer"
+import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 
 import { defaultScenario } from "../src/Scenario.js"
@@ -31,8 +32,8 @@ const awsRuntime = (origin: string) => {
     routedHttp,
     Credentials.fromCredentials(
       {
-        accessKeyId: "mock-access-key",
-        secretAccessKey: "mock-secret-key"
+        accessKeyId: Redacted.make("mock-access-key"),
+        secretAccessKey: Redacted.make("mock-secret-key")
       },
       "eu-west-1"
     ),

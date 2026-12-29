@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { afterAll, describe, expect, it, vi } from "@effect/vitest"
 import { makeDeterministicLanguageModel } from "@knpkv/ai-runtime"
 import {
@@ -111,7 +111,7 @@ import { makeRelayHubMount, type RelayHubBackends } from "../src/relay/mount.js"
 import { ApprovalAppStore } from "../src/store.js"
 
 // Each test effect is an application boundary; @effect/vitest scopes its Node services.
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 
 const config = (stateDirectory: string): HostConfiguration => ({
   allowedUsers: ["owner@example.com"],

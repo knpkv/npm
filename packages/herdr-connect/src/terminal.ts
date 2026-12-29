@@ -1,7 +1,8 @@
 import { limitBytes } from "@knpkv/bounded-io"
 import type { FleetService, HostConfiguration } from "@knpkv/herdr-fleet"
 import type { Scope } from "effect"
-import { Crypto, Effect, Predicate, Schema, Stream } from "effect"
+import { Effect, Predicate, Schema, Stream } from "effect"
+import { Digest } from "effect/crypto"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { TerminalAgentNotFoundError, TerminalProtocolError, TerminalTransportError } from "./errors.js"
 import { connectAgentId } from "./id.js"
@@ -50,7 +51,7 @@ export const makeHerdrTerminalConnector = Effect.fn("HerdrTerminal.make")(functi
   service: FleetService
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   // Shared by every session this connector opens, so the host as a whole stays under the cap.
   const scrollReads = makeReadWindow(hostReadsPerSecond)
 
@@ -83,7 +84,7 @@ export const makeHerdrTerminalConnector = Effect.fn("HerdrTerminal.make")(functi
       (agent) =>
         (agent.agentId === null
           ? connectAgentId(config.host, agent.paneId).pipe(
-            Effect.provideService(Crypto.Crypto, cryptoService)
+            Effect.provideService(Digest.Digest, digestService)
           )
           : Effect.succeed(agent.agentId)).pipe(
             Effect.map((id) => ({ agent, id })),

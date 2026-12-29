@@ -12,7 +12,8 @@
  * @since 0.1.0
  */
 import { sameSecret } from "@knpkv/hub-app"
-import { Crypto, Effect, FileSystem, Path, Redacted, Schema } from "effect"
+import { Effect, FileSystem, Path, Redacted, Schema } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { Base64Url, Hex } from "effect/encoding"
 import { ownPrivateDirectory } from "./supervisor.js"
 
@@ -28,11 +29,11 @@ const tokenFile = (path: Path.Path, directory: string) => path.join(directory, "
 export const writeCliToken = Effect.fn("CliToken.write")(function*(directory: string, uid: number) {
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   yield* ownPrivateDirectory(directory, uid, true)
-  const tokenBytes = yield* cryptoService.randomBytes(32)
+  const tokenBytes = yield* secureRandom.randomBytes(32)
   const token = Base64Url.encode(tokenBytes)
-  const tempId = yield* cryptoService.randomBytes(8)
+  const tempId = yield* secureRandom.randomBytes(8)
   const temp = path.join(directory, `.token-${Hex.encode(tempId)}`)
   yield* fileSystem.writeFileString(temp, token, { flag: "wx", mode: 0o600 })
   // best-effort: a temp file left behind is a dot file nothing reads, in a directory only this user can enter.

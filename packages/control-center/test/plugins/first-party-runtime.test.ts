@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { CONFLUENCE_SCOPES, JIRA_SCOPES } from "@knpkv/atlassian-common/auth"
@@ -730,7 +731,7 @@ describe("first-party plugin runtime", () => {
       }).pipe(
         Effect.provide(makeFirstPartyPluginRuntimeRegistry(clients).pipe(Layer.provideMerge(dependencies)))
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("exposes governed Jira release publication in the production registry", () =>
     Effect.gen(function*() {
@@ -815,7 +816,7 @@ describe("first-party plugin runtime", () => {
           makeFirstPartyPluginRuntimeRegistry(unusedCodeCommitClients).pipe(Layer.provideMerge(dependencies))
         )
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("executes an authorized Confluence publication once after two safety reads", () =>
     Effect.gen(function*() {
@@ -1003,7 +1004,7 @@ describe("first-party plugin runtime", () => {
           makeFirstPartyPluginRuntimeRegistry(unusedCodeCommitClients).pipe(Layer.provideMerge(dependencies))
         )
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("starts from a synchronized durable pipeline authority and blocks stale definitions", () => {
     const runScenario = (mode: "current" | "rotated" | "stale") =>
@@ -1257,7 +1258,7 @@ describe("first-party plugin runtime", () => {
       assert.deepStrictEqual(stale.execution, { _tag: "advanced", state: "denied" })
       assert.strictEqual(stale.record.head.state, "denied")
       assert.strictEqual(stale.mutationCalls, 0)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
   })
 
   it.effect("folds a deterministic CodePipeline rejection through the production registry exactly once", () =>
@@ -1634,7 +1635,7 @@ describe("first-party plugin runtime", () => {
           )
         )
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("loads a persisted read-only CodePipeline runtime with its historical configuration", () =>
     Effect.gen(function*() {
@@ -1734,7 +1735,7 @@ describe("first-party plugin runtime", () => {
           )
         )
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it("keeps the historical Confluence descriptor independent of future current fields", () => {
     const futureCurrent = {
@@ -2021,7 +2022,7 @@ describe("first-party plugin runtime", () => {
       }).pipe(
         Effect.provide(firstPartyPluginConnectionMapLayer.pipe(Layer.provideMerge(dependencies)))
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("loads one canonical OAuth credential for both providers and rejects expired tokens", () =>
     Effect.gen(function*() {
@@ -2276,7 +2277,7 @@ describe("first-party plugin runtime", () => {
         Effect.provide(firstPartyPluginConnectionMapLayer.pipe(Layer.provideMerge(dependencies))),
         Effect.provideService(ConfigProvider.ConfigProvider, configProvider)
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("loads legacy text and current secret-backed Atlassian emails", () =>
     Effect.gen(function*() {
@@ -2396,7 +2397,7 @@ describe("first-party plugin runtime", () => {
       }).pipe(
         Effect.provide(firstPartyPluginConnectionMapLayer.pipe(Layer.provideMerge(dependencies)))
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects non-tenant Atlassian origins before credentials or HTTP are used", () =>
     Effect.gen(function*() {
@@ -2500,7 +2501,7 @@ describe("first-party plugin runtime", () => {
       }).pipe(
         Effect.provide(firstPartyPluginConnectionMapLayer.pipe(Layer.provideMerge(dependencies)))
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("shares first-party proposal, diff, and executor invalidation through administration", () =>
     Effect.gen(function*() {
@@ -2947,7 +2948,7 @@ describe("first-party plugin runtime", () => {
       }).pipe(
         Effect.provide(registry.pipe(Layer.provideMerge(dependencies)))
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("persists successful, rejected, and stale Clockify corrections through the production registry", () =>
     Effect.gen(function*() {
@@ -3288,7 +3289,7 @@ describe("first-party plugin runtime", () => {
           }),
         { discard: true }
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("converges concurrent approvals and retries corrections before mutable Clockify checks", () =>
     Effect.gen(function*() {
@@ -3596,7 +3597,7 @@ describe("first-party plugin runtime", () => {
           makeFirstPartyPluginRuntimeRegistry(unusedCodeCommitClients).pipe(Layer.provideMerge(dependencies))
         )
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("executes authorized Clockify approval through the production registry without provider mutation", () =>
     Effect.gen(function*() {
@@ -3825,7 +3826,7 @@ describe("first-party plugin runtime", () => {
           makeFirstPartyPluginRuntimeRegistry(unusedCodeCommitClients).pipe(Layer.provideMerge(dependencies))
         )
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("loads persisted Clockify authority, reuses its cache, and discovers the exact identity", () =>
     Effect.gen(function*() {
@@ -4024,5 +4025,5 @@ describe("first-party plugin runtime", () => {
       }).pipe(
         Effect.provide(firstPartyPluginConnectionMapLayer.pipe(Layer.provideMerge(dependencies)))
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 })

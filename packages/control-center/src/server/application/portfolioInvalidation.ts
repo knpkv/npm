@@ -1,4 +1,4 @@
-import * as Crypto from "effect/Crypto"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 
@@ -25,10 +25,9 @@ export const appendPortfolioInvalidation = Effect.fn(
       | { readonly reason: "release-projection" }
     )
 ) {
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const persistence = yield* Persistence
-  const eventId = yield* cryptoService.randomUUIDv7.pipe(
-    Effect.mapError(() => new PersistenceOperationError({ operation: "domain-event.random-id" })),
+  const eventId = yield* secureRandom.uuidV7().pipe(
     Effect.flatMap((value) =>
       Schema.decodeUnknownEffect(DomainEventId)(value).pipe(
         Effect.mapError(() => new PersistenceOperationError({ operation: "domain-event.random-id" }))

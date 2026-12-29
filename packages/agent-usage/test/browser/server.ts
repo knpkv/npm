@@ -2,7 +2,7 @@
  * The real application over an in-memory store seeded with synthetic usage. Test-only routes hand
  * out the bootstrap URL and the owner cookie; everything else is the production router.
  */
-import { NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node"
 import { SqliteClient } from "@effect/sql-sqlite-node"
 import * as OwnerSession from "@knpkv/browser-pairing/owner-session"
 import { Clock, Effect, Layer, SubscriptionRef } from "effect"
@@ -194,4 +194,4 @@ const run = Effect.gen(function*() {
   )
 })
 
-NodeRuntime.runMain(run.pipe(Effect.provide(NodeServices.layer)))
+NodeRuntime.runMain(run.pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))

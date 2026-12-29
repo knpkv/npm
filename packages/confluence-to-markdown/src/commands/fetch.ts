@@ -39,7 +39,7 @@ const cleanMarkdownOption = Options.Boolean("clean-markdown").pipe(
 // values then show up in `page get --help` and in completion, and `--format
 // json` is rejected by the parser instead of after argument resolution.
 const formatOption = Options.Literals("format", ["md", "adf"]).pipe(
-  Options.withDescription("Output format: md (default) or adf for the raw Atlassian Document Format JSON"),
+  Options.withDescription("Output format: md, or adf for the raw Atlassian Document Format JSON"),
   Options.withDefault("md")
 )
 

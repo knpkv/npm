@@ -1,7 +1,9 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import * as Cause from "effect/Cause"
-import type * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Deferred from "effect/Deferred"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -38,7 +40,11 @@ const eventId = (index: number) =>
   )
 
 const withLivePersistence = <Success, Failure>(
-  use: Effect.Effect<Success, Failure, Crypto.Crypto | DomainEventWakeups | Persistence | Scope.Scope>,
+  use: Effect.Effect<
+    Success,
+    Failure,
+    Digest.Digest | SecureRandom.SecureRandom | DomainEventWakeups | Persistence | Scope.Scope
+  >,
   wakeupsLayer: Layer.Layer<DomainEventWakeups> = DomainEventWakeups.layer
 ) =>
   Effect.gen(function*() {
@@ -46,7 +52,7 @@ const withLivePersistence = <Success, Failure>(
     return yield* use.pipe(
       Effect.provide(Layer.merge(persistenceLayer(config), wakeupsLayer))
     )
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const staticWakeupsLayer = (
   wakeStream: Stream.Stream<typeof WorkspaceId.Type>

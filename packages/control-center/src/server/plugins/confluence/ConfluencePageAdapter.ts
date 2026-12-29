@@ -8,7 +8,7 @@
  * @module
  */
 import { MarkdownConverter } from "@knpkv/confluence-to-markdown"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import { Base64, Hex } from "effect/encoding"
@@ -138,7 +138,7 @@ export interface MakeConfluencePageAdapterInput {
   readonly client: ConfluencePageClientContract
   readonly configuration: ConfluencePageAdapterConfiguration
   readonly converter: MarkdownConverter["Service"]
-  readonly cryptoService: Crypto.Crypto
+  readonly digestService: Digest.Digest["Service"]
   readonly descriptor: NegotiatedPluginDescriptorV1
 }
 
@@ -280,7 +280,7 @@ const jsonByteLength = <UnparsedInput>(value: UnparsedInput): number =>
   new TextEncoder().encode(JSON.stringify(value)).byteLength
 
 const digestSyncIdentity = Effect.fn("ConfluencePage.digestSyncIdentity")(function*<UnparsedInput>(
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   value: UnparsedInput
 ) {
   const serialized = JSON.stringify(value)
@@ -289,9 +289,7 @@ const digestSyncIdentity = Effect.fn("ConfluencePage.digestSyncIdentity")(functi
   ).pipe(
     Effect.mapError(() => new PluginOutageFailure({ operation: "confluence-sync-identity" }))
   )
-  const digest = yield* cryptoService.digest("SHA-256", bytes).pipe(
-    Effect.mapError(() => new PluginOutageFailure({ operation: "confluence-sync-identity" }))
-  )
+  const digest = yield* digestService.digest(Digest.sha256, bytes)
   return Hex.encode(digest)
 })
 
@@ -796,7 +794,7 @@ const normalizeSyncEvents = Effect.fn("ConfluencePage.normalizeSyncEvents")(func
       const revision = String(page.version.number)
       const observedAt = page.version.createdAt
       const normalizedSourceUrl = sourceUrl(input.configuration.siteBaseUrl, page._links?.webui)
-      const identityDigest = yield* digestSyncIdentity(input.cryptoService, {
+      const identityDigest = yield* digestSyncIdentity(input.digestService, {
         attributes,
         entityType: ConfluencePageEntityType,
         observedAt,
@@ -831,7 +829,7 @@ const normalizeSyncEvents = Effect.fn("ConfluencePage.normalizeSyncEvents")(func
         })
       }
       if (isRunbookCandidate(page.title)) {
-        const evidenceIdentityDigest = yield* digestSyncIdentity(input.cryptoService, {
+        const evidenceIdentityDigest = yield* digestSyncIdentity(input.digestService, {
           pageId: page.id,
           revision
         })
@@ -940,7 +938,7 @@ const readSpaceSyncPage = Effect.fn("ConfluencePage.readSpaceSyncPage")(function
   }
   if (following !== null) seenCursors.add(following)
   const events = yield* normalizeSyncEvents(input, pages)
-  const inventoryDigest = yield* digestSyncIdentity(input.cryptoService, {
+  const inventoryDigest = yield* digestSyncIdentity(input.digestService, {
     events,
     previousInventoryDigest
   })
@@ -1111,7 +1109,7 @@ export const makeConfluencePageAdapter = (
   const governedActions = makeConfluenceGovernedActions({
     client: input.client,
     converter: input.converter,
-    cryptoService: input.cryptoService,
+    digestService: input.digestService,
     siteId: input.configuration.siteId,
     spaceId: input.configuration.spaceId,
     ...(!(input.configuration.oauthVerifiedUser === undefined) && {
@@ -1254,6 +1252,6 @@ export const acquireConfluencePageAdapter = Effect.fn("ConfluencePage.acquireAda
 ) {
   const client = yield* ConfluencePageClient
   const converter = yield* MarkdownConverter
-  const cryptoService = yield* Crypto.Crypto
-  return makeConfluencePageAdapter({ client, configuration, converter, cryptoService, descriptor })
+  const digestService = yield* Digest.Digest
+  return makeConfluencePageAdapter({ client, configuration, converter, digestService, descriptor })
 })

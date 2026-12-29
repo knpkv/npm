@@ -1,4 +1,4 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -213,7 +213,7 @@ export const loadReleasePageAwareness = Effect.fn(
 
 /** Construct the bird's-eye projection from persisted facts only. */
 export const makePortfolioSnapshots = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const persistence = yield* Persistence
 
   return PortfolioSnapshots.of({
@@ -226,7 +226,7 @@ export const makePortfolioSnapshots = Effect.gen(function*() {
         const generatedAt = DateTime.makeUnsafe(generatedAtMillis)
         const settings = yield* persistence.workspaceSettings.get(workspaceId)
         const targetCatalogue = yield* readReleaseTargetCatalog(persistence, workspaceId, settings.settings).pipe(
-          Effect.provideService(Crypto.Crypto, cryptoService),
+          Effect.provideService(Digest.Digest, digestService),
           Effect.mapError(() => unavailable())
         )
         const sourceConnectionIds = new Set(releases.flatMap(({ release }) => releaseSourceConnectionIds(release)))
@@ -288,7 +288,7 @@ export const makePortfolioSnapshots = Effect.gen(function*() {
         const pageAwarenessByReleaseId = yield* loadReleasePageAwareness(
           persistence.governedActions,
           releases.map(({ release }) => release)
-        ).pipe(Effect.provideService(Crypto.Crypto, cryptoService))
+        ).pipe(Effect.provideService(Digest.Digest, digestService))
         const releaseSummaries = yield* Effect.forEach(releases, ({ release }) =>
           Effect.gen(function*() {
             const collaboratorProjection = yield* releaseCollaborators(persistence, release)
@@ -319,7 +319,7 @@ export const makePortfolioSnapshots = Effect.gen(function*() {
                 settings.settings.pipeline.releaseTargets ?? [],
                 targetCatalogue
               ).pipe(
-                Effect.provideService(Crypto.Crypto, cryptoService),
+                Effect.provideService(Digest.Digest, digestService),
                 Effect.mapError(() => unavailable())
               ) :
               null

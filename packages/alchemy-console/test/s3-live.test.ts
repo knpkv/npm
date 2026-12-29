@@ -204,7 +204,9 @@ layer(Layer.merge(s3ReaderLayer(profile).pipe(Layer.provide(Layer.merge(http, cr
         for (
           const { code, reason } of [
             { code: "AccessDenied", reason: "denied" },
-            { code: "NoSuchVersion", reason: "not-found" }
+            { code: "NoSuchVersion", reason: "not-found" },
+            // Not declared by the provider client, so only its wire code says what happened.
+            { code: "InvalidToken", reason: "authentication" }
           ]
         ) {
           responses.push({

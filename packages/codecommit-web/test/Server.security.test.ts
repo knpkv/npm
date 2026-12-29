@@ -6,20 +6,8 @@ import { AwsApiError, PermissionDeniedError } from "@knpkv/codecommit-core/Error
 import { AuditLogRepo, type NewAuditLogEntry } from "@knpkv/codecommit-core/PermissionService/AuditLog.js"
 import { PermissionService, type PermissionState } from "@knpkv/codecommit-core/PermissionService/index.js"
 import { PermissionGate, type PermissionResponse } from "@knpkv/codecommit-core/PermissionService/PermissionGate.js"
-import {
-  Cause,
-  Crypto,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Redacted,
-  Ref,
-  Result,
-  Stream,
-  SubscriptionRef
-} from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Redacted, Ref, Result, Stream, SubscriptionRef } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { HttpServerResponse } from "effect/http"
 import { CodeCommitApi, OwnerSessionAuth, type PullRequestDiffContentResponse } from "../src/server/Api.js"
 import { commitConfigMutation } from "../src/server/handlers/config-live.js"
@@ -136,12 +124,9 @@ describe("CodeCommit web security boundary", () => {
     Effect.gen(function*() {
       // Each draw fills with the next byte value, so the three credentials differ only by draw.
       let draws = 0
-      const pairingCrypto = Crypto.make({
-        randomBytes: (size) => new Uint8Array(size).fill(++draws),
-        digest: (_algorithm, bytes) => Effect.succeed(new Uint8Array(32).fill(bytes[0] ?? 0))
-      })
+      const secureRandom = SecureRandom.make((size) => new Uint8Array(size).fill(++draws))
       const session = yield* makeOwnerSession(authorityOrigin).pipe(
-        Effect.provideService(Crypto.Crypto, pairingCrypto)
+        Effect.provideService(SecureRandom.SecureRandom, secureRandom)
       )
       const code = yield* session.mintBootstrapCode
       const owner = decodeURIComponent(session.sessionCookie.split(";")[0]?.slice("cc_owner=".length) ?? "")

@@ -56,7 +56,7 @@
   },
   "peerDependencies": {
     "@knpkv/rly": "workspace:^",
-    "effect": "4.0.0",
+    "effect": "4.2.2",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },
@@ -74,13 +74,13 @@
   "devDependencies": {
     "@knpkv/rly": "workspace:^",
     "esbuild": "^0.28.2",
-    "@effect/vitest": "4.0.0",
+    "@effect/vitest": "4.2.2",
     "@playwright/test": "1.63.0",
     "@types/node": "^26.6.4",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.1",
-    "effect": "4.0.0",
+    "effect": "4.2.2",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
@@ -89,9 +89,9 @@
   },
   "dependencies": {
     "@aws-sdk/credential-provider-sso": "^3.973.16",
-    "@effect/platform-node": "4.0.0",
-    "@effect/platform-node-shared": "4.0.0",
-    "@distilled.cloud/aws": "^1.0.0-rc.13",
+    "@effect/platform-node": "4.2.2",
+    "@effect/platform-node-shared": "4.2.2",
+    "@distilled.cloud/aws": "^1.0.0-rc.24",
     "@knpkv/bounded-io": "workspace:^",
     "@knpkv/browser-pairing": "workspace:^",
     "yaml": "^2.9.1"

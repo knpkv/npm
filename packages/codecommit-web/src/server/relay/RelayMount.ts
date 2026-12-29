@@ -17,7 +17,8 @@ import type { CacheService, ConfigService, ReadClient } from "@knpkv/codecommit-
 import { Domain, RelayCapabilities } from "@knpkv/codecommit-core"
 import { claudeCodeBackend, codexCliBackend, make, register, RelayStoreLinked } from "@knpkv/relay"
 import type { RegisteredCapability, RelayBackend, RelayHarnessService, WriteReceipt } from "@knpkv/relay"
-import { Config, Context, type Crypto, Effect, FileSystem, Layer, Path } from "effect"
+import { Config, Context, Effect, FileSystem, Layer, Path } from "effect"
+import type { Digest } from "effect/crypto"
 import type { ChildProcessSpawner } from "effect/process"
 import { RelayUnavailableError } from "../Api.js"
 import { RelayFindingPublisher } from "../review/RelayFindingPublisher.js"
@@ -67,7 +68,7 @@ type CapabilityServices =
   | ReadClient.CodeCommitReadClient
   | RelayCapabilities.PullRequestCommentPoster
   | RelayFindingPublisher
-  | Crypto.Crypto
+  | Digest.Digest
 
 const unavailable = (message: string, fix: string) =>
   Effect.succeed(RelayMount.of({ harness: Effect.fail(new RelayUnavailableError({ message, fix })) }))

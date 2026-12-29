@@ -1,5 +1,5 @@
 /** Schema-backed Clockify time-entry normalization. @internal */
-import type * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -145,7 +145,7 @@ const revisionMaterial = (entry: ClockifyTimeEntrySnapshot): Schema.Json => ({
 /** Derive the exact normalized source revision used by sync and action preconditions. @internal */
 export const revisionOfClockifyTimeEntry = (
   entry: ClockifyTimeEntrySnapshot
-): Effect.Effect<string, PluginConfigurationFailure, Crypto.Crypto> => digestJson(revisionMaterial(entry))
+): Effect.Effect<string, PluginConfigurationFailure, Digest.Digest> => digestJson(revisionMaterial(entry))
 
 /** Decode and scope one untrusted provider entry before normalization or mutation. @internal */
 export const decodeClockifyTimeEntry = Effect.fn("ClockifyTimeEntryNormalization.decode")(function*(
@@ -206,7 +206,7 @@ export const normalizeClockifyPerson = Effect.fn("ClockifyTimeEntryNormalization
 }): Effect.fn.Return<
   ClockifyPersonEvent,
   PluginConfigurationFailure | PluginMalformedResponseFailure,
-  Crypto.Crypto
+  Digest.Digest
 > {
   const user = yield* Schema.decodeUnknownEffect(ClockifyPersonResponse)(input.user).pipe(
     Effect.mapError(() => malformed("clockify-person-shape-invalid"))
@@ -244,7 +244,7 @@ export const normalizeClockifyTimeEntrySnapshot = Effect.fn(
 ): Effect.fn.Return<
   ClockifyTimeEntryEvent,
   PluginConfigurationFailure | PluginMalformedResponseFailure,
-  Crypto.Crypto
+  Digest.Digest
 > {
   const start = DateTime.formatIso(entry.start)
   const end = entry.end === null
@@ -299,7 +299,7 @@ export const normalizeClockifyTimeEntry = Effect.fn("ClockifyTimeEntryNormalizat
 ): Effect.fn.Return<
   ClockifyTimeEntryEvent,
   PluginConfigurationFailure | PluginMalformedResponseFailure,
-  Crypto.Crypto
+  Digest.Digest
 > {
   const snapshot = yield* decodeClockifyTimeEntry(input)
   return yield* normalizeClockifyTimeEntrySnapshot(snapshot)

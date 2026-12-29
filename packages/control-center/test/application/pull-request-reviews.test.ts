@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import {
@@ -742,7 +743,7 @@ const withService = <Success, Failure>(
     )
   }).pipe(
     // @effect-diagnostics-next-line strictEffectProvide:off
-    Effect.provide(NodeServices.layer),
+    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Effect.scoped
   )
 
@@ -802,7 +803,7 @@ const withRealService = <Success, Failure>(
     )
   }).pipe(
     // @effect-diagnostics-next-line strictEffectProvide:off
-    Effect.provide(NodeServices.layer),
+    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Effect.scoped
   )
 
@@ -1038,8 +1039,13 @@ describe("pull request reviews", () => {
         if (
           Predicate.isObjectOrArray(persisted) &&
           persisted !== null &&
-          "task" in persisted
+          "task" in persisted &&
+          "contextFingerprint" in persisted
         ) {
+          assert.strictEqual(
+            persisted.contextFingerprint,
+            "sha256:f69b7f5161667c8ad045e844915e7686f158e151da203d66084f3f0f00ba9f3c"
+          )
           assert.deepStrictEqual(persisted.task, {
             _tag: "pr-review",
             pluginConnectionId: PLUGIN_CONNECTION_ID,

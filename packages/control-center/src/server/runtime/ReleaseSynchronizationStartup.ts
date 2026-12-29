@@ -1,5 +1,5 @@
 import * as Context from "effect/Context"
-import type * as Crypto from "effect/Crypto"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
@@ -96,7 +96,7 @@ export const releaseSynchronizationStartupLayer = (
 ): Layer.Layer<
   ReleaseSynchronizationStartup,
   ReleaseSynchronizationStartupError,
-  ControlCenterBootstrap | Crypto.Crypto | DomainEventWakeups | Persistence | ServerLifecycle
+  ControlCenterBootstrap | SecureRandom.SecureRandom | DomainEventWakeups | Persistence | ServerLifecycle
 > =>
   options === null
     ? Layer.succeed(ReleaseSynchronizationStartup, { _tag: "disabled" })

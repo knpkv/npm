@@ -94,15 +94,14 @@ export const collectBounded = <E, R>(
 
 /**
  * {@link collectBounded}, decoded as UTF-8 exactly as `Stream.decodeText` +
- * `Stream.mkString` would: invalid sequences become U+FFFD, and an incomplete
- * sequence at the very end is dropped rather than replaced, because
- * `decodeText` decodes in streaming mode and never flushes.
+ * `Stream.mkString` would: an invalid sequence, or an incomplete one at the very
+ * end, becomes U+FFFD.
  */
 export const collectBoundedText = <E, R>(
   stream: Stream.Stream<Uint8Array, E, R>,
   limit: number
 ): Effect.Effect<string, E | ByteLimitExceeded, R> =>
-  collectBounded(stream, limit).pipe(Effect.map((body) => new TextDecoder().decode(body, { stream: true })))
+  collectBounded(stream, limit).pipe(Effect.map((body) => new TextDecoder().decode(body)))
 
 /** What {@link collectTail} kept: the stream's last bytes, and how many came before them. */
 export interface Tail {
@@ -172,7 +171,7 @@ export const collectTailText = <E, R>(
         while (start < bytes.byteLength && isContinuationByte(bytes[start] ?? 0)) start += 1
       }
       return {
-        text: new TextDecoder().decode(bytes.subarray(start), { stream: true }),
+        text: new TextDecoder().decode(bytes.subarray(start)),
         omittedBytes: omittedBytes + start
       }
     })

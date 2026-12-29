@@ -5,7 +5,6 @@ import { describe, expect, it } from "@effect/vitest"
 import {
   Cause,
   ConfigProvider,
-  Crypto,
   Deferred,
   Effect,
   Exit,
@@ -20,6 +19,7 @@ import {
   Stream
 } from "effect"
 import * as ByteSize from "effect/ByteSize"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as FileSystem from "effect/FileSystem"
 import { ChildProcessSpawner } from "effect/process"
 import { SandboxRepo, type SandboxRow } from "../src/CacheService/repos/SandboxRepo.js"
@@ -364,16 +364,16 @@ const makeFixture = Effect.fn("SandboxWorkerScopeTest.makeFixture")(function*(
             mtime: Option.none<Date>(),
             atime: Option.none<Date>(),
             birthtime: Option.none<Date>(),
-            dev: 0,
-            ino: Option.none<number>(),
+            dev: 0n,
+            ino: Option.none<bigint>(),
             mode: 0o755,
-            nlink: Option.none<number>(),
+            nlink: Option.none<bigint>(),
             uid: Option.none<number>(),
             gid: Option.none<number>(),
-            rdev: Option.none<number>(),
+            rdev: Option.none<bigint>(),
             size: ByteSize.bytes(0),
             blksize: Option.none<ByteSize.ByteSize>(),
-            blocks: Option.none<number>()
+            blocks: Option.none<bigint>()
           })
       })
     ),
@@ -385,6 +385,7 @@ const makeFixture = Effect.fn("SandboxWorkerScopeTest.makeFixture")(function*(
           ChildProcessSpawner.makeHandle({
             all: Stream.empty,
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
             getInputFd: () => Sink.drain,
             getOutputFd: () => Stream.empty,
             isRunning: Effect.succeed(false),
@@ -399,11 +400,8 @@ const makeFixture = Effect.fn("SandboxWorkerScopeTest.makeFixture")(function*(
       )
     ),
     Layer.succeed(
-      Crypto.Crypto,
-      Crypto.make({
-        randomBytes: (size) => new Uint8Array(size),
-        digest: (_algorithm, data) => Effect.succeed(data)
-      })
+      SecureRandom.SecureRandom,
+      SecureRandom.make((size) => new Uint8Array(size))
     ),
     Layer.effect(
       SandboxWorkerScope,

@@ -19,8 +19,9 @@
  * @since 0.1.0
  */
 import { AppId, type AppManifest, type AppsConfig, HubAppPackageField, type InstalledApp } from "@knpkv/hub-app"
-import { Crypto, Effect, FileSystem, Path, Schema } from "effect"
+import { Effect, FileSystem, Path, Schema } from "effect"
 import type { PlatformError } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { Hex } from "effect/encoding"
 import { AppInstallFailed, type Npm, type ResolvedApp, versionOrder } from "./npm.js"
 import { probeApp } from "./probe.js"
@@ -113,7 +114,7 @@ const matchesDeclaration = (resolved: ResolvedApp, manifest: AppManifest): strin
 export const makeInstaller = Effect.fn("AppInstaller.make")(function*(options: InstallerOptions) {
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const appsRoot = path.join(options.hubData, "hub-apps")
 
   /**
@@ -131,7 +132,7 @@ export const makeInstaller = Effect.fn("AppInstaller.make")(function*(options: I
     if (!isTrusted(config.trust.scopes, resolved.package)) {
       return yield* new AppNotTrusted({ package: resolved.package })
     }
-    const stagingId = yield* cryptoService.randomBytes(8)
+    const stagingId = yield* secureRandom.randomBytes(8)
     const staging = path.join(appsRoot, `.staging-${Hex.encode(stagingId)}`)
     // best-effort: a staging directory left behind is a dot directory nothing reads.
     const dropStaging = Effect.ignore(fileSystem.remove(staging, { recursive: true, force: true }))

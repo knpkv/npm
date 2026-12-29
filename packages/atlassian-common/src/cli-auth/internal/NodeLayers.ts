@@ -16,7 +16,7 @@ export const HttpServerFactoryLive = makeHttpServerFactory(
   (options) => NodeHttpServer.layerServer(createServer, options)
 )
 
-/** Everything `makeAtlassianCliAuth` needs on Node besides HTTP client, spawner and Crypto. */
+/** Everything `makeAtlassianCliAuth` needs on Node besides HTTP client, spawner, SecureRandom and Digest. */
 export const NodeCliAuthLive = Layer.mergeAll(
   HttpServerFactoryLive,
   NodeFileSystem.layer,

@@ -1,4 +1,4 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import { Base64, Hex } from "effect/encoding"
 import * as Predicate from "effect/Predicate"
@@ -217,14 +217,13 @@ export const canonicalizeGovernedActionJson = (value: Schema.Json): string => {
 export const digestCanonicalGovernedActionJson = Effect.fn(
   "GovernedActionDigests.digestCanonicalJson"
 )(function*(value: Schema.Json) {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const canonicalJson = canonicalizeGovernedActionJson(value)
   const bytes = yield* Effect.fromResult(Base64.decode(Base64.encode(canonicalJson))).pipe(
     Effect.mapError(() => new GovernedActionDigestError({ operation: "encode-utf8" }))
   )
-  const digest = yield* cryptoService
-    .digest("SHA-256", bytes)
-    .pipe(Effect.mapError(() => new GovernedActionDigestError({ operation: "digest" })))
+  const digest = yield* digestService
+    .digest(Digest.sha256, bytes)
   return Hex.encode(digest)
 })
 
@@ -256,7 +255,7 @@ export const encodeGovernedActionDispatchOutcome = Effect.fn(
 )(function*(result: PluginActionDispatchResult): Effect.fn.Return<
   EncodedGovernedActionDispatchOutcome,
   GovernedActionDigestError,
-  Crypto.Crypto
+  Digest.Digest
 > {
   const encoded = yield* encodeDispatchResult(result).pipe(
     Effect.mapError(() => new GovernedActionDigestError({ operation: "encode" }))
@@ -274,7 +273,7 @@ export const encodeGovernedActionUnknownOutcome = Effect.fn(
 )(function*(outcome: GovernedActionUnknown): Effect.fn.Return<
   EncodedGovernedActionDispatchOutcome,
   GovernedActionDigestError,
-  Crypto.Crypto
+  Digest.Digest
 > {
   const encoded = yield* encodeUnknownOutcome(outcome).pipe(
     Effect.mapError(() => new GovernedActionDigestError({ operation: "encode" }))

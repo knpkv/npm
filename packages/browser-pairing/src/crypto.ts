@@ -1,4 +1,5 @@
-import { Crypto, Effect, Redacted, Result, Schema } from "effect"
+import { Effect, Redacted, Result, Schema } from "effect"
+import { Digest, SecureRandom } from "effect/crypto"
 import { Hex } from "effect/encoding"
 import { BrowserCredential, CredentialDigest, CsrfToken, PairingCode, SessionToken } from "./schema.js"
 
@@ -13,10 +14,8 @@ const issueCredentialFor = <Credential>(
   decode: (value: string) => Effect.Effect<Credential, Schema.SchemaError, never>
 ) =>
   Effect.gen(function*() {
-    const cryptoService = yield* Crypto.Crypto
-    const bytes = yield* cryptoService.randomBytes(CREDENTIAL_BYTES).pipe(
-      Effect.mapError(() => new BrowserPairingError({ reason: "crypto-failed" }))
-    )
+    const secureRandom = yield* SecureRandom.SecureRandom
+    const bytes = yield* secureRandom.randomBytes(CREDENTIAL_BYTES)
     const decoded = yield* decode(Hex.encode(bytes)).pipe(
       Effect.mapError(() => new BrowserPairingError({ reason: "crypto-failed" }))
     )
@@ -53,10 +52,8 @@ export const hashCredential = Effect.fn("BrowserPairing.hashCredential")(functio
   const bytes = yield* Effect.fromResult(Hex.decode(decoded)).pipe(
     Effect.mapError(() => new BrowserPairingError({ reason: "credential-rejected" }))
   )
-  const cryptoService = yield* Crypto.Crypto
-  const digest = yield* cryptoService.digest("SHA-256", bytes).pipe(
-    Effect.mapError(() => new BrowserPairingError({ reason: "crypto-failed" }))
-  )
+  const digestService = yield* Digest.Digest
+  const digest = yield* digestService.digest(Digest.sha256, bytes)
   return CredentialDigest.make(Hex.encode(digest))
 })
 

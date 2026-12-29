@@ -90,18 +90,18 @@
     "test:storybook": "pnpm storybook:deps && vitest run --config vitest.storybook.config.ts --project storybook"
   },
   "dependencies": {
-    "@effect/atom-react": "4.0.0",
-    "@effect/platform-node": "4.0.0",
-    "@effect/platform-node-shared": "4.0.0",
-    "@effect/sql-sqlite-node": "4.0.0",
+    "@effect/atom-react": "4.2.2",
+    "@effect/platform-node": "4.2.2",
+    "@effect/platform-node-shared": "4.2.2",
+    "@effect/sql-sqlite-node": "4.2.2",
     "@knpkv/browser-pairing": "workspace:^",
     "@knpkv/rly": "workspace:^",
-    "effect": "4.0.0",
+    "effect": "4.2.2",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
-    "@effect/vitest": "4.0.0",
+    "@effect/vitest": "4.2.2",
     "@knpkv/storybook-config": "workspace:*",
     "@playwright/test": "1.63.0",
     "@storybook/addon-a11y": "10.6.3",

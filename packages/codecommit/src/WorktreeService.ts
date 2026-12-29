@@ -8,7 +8,8 @@
  * @module
  */
 import { ChildEnv, type Domain, type ReadClient } from "@knpkv/codecommit-core"
-import { Config, Context, Crypto, Effect, Layer, Option, Schema, Stream } from "effect"
+import { Config, Context, Effect, Layer, Option, Schema, Stream } from "effect"
+import * as Digest from "effect/crypto/Digest"
 import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
 import * as ChildProcess from "effect/process/ChildProcess"
@@ -87,15 +88,14 @@ const homeDirectory = Config.String("HOME").pipe(
 
 const textEncoder = new TextEncoder()
 
-const stableIdentityDigest = (digestService: Crypto.Crypto, value: string) =>
-  digestService.digest("SHA-256", textEncoder.encode(value)).pipe(
-    Effect.map((digest) => Array.from(digest.slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("")),
-    Effect.mapError((cause) => commandFailure("path-identity", "Unable to digest CodeCommit path identity", cause))
+const stableIdentityDigest = (digestService: Digest.Digest["Service"], value: string) =>
+  digestService.digest(Digest.sha256, textEncoder.encode(value)).pipe(
+    Effect.map((digest) => Array.from(digest.slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join(""))
   )
 
 /** Produces one bounded, traversal-safe path segment while retaining identity. */
 export const safePathSegment = Effect.fn("WorktreeService.safePathSegment")(function*(label: string, value: string) {
-  const digestService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const safeLabel = label.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "").slice(0, 16) || "item"
   const readable = value.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "").slice(0, 24) || "item"
   const digest = yield* stableIdentityDigest(digestService, `${label}\u0000${value}`)
@@ -374,7 +374,7 @@ export const makeWorktreeService = (
     // under whatever casing the host exported them with, so the requested profile stays
     // authoritative even where environment names are case-insensitive.
     const inherited = (yield* ChildEnv.HostEnvironment).variables
-    const digestService = yield* Crypto.Crypto
+    const digestService = yield* Digest.Digest
     const home = yield* homeDirectory.pipe(
       Effect.mapError((cause) => commandFailure("resolve-home", "HOME or USERPROFILE is required", cause))
     )
@@ -398,14 +398,14 @@ export const makeWorktreeService = (
       const accountSegment = yield* safePathSegment(
         "account",
         `${repositoryAccountId}-${request.account.profile}-${request.account.region}`
-      ).pipe(Effect.provideService(Crypto.Crypto, digestService))
+      ).pipe(Effect.provideService(Digest.Digest, digestService))
       const repositorySegment = yield* safePathSegment("repo", request.repositoryName).pipe(
-        Effect.provideService(Crypto.Crypto, digestService)
+        Effect.provideService(Digest.Digest, digestService)
       )
       const revisionSegment = yield* safePathSegment(
         `pr-${request.pullRequestId}`,
         `${request.pullRequestId}-${request.sourceCommit}`
-      ).pipe(Effect.provideService(Crypto.Crypto, digestService))
+      ).pipe(Effect.provideService(Digest.Digest, digestService))
       const root = path.join(home, ".codecommit")
       const cachePath = path.join(root, "repositories", accountSegment, `${repositorySegment}.git`)
       const targetPath = path.join(root, "worktrees", accountSegment, repositorySegment, revisionSegment)

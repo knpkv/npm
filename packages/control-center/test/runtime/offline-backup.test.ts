@@ -1,7 +1,7 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import type { FileSystem as FileSystemType } from "effect"
-import { Deferred, Effect, Fiber, FileSystem, Option, Path, Ref, Result, Schema, Stream } from "effect"
+import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Result, Schema, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { createServer } from "node:net"
 
@@ -293,7 +293,7 @@ describe("offline backup commands", () => {
         durableDataRootEntries(yield* fileSystem.readDirectory(prepared.dataRoot)),
         entriesBefore
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects missing, unprepared, and legacy roots without adopting or cleaning them", () =>
     Effect.gen(function*() {
@@ -349,7 +349,7 @@ describe("offline backup commands", () => {
       const restored = yield* restoreBackup({ archiveRoot, configuredDataRoot })
       assert.strictEqual(restored.configuredDataRoot, configuredDataRoot)
       assert.strictEqual(restored.verification._tag, "Complete")
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("restarts a snapshot when a closing SQLite sidecar disappears after discovery", () =>
     Effect.gen(function*() {
@@ -390,11 +390,11 @@ describe("offline backup commands", () => {
       // real -wal whenever it runs, so a restart for that is correct and not under the test's control.
       assert.isAtLeast(databaseCopies, 2)
       assert.isAtMost(databaseCopies, 3)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   // A connection closing after the database was copied checkpoints its WAL into the database and deletes it, so
   // every sidecar check passes while the copy misses what the WAL held. The capture must see the database change.
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     it.effect("restarts a snapshot when the database changes after it was copied", () =>
       Effect.scoped(Effect.gen(function*() {
         const { configured, parent, prepared } = yield* makePreparedRoot("control-center-offline-checkpoint-race-")
@@ -517,7 +517,7 @@ describe("offline backup commands", () => {
       }
       assert.strictEqual(databaseCopies, 3)
       assert.isFalse(yield* fileSystem.exists(archiveRoot))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("backs up a crash-recovery database without touching the stopped source", () =>
     Effect.gen(function*() {
@@ -588,7 +588,7 @@ describe("offline backup commands", () => {
         yield* snapshotRegularFiles(fileSystem, path, prepared.dataRoot, sourceNames),
         sourceBefore
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped), { timeout: 30_000 })
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped), { timeout: 30_000 })
 
   it.layer(NodeServices.layer)((it) => {
     // A first `npx @knpkv/control-center --help` has no data root configured; help must not read or create one.
@@ -762,7 +762,7 @@ describe("offline backup commands", () => {
       const restoredTarget = path.join(parent, yield* fileSystem.readLink(restoredRoot))
       assert.isTrue(yield* fileSystem.exists(restoredRoot))
       assert.isTrue(yield* fileSystem.exists(path.join(restoredTarget, "control-center.db")))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped), { timeout: 60_000 })
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped), { timeout: 60_000 })
 
   it.effect("starts the built CLI from a fresh data root and drains on SIGTERM", () =>
     Effect.gen(function*() {
@@ -1051,7 +1051,7 @@ describe("offline backup commands", () => {
         assert.strictEqual(server.stdout, "")
         assert.include(server.stderr, "Control Center command failed")
         assert.notInclude(server.stderr, "grpc")
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
     { timeout: 30_000 }
   )
 
@@ -1081,7 +1081,7 @@ describe("offline backup commands", () => {
         assert.strictEqual(result.stdout, "")
         assert.include(result.stderr, "Control Center command failed")
         assert.notInclude(result.stderr, "not-a-url")
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped),
     { timeout: 30_000 }
   )
 
@@ -1114,7 +1114,7 @@ describe("offline backup commands", () => {
       const verification = yield* runBuiltCli(cliEntry, ["serve"], configuredRoot, port)
       assert.strictEqual(verification.exitCode, ChildProcessSpawner.ExitCode(1))
       assert.strictEqual(verification.stderr, result.stderr)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped), { timeout: 30_000 })
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped), { timeout: 30_000 })
 
   it.effect("fails before creating an archive when the configured database is absent", () =>
     Effect.gen(function*() {
@@ -1135,7 +1135,7 @@ describe("offline backup commands", () => {
       assert.isTrue(Result.isFailure(result))
       assert.isFalse(yield* fileSystem.exists(archiveRoot))
       assert.isFalse(yield* fileSystem.exists(path.join(prepared.dataRoot, "control-center.db")))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("uses path segments when rejecting backup and restore overlap", () =>
     Effect.gen(function*() {
@@ -1180,5 +1180,5 @@ describe("offline backup commands", () => {
         }
       }
       assert.isFalse(yield* fileSystem.exists(nestedRestore))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 })

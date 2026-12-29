@@ -1,5 +1,5 @@
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpEffect from "effect/http/HttpEffect"
@@ -41,10 +41,10 @@ const decodeSuppliedCorrelationId = (input: string | undefined): CorrelationIdTy
 
 /** Build validated metadata for the current HTTP request. */
 export const makeCurrentRequestContext = Effect.fn("RequestContext.make")(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const request = yield* HttpServerRequest.HttpServerRequest
   const supplied = decodeSuppliedCorrelationId(request.headers["x-correlation-id"])
-  const correlationId = supplied ?? (yield* cryptoService.randomUUIDv7.pipe(
+  const correlationId = supplied ?? (yield* secureRandom.uuidV7().pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(CorrelationId)),
     Effect.mapError(() => new RequestContextUnavailable())
   ))

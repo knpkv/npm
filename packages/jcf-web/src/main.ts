@@ -9,7 +9,7 @@
  *
  * @module
  */
-import { NodeHttpClient, NodeRuntime, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeRuntime, NodeServices } from "@effect/platform-node"
 import { issueCredential } from "@knpkv/browser-pairing"
 import { type BrowserLaunchOutputError, BrowserOpener } from "@knpkv/browser-pairing/launch"
 import { loopbackOrigin, serveWithBootstrapUrl } from "@knpkv/browser-pairing/owner-session"
@@ -45,6 +45,7 @@ const cli = makeCommand(serve).pipe(Command.run({ version: pkg.version }))
 const runtime = Layer.mergeAll(
   Layers.HomeDirectoryLive,
   NodeServices.layer,
+  NodeCrypto.layer,
   NodeHttpClient.layerFetch,
   BrowserOpener.layer.pipe(Layer.provide(NodeServices.layer)),
   Layer.succeed(Logger.LogToStderr, true)

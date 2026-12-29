@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Result, Schema } from "effect"
 import { TestClock } from "effect/testing"
@@ -20,7 +20,7 @@ import {
   WorkStore
 } from "../src/index.js"
 
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 
 const fixture = Effect.gen(function*() {
   yield* TestClock.setTime(10_000)
@@ -81,6 +81,13 @@ describe("observed facts", () => {
       const { work } = yield* fixture
       const first = yield* work.observe([at(100, agent("gone"))])
       expect(first.outcomes).toMatchObject([{ _tag: "stored", subject: "herdr:ser8/agent-owner" }])
+      expect(first.outcomes).toEqual([
+        {
+          "_tag": "stored",
+          "observationId": "6c35acbdace2e76e65723e41510d3a947aff9fe87e1f27ae379ff0ca82f4907f",
+          "subject": "herdr:ser8/agent-owner"
+        }
+      ])
       // Stored and unchanged outcomes name the fact, so a caller can confirm exactly what it read.
       const again = (yield* work.observe([at(200, agent("gone"))])).outcomes[0]
       expect(again?._tag).toBe("unchanged")

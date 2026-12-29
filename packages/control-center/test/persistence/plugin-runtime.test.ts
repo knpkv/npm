@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Layer, Result, Schema } from "effect"
@@ -18,6 +19,7 @@ import { PluginStreamKey } from "../../src/server/persistence/repositories/plugi
 import { PluginRuntimeRepository } from "../../src/server/persistence/repositories/pluginRuntimeRepository.js"
 import { QuarantineRepository } from "../../src/server/persistence/repositories/quarantineRepository.js"
 import { WorkspaceRepository } from "../../src/server/persistence/repositories/workspaceRepository.js"
+import { readStoredDigests } from "./fixtures.js"
 
 const WORKSPACE_ID = Schema.decodeSync(WorkspaceId)("01890f6f-6d6a-7cc0-98d2-000000000021")
 const PLUGIN_ID = Schema.decodeSync(PluginConnectionId)("01890f6f-6d6a-7cc0-98d2-000000000022")
@@ -100,7 +102,7 @@ const withRuntime = <Success, Failure>(
     const runtime = PluginRuntimeRepository.layer.pipe(Layer.provide(foundation))
     const workspaces = WorkspaceRepository.layer.pipe(Layer.provide(foundation))
     return yield* use.pipe(Effect.provide(Layer.mergeAll(foundation, connections, runtime, workspaces)))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const setup = Effect.gen(function*() {
   const workspaces = yield* WorkspaceRepository
@@ -559,6 +561,42 @@ describe("plugin runtime persistence", () => {
       }).pipe(Effect.result)
       assert.isTrue(Result.isFailure(fork))
       if (Result.isFailure(fork)) assert.instanceOf(fork.failure, RevisionConflictError)
+      assert.deepStrictEqual(yield* readStoredDigests, {
+        "plugin_cache_entries.payload_digest": [
+          "935bbac314006431bbecadaa51bac70fdc1b729039bb9725140c2d67d2b12226"
+        ],
+        "plugin_runtime_state.descriptor_digest": [
+          "acdccf891cd2bec48fbe57fbaba666ed73d1485ad73f0e75e77e4b4621690ba7"
+        ],
+        "plugin_sync_evidence.event_digest": [
+          "667180ee8c02959c81c8c7f213dfb20e54f9c1ed38bd15dedd9a1a27d2bfe264",
+          "935bbac314006431bbecadaa51bac70fdc1b729039bb9725140c2d67d2b12226"
+        ],
+        "plugin_sync_pages.checkpoint_digest": [
+          "1e2312410479e188d03b3f1fb4eab0d23a108b3ee17f20f05f3f5ece8a04c5f3",
+          "a1fd40e16156a4a1e0395847cbfb30bbb41eeb4d14298919650c070582400523"
+        ],
+        "plugin_sync_pages.page_digest": [
+          "2e3f4f2af3836e596ddd7915f9c1b9491470351254871fd9a325e4c35ff31719",
+          "d70cd12e26e454c2e18db3369d709b611f0fd69d1915fe8c0dc52f051be7fb6d"
+        ],
+        "plugin_sync_pages.successful_health_digest": [
+          "627dc0236fe081c703213de3f13854c5f2ca0b9db52b54b10bd095c79d6edbc6",
+          "95033944e9add3fcf032c2e3a429df9794fc3edfc5e20c7ea2ffe543773760a6"
+        ],
+        "plugin_sync_pages.timeline_event_digest": [
+          "3e21dc506daa6fd8bca21bc64d8358d96005eff2a5ffe5b6801f083baa2c4791",
+          "bceab8d0ac9b5b0d4f92ac780c1132a0fd8762c475cd66963f7aaf2ad86b5b2d"
+        ],
+        "plugin_sync_streams.checkpoint_digest": [
+          "1e2312410479e188d03b3f1fb4eab0d23a108b3ee17f20f05f3f5ece8a04c5f3"
+        ],
+        "quarantined_records.payload_digest": [
+          "d111f0227d51d4ef6cd7667a826227240ce3a1f9bdcf61df01fc0eb0a1a8ebe4",
+          "e50b74e9ee21488b91e4676ab8493661dd3f7e4696c68717839cc13855418dca",
+          "fbf85cf838cbb0fa365925b95eaa87f7f0f844ae6dcaa45a619d8a11fa3182e0"
+        ]
+      })
     })))
 
   it.effect("ingests all five public normalized event kinds through the atomic commit", () =>

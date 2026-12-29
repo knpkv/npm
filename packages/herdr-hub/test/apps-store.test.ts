@@ -1,7 +1,7 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { AppId, type AppsConfig } from "@knpkv/hub-app"
-import { Duration, Effect, Fiber, FileSystem, PlatformError, Schedule } from "effect"
+import { Duration, Effect, Fiber, FileSystem, Layer, PlatformError, Schedule } from "effect"
 import { tmpdir } from "node:os"
 import { AppsLockBusy, type AppsStoreOptions, emptyAppsConfig, makeAppsStore } from "../src/apps/store.js"
 
@@ -48,7 +48,7 @@ const foreignLock = (root: string, lock: { pid: number; host: string }, ageMilli
   })
 
 describe("AppsStore", () => {
-  it.layer(NodeServices.layer, { excludeTestServices: true })((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer), { excludeTestServices: true })((it) => {
     it.effect("reads an absent apps.json as an empty cli config and creates it on the first write", () =>
       Effect.gen(function*() {
         const root = yield* tempRoot

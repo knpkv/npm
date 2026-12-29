@@ -1,4 +1,5 @@
 /** @effect-diagnostics strictEffectProvide:skip-file */
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import {
@@ -325,7 +326,7 @@ const withWorker = <Success, Failure>(
   Effect.gen(function*() {
     const config = yield* makePersistenceTestConfig("control-center-agent-worker-")
     return yield* withDatabaseConfig(config, runtime, use)
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const withTaskExecutorLayer = <Success, Failure>(
   executor: Layer.Layer<AgentJobTaskExecutor>,
@@ -345,7 +346,7 @@ const withTaskExecutorLayer = <Success, Failure>(
       Layer.provideMerge(jobs)
     )
     return yield* use.pipe(Effect.provide(worker), Effect.scoped)
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const withTaskExecutor = <Success, Failure>(
   executor: AgentJobTaskExecutorService,
@@ -1231,5 +1232,5 @@ describe("agent job worker", () => {
           )
         })
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 })

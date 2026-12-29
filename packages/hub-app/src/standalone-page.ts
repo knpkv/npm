@@ -6,7 +6,8 @@
  *
  * @module
  */
-import { Crypto, Effect, Schema } from "effect"
+import { Effect, Schema } from "effect"
+import { Digest } from "effect/crypto"
 import { Hex } from "effect/encoding"
 import { AppManifest } from "./manifest.js"
 
@@ -20,8 +21,8 @@ const inlineManifest = (manifest: AppManifest): string => encodeManifest(manifes
 
 /** The shell stylesheet's URL version: a hash of its text, so a changed stylesheet is never served from cache. */
 export const shellCssVersion = (css: string) =>
-  Crypto.Crypto.pipe(
-    Effect.flatMap((digests) => digests.digest("SHA-256", new TextEncoder().encode(css))),
+  Digest.Digest.pipe(
+    Effect.flatMap((digestService) => digestService.digest(Digest.sha256, new TextEncoder().encode(css))),
     Effect.map((digest) => Hex.encode(digest).slice(0, 16))
   )
 

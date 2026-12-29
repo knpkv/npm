@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { Context, Effect, FileSystem, Layer, Ref, Result, Schema } from "effect"
@@ -28,6 +29,7 @@ import {
   DeliveryGraphRepository
 } from "../../src/server/persistence/repositories/deliveryGraphRepository.js"
 import { QuarantineRepository } from "../../src/server/persistence/repositories/quarantineRepository.js"
+import { readStoredDigests } from "./fixtures.js"
 
 const WORKSPACE_A = Schema.decodeSync(WorkspaceId)("01890f6f-6d6a-7cc0-98d2-100000000001")
 const WORKSPACE_B = Schema.decodeSync(WorkspaceId)("01890f6f-6d6a-7cc0-98d2-100000000002")
@@ -159,7 +161,7 @@ const withRepository = <Success, Failure>(
     )
   }).pipe(
     // @effect-diagnostics-next-line strictEffectProvide:off
-    Effect.provide(NodeServices.layer),
+    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Effect.scoped
   )
 
@@ -1055,7 +1057,7 @@ describe("DeliveryGraphRepository", () => {
     }).pipe(
       Effect.scoped,
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer)
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))
     ))
 
   it.effect("atomically writes and reads the graph, including legacy pipeline projection mapping", () =>
@@ -1120,6 +1122,31 @@ describe("DeliveryGraphRepository", () => {
           assert.lengthOf(slice.value.evidenceClaims, 1)
           assert.lengthOf(slice.value.evidenceItems, 1)
         }
+        assert.deepStrictEqual(yield* readStoredDigests, {
+          "delivery_nodes.node_key_digest": [
+            "299a178aebbda1ea75176693d5878c7e81c3551e16348422c58c6b23be788ff6",
+            "c234555562eed26e7b3b4d65142d98fe66005a6dc809925e63240b4500b0f440"
+          ],
+          "entity_projection_revisions.extension_digest": [
+            "4f878437ffa0fba46806e597f8b6d8a95ad8917fffbd611d5bb8ffc2fe1c7314",
+            "9fa0d42b80cd43297095c325fb4d849198f2fb7ea4231d7e28507e0d91c51ac8"
+          ],
+          "evidence_claims.value_digest": [
+            "6dddf873a48f6122e9a1d47a499eff99e9dfe833144e905f60527a508f25a256"
+          ],
+          "evidence_items.evidence_digest": [
+            "408d2079475922ac8617618233555ba6f3b675b001932a5702d18a9c6849a934"
+          ],
+          "evidence_items.freshness_digest": [
+            "bc3279fdf04287ae42f9e904a51ddb3f9b1fc8481ade7b111ed7c3c649009081"
+          ],
+          "relationship_heads.edge_digest": [
+            "eba2f14df2088d26c39d843a28f80e5a25f3239ed04ad8a4f17b6841781c0975"
+          ],
+          "relationship_revisions.revision_digest": [
+            "19a35da25920d3f78e96f53ac9fd47ad2d30907720f5c9994fd6e394595b8bb3"
+          ]
+        })
       })
     ))
 

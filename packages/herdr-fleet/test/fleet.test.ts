@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { Cause, Deferred, Effect, Exit, Fiber, Result, Schema } from "effect"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
@@ -37,7 +37,7 @@ import {
 } from "../src/index.js"
 
 // Each test effect is an application boundary; @effect/vitest scopes its Node services.
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 
 const remoteWorker = Schema.decodeUnknownSync(AgentWorkerIdentity)({
   agentId: "agent-worker-pi",
@@ -1307,6 +1307,7 @@ describe("fleet local authority", () => {
         "{\"channel\":null,\"kind\":\"agent.delegate\",\"mode\":\"work\",\"prompt\":\"ship\",\"repository\":\"/repo\"}"
       )
       const hash = yield* jobHash("SER8", "owner", payload)
+      expect(hash).toBe("206c34bb1909c2bb85acd689a748866b1d7b304575c7e581a5245684eca0270d")
       const withGoal = { ...payload, newWork: { branch: "fix/new-work", title: "Create a goal" } }
       const goalHash = yield* jobHash("SER8", "owner", withGoal)
       expect(goalHash).not.toBe(hash)

@@ -34,6 +34,7 @@ const fakeProcessLayer = (calls: Array<ChildProcess.Command>, options: FakeProce
       return Effect.succeed(ChildProcessSpawner.makeHandle({
         all: Stream.concat(stdout, stderr),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(options.exitCode ?? 0)),
+        exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(options.exitCode ?? 0) }),
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
         isRunning: Effect.succeed(false),
@@ -320,12 +321,14 @@ describe("model", () => {
         const stdin = command.options.stdin
         // `stdin` is `CommandInput | StdinConfig`: a pipe-mode string, a stream, or a config wrapping
         // one. Only a stream carries the prompt this assertion reads back.
-        const source: ChildProcess.CommandInput | undefined = stdin === undefined || Predicate.isString(stdin)
+        const source: ChildProcess.CommandInput | undefined = stdin === undefined ||
+            Predicate.isString(stdin) ||
+            Predicate.isNumber(stdin)
           ? undefined
           : Stream.isStream(stdin)
           ? stdin
           : stdin.stream
-        const stream = source === undefined || Predicate.isString(source) ? undefined : source
+        const stream = Stream.isStream(source) ? source : undefined
         if (stream !== undefined) {
           const prompt = yield* stream.pipe(Stream.decodeText(), Stream.mkString)
           expect(prompt).toContain("Checked the release constraints")

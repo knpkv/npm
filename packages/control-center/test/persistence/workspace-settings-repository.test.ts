@@ -1,7 +1,9 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Result, Schema } from "effect"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import { Hex } from "effect/encoding"
 import * as TestClock from "effect/testing/TestClock"
@@ -38,7 +40,7 @@ import { PluginStreamKey } from "../../src/server/persistence/repositories/plugi
 import type { SqlRow } from "../../src/server/persistence/repositories/sqlRow.js"
 import { codePipelinePluginDescriptor } from "../../src/server/plugins/codepipeline/CodePipelinePluginDefinition.js"
 import { firstPartySyncStreamKey } from "../../src/server/plugins/firstPartySynchronization.js"
-import { makePersistenceTestConfig } from "./fixtures.js"
+import { makePersistenceTestConfig, readStoredDigests } from "./fixtures.js"
 
 const workspaceId = Schema.decodeSync(WorkspaceId)(
   "01890f6f-6d6a-7cc0-98d2-000000000170"
@@ -98,14 +100,14 @@ const digestRawRow = Effect.fn(
   "WorkspaceSettingsRepositoryTest.digestRawRow"
 )(function*<UnparsedInput>(row: UnparsedInput) {
   const serialized = yield* Effect.sync(() => JSON.stringify(row))
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   return Hex.encode(
-    yield* cryptoService.digest("SHA-256", utf8Encoder.encode(serialized))
+    yield* digestService.digest(Digest.sha256, utf8Encoder.encode(serialized))
   )
 })
 
 const withPersistence = <Success, Failure>(
-  use: Effect.Effect<Success, Failure, Crypto.Crypto | Database | Persistence>
+  use: Effect.Effect<Success, Failure, Digest.Digest | SecureRandom.SecureRandom | Database | Persistence>
 ) =>
   Effect.gen(function*() {
     const config = yield* makePersistenceTestConfig(
@@ -116,7 +118,7 @@ const withPersistence = <Success, Failure>(
       Layer.provideMerge(database)
     )
     return yield* use.pipe(Effect.provide(persistence))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const seedAuthority = Effect.gen(function*() {
   const { sql } = yield* Database
@@ -200,6 +202,27 @@ describe("WorkspaceSettingsRepository", () => {
       assert.deepStrictEqual((yield* persistence.workspaceSettings.audits(workspaceId))[0]?.changedSections, [
         "pipeline"
       ])
+      assert.deepStrictEqual(yield* readStoredDigests, {
+        "workspace_settings.settings_digest": [
+          "d01cf58e2b195b7bbb333a773b7a5b4c16c8ef219987f0323751c629f9c247c9"
+        ],
+        "workspace_settings_audits.after_digest": [
+          "d01cf58e2b195b7bbb333a773b7a5b4c16c8ef219987f0323751c629f9c247c9"
+        ],
+        "workspace_settings_audits.before_digest": [
+          "fb4f3cff3371b15eb225f1b95f52d172097bfb373a2254cc8c8d730b81ad0cb4"
+        ],
+        "workspace_settings_audits.governance_authority_digest": [
+          "105fddd6f42c7f448d5f6be82aff004d9bbb3dbda4c70713b230353e3228e51f"
+        ],
+        "workspace_settings_audits.request_digest": [
+          "105fddd6f42c7f448d5f6be82aff004d9bbb3dbda4c70713b230353e3228e51f"
+        ],
+        "workspace_settings_versions.settings_digest": [
+          "d01cf58e2b195b7bbb333a773b7a5b4c16c8ef219987f0323751c629f9c247c9",
+          "fb4f3cff3371b15eb225f1b95f52d172097bfb373a2254cc8c8d730b81ad0cb4"
+        ]
+      })
     })))
 
   it.effect("returns field-addressed unknown-pipeline failure and rolls back the head and audit", () =>
@@ -1216,5 +1239,5 @@ describe("WorkspaceSettingsRepository", () => {
 
       assert.strictEqual(reconstructed.revision, committed.revision)
       assert.deepStrictEqual(reconstructed.settings, committed.settings)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 })

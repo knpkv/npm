@@ -1,6 +1,6 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, layer } from "@effect/vitest"
-import { Effect, Schema } from "effect"
+import { Effect, Layer, Schema } from "effect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -60,7 +60,7 @@ const withStore = <A, E, R>(use: (store: JobStore) => Effect.Effect<A, E, R>) =>
   )
 }
 
-layer(NodeServices.layer)("sandbox job kinds", (it) => {
+layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("sandbox job kinds", (it) => {
   it("rejects an observed instant that is not a real UTC time", () => {
     const leased = {
       holder: "agent-a",

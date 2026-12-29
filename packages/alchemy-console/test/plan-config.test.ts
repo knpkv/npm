@@ -1,11 +1,11 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, layer } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer } from "effect"
 import { HttpClient } from "effect/http"
 import { configuredPlanLayer, PlanReader } from "../src/server/PlanReader.js"
 
 const fixtures = configuredPlanLayer.pipe(
-  Layer.provide(NodeServices.layer),
+  Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
   Layer.provide(Layer.succeed(HttpClient.HttpClient, HttpClient.make(() => Effect.die("unexpected GitHub request")))),
   Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({})))
 )

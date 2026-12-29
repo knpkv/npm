@@ -1,4 +1,5 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
@@ -539,12 +540,12 @@ const entityPresentation = Effect.fn("NormalizedPluginPageMaterialization.entity
 })
 
 const stableUuid = (
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   identity: string,
   eventId: string
 ) =>
   deriveStableUuid(
-    cryptoService,
+    digestService,
     identity,
     (operation) => malformed(`normalized-identity-${operation}-failed`, eventId)
   )
@@ -596,50 +597,50 @@ const materializationKey = (
 ) => `${scope.workspaceId}\u0000${scope.pluginConnectionId}\u0000${scope.providerId}\u0000${kind}\u0000${externalId}`
 
 const entityIdFor = Effect.fn("NormalizedPluginPageMaterialization.entityIdFor")(function*(
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   scope: NormalizedPluginPageMaterializationScope,
   vendorImmutableId: string,
   eventId: string
 ) {
   return yield* stableUuid(
-    cryptoService,
+    digestService,
     materializationKey(scope, "entity", vendorImmutableId),
     eventId
   ).pipe(Effect.map(EntityId.make))
 })
 
 const nodeIdFor = Effect.fn("NormalizedPluginPageMaterialization.nodeIdFor")(function*(
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   scope: NormalizedPluginPageMaterializationScope,
   vendorImmutableId: string,
   eventId: string
 ) {
-  return yield* stableUuid(cryptoService, materializationKey(scope, "entity-node", vendorImmutableId), eventId).pipe(
+  return yield* stableUuid(digestService, materializationKey(scope, "entity-node", vendorImmutableId), eventId).pipe(
     Effect.map(GraphNodeId.make)
   )
 })
 
 const releaseIdFor = Effect.fn("NormalizedPluginPageMaterialization.releaseIdFor")(function*(
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   scope: NormalizedPluginPageMaterializationScope,
   vendorImmutableId: string,
   eventId: string
 ) {
   return yield* stableUuid(
-    cryptoService,
+    digestService,
     materializationKey(scope, "release", vendorImmutableId),
     eventId
   ).pipe(Effect.map(ReleaseId.make))
 })
 
 const releaseNodeIdFor = Effect.fn("NormalizedPluginPageMaterialization.releaseNodeIdFor")(function*(
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   scope: NormalizedPluginPageMaterializationScope,
   vendorImmutableId: string,
   eventId: string
 ) {
   return yield* stableUuid(
-    cryptoService,
+    digestService,
     materializationKey(scope, "release-node", vendorImmutableId),
     eventId
   ).pipe(Effect.map(GraphNodeId.make))
@@ -672,13 +673,13 @@ const materializePipelineAuthority = Effect.fn(
   "NormalizedPluginPageMaterialization.pipelineAuthority"
 )(function*(
   persistence: PersistenceService,
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   scope: NormalizedPluginPageMaterializationScope,
   event: EntityUpsert
 ) {
   const existing = yield* findEntity(persistence, scope, event.vendorImmutableId)
   const entityId = existing?.entityId ??
-    (yield* entityIdFor(cryptoService, scope, event.vendorImmutableId, event.eventId))
+    (yield* entityIdFor(digestService, scope, event.vendorImmutableId, event.eventId))
   const pipelineSourceRevision = {
     ...sourceRevision(scope, event, existing?.sourceRevision.firstObservedAt ?? event.observedAt, event.sourceUrl),
     synchronizedAt: laterTimestamp(scope.committedAt, event.observedAt)
@@ -950,7 +951,7 @@ const reconcileTimeEntryContributor = Effect.fn(
   "NormalizedPluginPageMaterialization.reconcileTimeEntryContributor"
 )(function*(
   persistence: PersistenceService,
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   scope: NormalizedPluginPageMaterializationScope,
   entityId: EntityId,
   userId: string,
@@ -977,7 +978,7 @@ const reconcileTimeEntryContributor = Effect.fn(
         assignment.actor.personId === person.success.person.personId)
     ) continue
     const providerManagedAssignmentId = yield* stableUuid(
-      cryptoService,
+      digestService,
       materializationKey(scope, "role-assignment", `${entityId}:contributor:${assignment.actor.personId}`),
       eventId
     ).pipe(Effect.map(RoleAssignmentId.make))
@@ -999,7 +1000,7 @@ const reconcileTimeEntryContributor = Effect.fn(
   }
   if (Result.isFailure(person) || !person.success.person.isActive) return
   const assignmentId = yield* stableUuid(
-    cryptoService,
+    digestService,
     materializationKey(scope, "role-assignment", `${entityId}:contributor:${person.success.person.personId}`),
     eventId
   ).pipe(Effect.map(RoleAssignmentId.make))
@@ -1037,7 +1038,7 @@ const materializeUpsertEntity = Effect.fn(
   "NormalizedPluginPageMaterialization.upsertEntity"
 )(function*(
   persistence: PersistenceService,
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   scope: NormalizedPluginPageMaterializationScope,
   event: EntityUpsert,
   siblingEvents: ReadonlyArray<NormalizedPluginEventV1>,
@@ -1050,7 +1051,7 @@ const materializeUpsertEntity = Effect.fn(
   const existing = yield* findEntity(persistence, scope, event.vendorImmutableId)
   const presentation = yield* entityPresentation(event, kind, siblingEvents)
   const entityId = existing?.entityId ??
-    (yield* entityIdFor(cryptoService, scope, event.vendorImmutableId, event.eventId))
+    (yield* entityIdFor(digestService, scope, event.vendorImmutableId, event.eventId))
   const currentProjection = existing === null
     ? null
     : yield* readProjection(persistence, scope.workspaceId, entityId)
@@ -1099,7 +1100,7 @@ const materializeUpsertEntity = Effect.fn(
     if (effectivePresentation.details._tag === "time-entry" && effectivePresentation.details.userId !== undefined) {
       yield* reconcileTimeEntryContributor(
         persistence,
-        cryptoService,
+        digestService,
         scope,
         entityId,
         effectivePresentation.details.userId,
@@ -1132,7 +1133,7 @@ const materializeUpsertEntity = Effect.fn(
       updatedAt: scope.committedAt
     })
   const projectionRevision = LedgerRevision.make((currentProjection?.projection.projectionRevision ?? 0) + 1)
-  const nodeId = yield* nodeIdFor(cryptoService, scope, event.vendorImmutableId, event.eventId)
+  const nodeId = yield* nodeIdFor(digestService, scope, event.vendorImmutableId, event.eventId)
   const batch = {
     entityProjections: [{
       projection: {
@@ -1167,7 +1168,7 @@ const materializeUpsertEntity = Effect.fn(
   if (effectivePresentation.details._tag === "time-entry" && effectivePresentation.details.userId !== undefined) {
     yield* reconcileTimeEntryContributor(
       persistence,
-      cryptoService,
+      digestService,
       scope,
       entityId,
       effectivePresentation.details.userId,
@@ -1180,7 +1181,7 @@ const materializeUpsertEntity = Effect.fn(
 
 const materializeRelease = Effect.fn("NormalizedPluginPageMaterialization.upsertRelease")(function*(
   persistence: PersistenceService,
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   scope: NormalizedPluginPageMaterializationScope,
   settings: WorkspaceSettingsV1,
   event: EntityUpsert
@@ -1188,7 +1189,7 @@ const materializeRelease = Effect.fn("NormalizedPluginPageMaterialization.upsert
   const attributes = yield* Schema.decodeUnknownEffect(ReleaseAttributes)(event.attributes).pipe(
     Effect.mapError(() => malformed("normalized-release-attributes-invalid", event.eventId))
   )
-  const releaseId = yield* releaseIdFor(cryptoService, scope, event.vendorImmutableId, event.eventId)
+  const releaseId = yield* releaseIdFor(digestService, scope, event.vendorImmutableId, event.eventId)
   const existing = yield* persistence.releases.get(scope.workspaceId, releaseId).pipe(Effect.result)
   if (Result.isFailure(existing) && existing.failure._tag !== "RecordNotFoundError") {
     return yield* existing.failure
@@ -1274,7 +1275,7 @@ const materializeRelease = Effect.fn("NormalizedPluginPageMaterialization.upsert
   ) {
     yield* persistence.releases.append(scope.workspaceId, release, previous.revision)
   }
-  const nodeId = yield* releaseNodeIdFor(cryptoService, scope, event.vendorImmutableId, event.eventId)
+  const nodeId = yield* releaseNodeIdFor(digestService, scope, event.vendorImmutableId, event.eventId)
   const existingNode = yield* persistence.deliveryGraph.read(scope.workspaceId, {
     _tag: "node",
     nodeId
@@ -1345,7 +1346,7 @@ const materializeTombstoneEntity = Effect.fn(
 
 const materializePerson = Effect.fn("NormalizedPluginPageMaterialization.upsertPerson")(function*(
   persistence: PersistenceService,
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   scope: NormalizedPluginPageMaterializationScope,
   event: PersonUpsert
 ) {
@@ -1363,7 +1364,7 @@ const materializePerson = Effect.fn("NormalizedPluginPageMaterialization.upsertP
   const personId = Result.isSuccess(existing)
     ? existing.success.person.personId
     : yield* stableUuid(
-      cryptoService,
+      digestService,
       materializationKey(scope, "person", event.vendorPersonId),
       event.eventId
     ).pipe(Effect.map(PersonId.make))
@@ -1449,7 +1450,7 @@ const evidencePredicate = (event: EvidenceAppend): typeof EvidencePredicate.Type
 
 const materializeEvidence = Effect.fn("NormalizedPluginPageMaterialization.appendEvidence")(function*(
   persistence: PersistenceService,
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   scope: NormalizedPluginPageMaterializationScope,
   settings: WorkspaceSettingsV1,
   event: EvidenceAppend
@@ -1458,14 +1459,14 @@ const materializeEvidence = Effect.fn("NormalizedPluginPageMaterialization.appen
   if (subject === null) return yield* malformed("normalized-evidence-subject-missing", event.eventId)
   const subjectKind = canonicalKind(event.subject.entityType)
   if (subjectKind === null) return yield* malformed("normalized-evidence-subject-unsupported", event.eventId)
-  const nodeId = yield* nodeIdFor(cryptoService, scope, event.subject.vendorImmutableId, event.eventId)
+  const nodeId = yield* nodeIdFor(digestService, scope, event.subject.vendorImmutableId, event.eventId)
   const evidenceId = yield* stableUuid(
-    cryptoService,
+    digestService,
     materializationKey(scope, "evidence", event.evidenceId),
     event.eventId
   ).pipe(Effect.map(EvidenceId.make))
   const evidenceClaimId = yield* stableUuid(
-    cryptoService,
+    digestService,
     materializationKey(scope, "evidence-claim", event.evidenceId),
     event.eventId
   ).pipe(Effect.map(EvidenceClaimId.make))
@@ -1557,7 +1558,7 @@ const materializeRelationship = Effect.fn(
   "NormalizedPluginPageMaterialization.proposeRelationship"
 )(function*(
   persistence: PersistenceService,
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   scope: NormalizedPluginPageMaterializationScope,
   event: RelationshipProposal,
   authoritativeMembership: boolean,
@@ -1567,7 +1568,7 @@ const materializeRelationship = Effect.fn(
     reference: RelationshipProposal["from"]
   ) {
     if (reference.entityType === "release") {
-      const releaseId = yield* releaseIdFor(cryptoService, scope, reference.vendorImmutableId, event.eventId)
+      const releaseId = yield* releaseIdFor(digestService, scope, reference.vendorImmutableId, event.eventId)
       const release = yield* persistence.releases.get(scope.workspaceId, releaseId).pipe(Effect.result)
       if (Result.isFailure(release)) {
         if (release.failure._tag === "RecordNotFoundError") {
@@ -1575,7 +1576,7 @@ const materializeRelationship = Effect.fn(
         }
         return yield* release.failure
       }
-      const nodeId = yield* releaseNodeIdFor(cryptoService, scope, reference.vendorImmutableId, event.eventId)
+      const nodeId = yield* releaseNodeIdFor(digestService, scope, reference.vendorImmutableId, event.eventId)
       const existingNode = yield* persistence.deliveryGraph.read(scope.workspaceId, {
         _tag: "node",
         nodeId
@@ -1607,7 +1608,7 @@ const materializeRelationship = Effect.fn(
       entity,
       kind,
       node: null,
-      nodeId: yield* nodeIdFor(cryptoService, scope, reference.vendorImmutableId, event.eventId),
+      nodeId: yield* nodeIdFor(digestService, scope, reference.vendorImmutableId, event.eventId),
       releaseId: null
     } satisfies RelationshipEndpointResolution
   })
@@ -1624,7 +1625,7 @@ const materializeRelationship = Effect.fn(
     ? { _tag: "release", releaseId: source.releaseId }
     : null
   const relationshipId = yield* stableUuid(
-    cryptoService,
+    digestService,
     materializationKey(scope, "relationship", event.relationshipId),
     event.eventId
   ).pipe(Effect.map(RelationshipId.make))
@@ -1687,7 +1688,7 @@ const materializeRelationship = Effect.fn(
           evidenceClaimIds: yield* Effect.forEach(
             event.evidenceIds,
             (evidenceId) =>
-              stableUuid(cryptoService, materializationKey(scope, "evidence-claim", evidenceId), event.eventId).pipe(
+              stableUuid(digestService, materializationKey(scope, "evidence-claim", evidenceId), event.eventId).pipe(
                 Effect.map(EvidenceClaimId.make)
               )
           ),
@@ -1720,7 +1721,7 @@ const retireMissingJiraReleaseContainments = Effect.fn(
   "NormalizedPluginPageMaterialization.retireMissingJiraReleaseContainments"
 )(function*(
   persistence: PersistenceService,
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   scope: NormalizedPluginPageMaterializationScope,
   acceptedEvents: ReadonlyArray<NormalizedPluginEventV1>
 ) {
@@ -1729,7 +1730,7 @@ const retireMissingJiraReleaseContainments = Effect.fn(
     if (!hasAuthoritativeJiraFixVersions(issue)) continue
     const source = yield* findEntity(persistence, scope, issue.vendorImmutableId)
     if (source === null) return yield* malformed("normalized-relationship-endpoint-missing", issue.eventId)
-    const issueNodeId = yield* nodeIdFor(cryptoService, scope, issue.vendorImmutableId, issue.eventId)
+    const issueNodeId = yield* nodeIdFor(digestService, scope, issue.vendorImmutableId, issue.eventId)
     const neighborhood = yield* persistence.deliveryGraph.read(scope.workspaceId, {
       _tag: "nodeRelationships",
       nodeId: issueNodeId,
@@ -1743,7 +1744,7 @@ const retireMissingJiraReleaseContainments = Effect.fn(
       acceptedEvents.filter((event) => isReleaseContainmentForIssue(event, issue)),
       ({ relationshipId }) =>
         stableUuid(
-          cryptoService,
+          digestService,
           materializationKey(scope, "relationship", relationshipId),
           issue.eventId
         ).pipe(Effect.map(RelationshipId.make))
@@ -1832,9 +1833,10 @@ export const materializeNormalizedPluginPage = Effect.fn(
 ): Effect.fn.Return<
   NormalizedPluginPageMaterializationReceipt,
   NormalizedPluginPageMaterializationError | PersistenceOperationFailure | PluginConflictFailure,
-  Crypto.Crypto | Persistence
+  Digest.Digest | SecureRandom.SecureRandom | Persistence
 > {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const persistence = yield* Persistence
   const materializeWithSettings = Effect.fn(
     "NormalizedPluginPageMaterialization.materializeWithSettings"
@@ -1970,7 +1972,7 @@ export const materializeNormalizedPluginPage = Effect.fn(
 
     for (const event of acceptedEvents) {
       if (event._tag !== "UpsertPerson") continue
-      personCount += yield* materializePerson(persistence, cryptoService, scope, event)
+      personCount += yield* materializePerson(persistence, digestService, scope, event)
     }
     const roleAssignments = new Map<RoleAssignmentId, RoleAssignmentRecord>()
     if (
@@ -1991,7 +1993,7 @@ export const materializeNormalizedPluginPage = Effect.fn(
       if (existing === null) continue
       yield* reconcileTimeEntryContributor(
         persistence,
-        cryptoService,
+        digestService,
         scope,
         existing.entityId,
         userId,
@@ -2004,7 +2006,7 @@ export const materializeNormalizedPluginPage = Effect.fn(
         if (event.entityType === "release") {
           nodeCount += (yield* materializeRelease(
             persistence,
-            cryptoService,
+            digestService,
             scope,
             settings,
             event
@@ -2012,7 +2014,7 @@ export const materializeNormalizedPluginPage = Effect.fn(
           continue
         }
         if (event.entityType === "aws.codepipeline.pipeline") {
-          yield* materializePipelineAuthority(persistence, cryptoService, scope, event)
+          yield* materializePipelineAuthority(persistence, digestService, scope, event)
           continue
         }
         const schemaBackfill = backfillEntityEventIds.has(event.eventId)
@@ -2020,7 +2022,7 @@ export const materializeNormalizedPluginPage = Effect.fn(
           forcedPipelineExecutionEventIds.has(event.eventId)
         const receipt = yield* materializeUpsertEntity(
           persistence,
-          cryptoService,
+          digestService,
           scope,
           event,
           event.entityType === "aws.codepipeline.execution" ? pipelineEvents : acceptedEvents,
@@ -2039,7 +2041,7 @@ export const materializeNormalizedPluginPage = Effect.fn(
       if (event._tag !== "AppendEvidence") continue
       const receipt = yield* materializeEvidence(
         persistence,
-        cryptoService,
+        digestService,
         scope,
         settings,
         event
@@ -2053,7 +2055,7 @@ export const materializeNormalizedPluginPage = Effect.fn(
         acceptedEvents.some((issue) =>
           hasAuthoritativeJiraFixVersions(issue) && isReleaseContainmentForIssue(event, issue)
         )
-      const receipt = yield* materializeRelationship(persistence, cryptoService, scope, event, authoritativeMembership)
+      const receipt = yield* materializeRelationship(persistence, digestService, scope, event, authoritativeMembership)
       nodeCount += receipt.nodeCount
       relationshipCount += receipt.relationshipCount
     }
@@ -2064,14 +2066,14 @@ export const materializeNormalizedPluginPage = Effect.fn(
           hasAuthoritativeJiraFixVersions(issue) && isReleaseContainmentForIssue(event, issue)
         )
         if (!authoritativeMembership) continue
-        const receipt = yield* materializeRelationship(persistence, cryptoService, scope, event, true, true)
+        const receipt = yield* materializeRelationship(persistence, digestService, scope, event, true, true)
         nodeCount += receipt.nodeCount
         relationshipCount += receipt.relationshipCount
       }
     }
     relationshipCount += yield* retireMissingJiraReleaseContainments(
       persistence,
-      cryptoService,
+      digestService,
       scope,
       acceptedEvents
     )
@@ -2079,7 +2081,7 @@ export const materializeNormalizedPluginPage = Effect.fn(
     {
       const inference = yield* materializeRelationshipInference(
         persistence,
-        (identity) => stableUuid(cryptoService, identity, "relationship-inference"),
+        (identity) => stableUuid(digestService, identity, "relationship-inference"),
         scope,
         settings
       )
@@ -2093,7 +2095,8 @@ export const materializeNormalizedPluginPage = Effect.fn(
       (acceptedEvents.length > 0 || entityProjectionCount > 0)
     ) {
       yield* reconcileReleaseTargets(persistence, scope.workspaceId, settings, scope.committedAt).pipe(
-        Effect.provideService(Crypto.Crypto, cryptoService)
+        Effect.provideService(Digest.Digest, digestService),
+        Effect.provideService(SecureRandom.SecureRandom, secureRandom)
       )
     }
     return {

@@ -28,14 +28,14 @@ export const throttleTags: ReadonlySet<string> = new Set([
   "RequestLimitExceeded"
 ])
 
-const stringProperty = <Value>(value: Value, key: "_tag" | "errorTag" | "name"): string =>
+const stringProperty = <Value>(value: Value, key: "_tag" | "code" | "name"): string =>
   Predicate.hasProperty(value, key) && Predicate.isString(value[key]) ? value[key] : ""
 
 /**
  * Whether a provider error says the request was throttled: its tag, its `name`, or, for an error the
- * provider client doesn't know (`UnknownAwsError`), its wire tag.
+ * provider client doesn't know (`UnknownAwsError`), its wire code.
  */
 export const isThrottleCause = <Cause>(cause: Cause): boolean =>
   throttleTags.has(stringProperty(cause, "_tag")) ||
   throttleTags.has(stringProperty(cause, "name")) ||
-  (stringProperty(cause, "_tag") === "UnknownAwsError" && throttleTags.has(stringProperty(cause, "errorTag")))
+  (stringProperty(cause, "_tag") === "UnknownAwsError" && throttleTags.has(stringProperty(cause, "code")))

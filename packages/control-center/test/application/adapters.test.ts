@@ -1,10 +1,12 @@
 /** @effect-diagnostics strictEffectProvide:skip-file */
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { CONFLUENCE_SCOPES, JIRA_SCOPES } from "@knpkv/atlassian-common/auth"
 import { Context, Deferred, Effect, Fiber, Layer, Option, Ref, Result, Schema, Stream } from "effect"
 import * as ConfigProvider from "effect/ConfigProvider"
-import * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
@@ -271,7 +273,14 @@ const withApplication = <Success, Failure>(
   use: Effect.Effect<
     Success,
     Failure,
-    Crypto.Crypto | Database | DomainEventWakeups | FileSystem.FileSystem | Path.Path | Persistence | SecretStore
+    | Digest.Digest
+    | SecureRandom.SecureRandom
+    | Database
+    | DomainEventWakeups
+    | FileSystem.FileSystem
+    | Path.Path
+    | Persistence
+    | SecretStore
   >
 ) =>
   Effect.gen(function*() {
@@ -285,7 +294,7 @@ const withApplication = <Success, Failure>(
       SecretStore.layer({ secretRoot })
     )
     return yield* use.pipe(Effect.provide(applicationDependencies))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const setup = Effect.gen(function*() {
   const database = yield* Database
@@ -1637,13 +1646,14 @@ describe("application adapters", () => {
   it.effect("disables a bound AWS connection when setup fails after ownership materialization", () =>
     withApplication(Effect.gen(function*() {
       yield* setup
-      const cryptoService = yield* Crypto.Crypto
+      const secureRandom = yield* SecureRandom.SecureRandom
       const uuidCalls = yield* Ref.make(0)
-      const failingInvalidationCrypto = Crypto.Crypto.of({
-        ...cryptoService,
-        randomUUIDv7: Ref.getAndUpdate(uuidCalls, (count) => count + 1).pipe(
-          Effect.flatMap((call) => call < 2 ? cryptoService.randomUUIDv7 : Effect.succeed("not-a-uuid"))
-        )
+      const failingInvalidationRandom = SecureRandom.SecureRandom.of({
+        ...secureRandom,
+        uuidV7: () =>
+          Ref.getAndUpdate(uuidCalls, (count) => count + 1).pipe(
+            Effect.flatMap((call) => call < 2 ? secureRandom.uuidV7() : Effect.succeed("not-a-uuid"))
+          )
       })
       const connection: PluginConnectionV1 = {
         descriptor: negotiatedDescriptor,
@@ -1663,7 +1673,7 @@ describe("application adapters", () => {
       const administration = yield* makePluginAdministrationWithConnections({
         contextEffect: () => Effect.succeed(Context.make(PluginConnection, connection)),
         invalidate: () => Effect.void
-      }).pipe(Effect.provideService(Crypto.Crypto, failingInvalidationCrypto))
+      }).pipe(Effect.provideService(SecureRandom.SecureRandom, failingInvalidationRandom))
       const connect = administration.connectAndTest
       assert.isDefined(connect)
       const result = yield* connect({

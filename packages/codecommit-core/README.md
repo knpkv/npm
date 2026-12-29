@@ -176,7 +176,7 @@ Legacy containers without a password are stopped during reconciliation and must
 be recreated. Active and terminal legacy rows are both checked; reconciliation
 finds every container by its `codecommit.sandbox.id` label, includes any
 persisted container ID, and remains unready until every shutdown succeeds.
-Custom runtime composition must provide Effect `Crypto`, `Path`,
+Custom runtime composition must provide Effect `SecureRandom`, `Path`,
 filesystem, process, and configuration services required by the sandbox layer.
 
 ### RelayCapabilities

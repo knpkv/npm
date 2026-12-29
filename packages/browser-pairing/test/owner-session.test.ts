@@ -1,19 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
-import {
-  Cause,
-  Clock,
-  Crypto,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Option,
-  Redacted,
-  Ref,
-  Result
-} from "effect"
+import { Cause, Clock, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Redacted, Ref, Result } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { HttpRouter } from "effect/http"
 import { TestClock } from "effect/testing"
 import * as OwnerSession from "../src/owner-session.js"
@@ -23,12 +10,9 @@ const AUTHORITY = "http://127.0.0.1:3111"
 const DEV_PROXY = "http://localhost:5173"
 
 /** Distinct random bytes per call, so owner, CSRF and bootstrap codes never coincide. */
-const counterCrypto = (): Crypto.Crypto => {
+const countingRandom = () => {
   let next = 1
-  return Crypto.make({
-    randomBytes: (size) => new Uint8Array(size).fill(next++),
-    digest: (_algorithm, bytes) => Effect.succeed(new Uint8Array(32).fill(bytes[0] ?? 0))
-  })
+  return SecureRandom.make((size) => new Uint8Array(size).fill(next++))
 }
 
 const options = (overrides: Partial<OwnerSession.OwnerSessionOptions> = {}): OwnerSession.OwnerSessionOptions => ({
@@ -42,7 +26,7 @@ const options = (overrides: Partial<OwnerSession.OwnerSessionOptions> = {}): Own
 })
 
 const make = (overrides?: Partial<OwnerSession.OwnerSessionOptions>) =>
-  OwnerSession.make(options(overrides)).pipe(Effect.provideService(Crypto.Crypto, counterCrypto()))
+  OwnerSession.make(options(overrides)).pipe(Effect.provideService(SecureRandom.SecureRandom, countingRandom()))
 
 const ownerCredential = (session: OwnerSession.OwnerSessionService): string =>
   decodeURIComponent(/=([^;]+)/u.exec(session.sessionCookie)?.[1] ?? "")

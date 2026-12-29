@@ -6,7 +6,7 @@
  *
  * @internal
  */
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HashMap from "effect/HashMap"
@@ -789,10 +789,10 @@ const makeConnection = Effect.fn("CodePipelinePlugin.makeConnection")(function*(
 ): Effect.fn.Return<
   { readonly connection: PluginConnectionV1; readonly executor: AuthorizedPluginExecutorV1 },
   PluginFailure,
-  CodePipelineReadClient | Crypto.Crypto
+  CodePipelineReadClient | Digest.Digest
 > {
   const readClient = yield* CodePipelineReadClient
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const awsAccount = account(configuration)
   const dispatches = yield* SynchronizedRef.make(HashMap.empty<string, {
     readonly payloadDigest: string
@@ -871,14 +871,14 @@ const makeConnection = Effect.fn("CodePipelinePlugin.makeConnection")(function*(
       idempotencyKey: request.idempotencyKey,
       payloadDigest: request.payloadDigest
     }).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError(() => new PluginOutageFailure({ operation: "codepipeline-client-token" }))
     )
     return `cc-${digest}`
   })
   const privateDigest = (operation: string, value: typeof PluginPayloadJson.Type) =>
     digestGovernedActionPayload(value).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError(() => new PluginOutageFailure({ operation }))
     )
   const approvalTokenDigest = (token: string) =>
@@ -1638,7 +1638,7 @@ const makeConnection = Effect.fn("CodePipelinePlugin.makeConnection")(function*(
     const pipeline = yield* actionProvider("propose-action", loadPipeline)
     const payload = yield* normalizeProposalPayload(request, pipeline)
     const payloadDigest = yield* digestGovernedActionPayload(payload).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError(() => new PluginOutageFailure({ operation: "propose-action" }))
     )
     return yield* decodeOutput("propose-action", PluginActionProposalV1, {
@@ -1693,7 +1693,7 @@ const makeConnection = Effect.fn("CodePipelinePlugin.makeConnection")(function*(
       })
     }
     const recomputed = yield* digestGovernedActionPayload(request.proposal.request.payload).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError(() => new PluginOutageFailure({ operation: "authorized-action-digest" }))
     )
     if (recomputed !== request.payloadDigest) {

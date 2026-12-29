@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, layer } from "@effect/vitest"
 import { Effect, Layer, Ref, Schema } from "effect"
 import { CatalogReadError, type PlanState, StackId } from "../src/api.js"
@@ -24,7 +24,7 @@ const planReader = Layer.succeed(
 const fixtures = Layer.mergeAll(
   Catalog.layer.pipe(Layer.provideMerge(fixtureSourceLayer)),
   planReader
-).pipe(Layer.provide(NodeServices.layer))
+).pipe(Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)))
 
 const roundTrip = <A>(schema: Schema.Codec<A, Schema.Json, never, never>, value: A) =>
   Schema.decodeUnknownSync(schema)(JSON.parse(JSON.stringify(Schema.encodeSync(schema)(value))))

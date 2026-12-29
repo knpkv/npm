@@ -24,7 +24,7 @@ type S3ProviderError = GetObjectError | ListBucketsError | ListObjectVersionsErr
 
 const providerError = (error: S3ProviderError): S3ReadError => {
   if (error._tag === "S3ReadError") return error
-  const tag = error._tag === "UnknownAwsError" ? error.errorTag : error._tag
+  const tag = error._tag === "UnknownAwsError" ? error.code ?? "" : error._tag
   if (tag === "AccessDenied" || tag === "AccessDeniedException") {
     return new S3ReadError({ reason: "denied" })
   }
@@ -52,8 +52,8 @@ export const makeS3Reader = Effect.fn("AlchemyConsole.makeS3Reader")(function*(p
       Effect.provideService(Credentials, Effect.succeed(credentials)),
       Effect.provideService(Region, Effect.succeed(region)),
       Effect.provideService(HttpClient.HttpClient, client),
-      // S3 request URLs contain server-private bucket, key and version locators.
-      Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+      // Operation and HTTP spans both carry server-private bucket, key and version locators.
+      Effect.withTracerEnabled(false),
       Effect.timeoutOrElse({
         duration: "30 seconds",
         orElse: () => Effect.fail(new S3ReadError({ reason: "provider" }))

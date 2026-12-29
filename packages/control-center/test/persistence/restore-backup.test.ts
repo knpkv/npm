@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, Ref, Result } from "effect"
 
@@ -79,7 +79,7 @@ describe("restore backup", () => {
       const claimTarget = yield* fileSystem.readLink(configuredRoot)
       assert.match(claimTarget, /^\.control-center-incoming-/u)
       assert.notInclude(JSON.stringify(restored), claimTarget)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("creates, hardens, and durably syncs each missing configured-root parent", () =>
     Effect.gen(function*() {
@@ -111,7 +111,7 @@ describe("restore backup", () => {
         assert.isBelow(chmod, sync)
         assert.strictEqual((yield* fileSystem.stat(directory)).mode & 0o777, 0o700)
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   descriptorIt.effect(
     "restores every owned directory and file with private modes",
@@ -127,7 +127,7 @@ describe("restore backup", () => {
           yield* decodeControlCenterDataPaths(restored.configuredDataRoot)
         )
         yield* assertOwnerOnlyTree(prepared.dataRoot)
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
   )
 
   descriptorIt.effect(
@@ -162,7 +162,7 @@ describe("restore backup", () => {
           configuredDataRoot: path.join(root, "restored")
         }).pipe(Effect.provideService(FileSystem.FileSystem, tracking))
         assert.strictEqual(yield* Ref.get(maximumActiveStagedFileHandles), 1)
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
   )
 
   it.effect("survives data-root preparation and database reopen after restart", () =>
@@ -182,7 +182,7 @@ describe("restore backup", () => {
       yield* Effect.gen(function*() {
         yield* Database
       }).pipe(Effect.provide(databaseLayer(restarted.persistenceConfig)), Effect.scoped)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects an existing directory without changing its contents", () =>
     Effect.gen(function*() {
@@ -200,7 +200,7 @@ describe("restore backup", () => {
         assert.strictEqual(result.failure.reason, "already-exists")
       }
       assert.strictEqual(yield* fileSystem.readFileString(sentinel), "preserve me")
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects an existing dangling symlink without replacing it", () =>
     Effect.gen(function*() {
@@ -216,7 +216,7 @@ describe("restore backup", () => {
         assert.strictEqual(result.failure.reason, "already-exists")
       }
       assert.strictEqual(yield* fileSystem.readLink(target), "missing-owner")
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("preserves racer-owned data when claim publication loses the target race", () =>
     Effect.gen(function*() {
@@ -250,7 +250,7 @@ describe("restore backup", () => {
       }
       assert.strictEqual(yield* fileSystem.readFileString(sentinel), "preserve racer")
       assert.deepStrictEqual(yield* stagingEntries(fileSystem, root, ".control-center-incoming-"), [])
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("retains a resolvable same-target claim when AlreadyExists ownership is ambiguous", () =>
     Effect.gen(function*() {
@@ -280,7 +280,7 @@ describe("restore backup", () => {
       assert.strictEqual(path.basename(stageName), stageName)
       assert.isTrue(yield* fileSystem.exists(path.join(root, stageName)))
       assert.deepStrictEqual(yield* stagingEntries(fileSystem, root, ".control-center-incoming-"), [stageName])
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rolls back a claim when the pinned stage is substituted during publication", () =>
     Effect.gen(function*() {
@@ -319,7 +319,7 @@ describe("restore backup", () => {
         yield* fileSystem.readFileString(path.join(root, retained[0] ?? "missing", "racer-owned")),
         "preserve me"
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects archive and restore-root overlap in either nesting direction", () =>
     Effect.gen(function*() {
@@ -333,7 +333,7 @@ describe("restore backup", () => {
           assert.strictEqual(result.failure.reason, "overlap")
         }
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("detects overlap through a symlink alias without changing the archive", () =>
     Effect.gen(function*() {
@@ -353,7 +353,7 @@ describe("restore backup", () => {
         assert.strictEqual(result.failure.reason, "overlap")
       }
       assert.deepStrictEqual(yield* fileSystem.readDirectory(archiveRoot), before)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects a configured-parent identity swap and removes its unclaimed staging root", () =>
     Effect.gen(function*() {
@@ -383,7 +383,7 @@ describe("restore backup", () => {
       assert.isTrue(Result.isFailure(result))
       if (Result.isFailure(result)) assert.strictEqual(result.failure._tag, "BackupStorageError")
       assert.deepStrictEqual(yield* stagingEntries(fileSystem, claimedParent, ".control-center-incoming-"), [])
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rolls back an exact configured-parent alias swap during claim publication", () =>
     Effect.gen(function*() {
@@ -426,7 +426,7 @@ describe("restore backup", () => {
         configuredDataRoot: path.join(claimedParent, "stable-retry")
       })
       assert.strictEqual(retry.verification._tag, "Complete")
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects a reserved incoming basename before making filesystem changes", () =>
     Effect.gen(function*() {
@@ -444,7 +444,7 @@ describe("restore backup", () => {
         assert.strictEqual(result.failure.reason, "invalid-path")
       }
       assert.deepStrictEqual(yield* fileSystem.readDirectory(root), before)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("removes unclaimed restore staging when interrupted while reading verified database bytes", () =>
     Effect.gen(function*() {
@@ -480,7 +480,7 @@ describe("restore backup", () => {
       yield* Effect.yieldNow
       assert.isFalse(yield* fileSystem.exists(target))
       assert.deepStrictEqual(yield* stagingEntries(fileSystem, root, ".control-center-incoming-"), [])
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("retains pinned staging and surfaces uncertainty when interrupt cleanup cannot sync", () =>
     Effect.gen(function*() {
@@ -532,7 +532,7 @@ describe("restore backup", () => {
         }
       }
       assert.strictEqual((yield* stagingEntries(fileSystem, root, ".control-center-incoming-")).length, 1)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("retains unverified staging and reports cleanup uncertainty when interrupted before identity capture", () =>
     Effect.gen(function*() {
@@ -568,7 +568,7 @@ describe("restore backup", () => {
       }
       assert.isFalse(yield* fileSystem.exists(target))
       assert.strictEqual((yield* stagingEntries(fileSystem, root, ".control-center-incoming-")).length, 1)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("retains unverified staging when opening it fails before identity capture", () =>
     Effect.gen(function*() {
@@ -594,7 +594,7 @@ describe("restore backup", () => {
       }
       assert.isFalse(yield* fileSystem.exists(target))
       assert.strictEqual((yield* stagingEntries(fileSystem, root, ".control-center-incoming-")).length, 1)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("retains unverified staging when stat fails before identity capture", () =>
     Effect.gen(function*() {
@@ -626,7 +626,7 @@ describe("restore backup", () => {
       }
       assert.isFalse(yield* fileSystem.exists(target))
       assert.strictEqual((yield* stagingEntries(fileSystem, root, ".control-center-incoming-")).length, 1)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("retains racer data when staging is substituted before identity pinning", () =>
     Effect.gen(function*() {
@@ -668,7 +668,7 @@ describe("restore backup", () => {
         yield* fileSystem.readFileString(path.join(root, retained[0] ?? "missing", "racer-owned")),
         "preserve me"
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rolls back claim and staging when the first post-claim parent sync fails", () =>
     Effect.gen(function*() {
@@ -708,7 +708,7 @@ describe("restore backup", () => {
       }
       assert.isFalse(yield* fileSystem.exists(target))
       assert.deepStrictEqual(yield* stagingEntries(fileSystem, root, ".control-center-incoming-"), [])
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("retains proven-owned staging when post-claim rollback cannot be durably synced", () =>
     Effect.gen(function*() {
@@ -745,7 +745,7 @@ describe("restore backup", () => {
       const retry = yield* restoreBackup({ archiveRoot, configuredDataRoot: target })
       assert.strictEqual(retry.verification._tag, "Complete")
       assert.isTrue(yield* fileSystem.exists(path.join(root, retained[0] ?? "missing")))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("retains a valid claimed target when cleanup cannot establish claim ownership", () =>
     Effect.gen(function*() {
@@ -778,7 +778,7 @@ describe("restore backup", () => {
       assert.isTrue(Result.isFailure(result))
       const retained = yield* fileSystem.readLink(target)
       assert.isTrue(yield* fileSystem.exists(path.join(root, retained)))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("retains staging when rollback observes a racer-owned dangling claim", () =>
     Effect.gen(function*() {
@@ -831,7 +831,7 @@ describe("restore backup", () => {
       }
       assert.strictEqual(yield* fileSystem.readLink(target), "missing-stage")
       assert.strictEqual((yield* stagingEntries(fileSystem, root, ".control-center-incoming-")).length, 1)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("does not remove a racer-substituted staging directory during cleanup", () =>
     Effect.gen(function*() {
@@ -873,7 +873,7 @@ describe("restore backup", () => {
         yield* fileSystem.readFileString(path.join(root, created[0] ?? "missing", "racer-owned")),
         "preserve me"
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   descriptorIt.effect(
     "rejects database source bytes changed between verification and staging write",
@@ -910,7 +910,7 @@ describe("restore backup", () => {
           assert.strictEqual(result.failure.reason, "database-digest-mismatch")
         }
         assert.isFalse(yield* fileSystem.exists(target))
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
   )
 
   it.effect("transfers the verified database buffer to staging without a second full clone", () =>
@@ -960,7 +960,7 @@ describe("restore backup", () => {
       )
 
       assert.deepEqual(yield* Ref.get(preservedIdentity), Option.some(true))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   descriptorIt.effect(
     "rejects blob source bytes changed between verification and staging write",
@@ -1002,7 +1002,7 @@ describe("restore backup", () => {
           assert.strictEqual(result.failure.reason, "blob-corrupt")
         }
         assert.isFalse(yield* fileSystem.exists(target))
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
   )
 
   descriptorIt.effect(
@@ -1071,7 +1071,7 @@ describe("restore backup", () => {
             encoder.encode("reproducible provider cache")
           )
         }).pipe(Effect.provide(persistenceLayer(prepared.persistenceConfig)), Effect.scoped)
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
   )
 
   descriptorIt.effect(
@@ -1147,7 +1147,7 @@ describe("restore backup", () => {
           assert.isBelow(chmod, sync)
           assert.isBelow(sync, claim)
         }
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
   )
 
   descriptorIt.effect(
@@ -1171,6 +1171,6 @@ describe("restore backup", () => {
         assert.isFalse(yield* fileSystem.exists(target))
         assert.deepStrictEqual(stableEntries(yield* fileSystem.readDirectory(root)), before)
         assert.deepStrictEqual(yield* stagingEntries(fileSystem, root, ".control-center-incoming-"), [])
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
   )
 })

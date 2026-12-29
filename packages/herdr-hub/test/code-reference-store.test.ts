@@ -1,9 +1,10 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, it } from "@effect/vitest"
 import { CodeReference } from "@knpkv/codecommit-web/host"
 import { CodeCoordinates } from "@knpkv/codecommit-web/host/server"
 import { openPrivateSqlite } from "@knpkv/herdr-fleet/sqlite"
-import { Crypto, Effect, Schema } from "effect"
+import { Effect, Layer, Schema } from "effect"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
 import { makeCodeReferences } from "../src/code-reference-store.js"
@@ -15,7 +16,7 @@ const coordinates = CodeCoordinates.make({
   id: "7"
 })
 
-it.layer(NodeServices.layer)("private Code references", (it) => {
+it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("private Code references", (it) => {
   it.effect("keeps references stable on restart and distinguishes accounts", () =>
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem
@@ -45,8 +46,8 @@ it.layer(NodeServices.layer)("private Code references", (it) => {
       const path = yield* Path.Path
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "code-reference-missing-" })
       const store = yield* makeCodeReferences(path.join(directory, "references.sqlite"))
-      const cryptoService = yield* Crypto.Crypto
-      const unknown = yield* cryptoService.randomUUIDv4
+      const secureRandom = yield* SecureRandom.SecureRandom
+      const unknown = yield* secureRandom.uuidV4()
       expect(yield* store.resolve(unknown)).toBeNull()
       const actual = yield* store.reference(coordinates)
       const tampered = actual.slice(0, -1) + (actual.endsWith("a") ? "b" : "a")

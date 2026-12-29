@@ -1,5 +1,5 @@
 /** Isolated application over real engine logic and fake providers. Controls never encode API replies. */
-import { NodeFileSystem, NodeHttpServer, NodePath, NodeRuntime, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeFileSystem, NodeHttpServer, NodePath, NodeRuntime, NodeServices } from "@effect/platform-node"
 import * as OwnerSession from "@knpkv/browser-pairing/owner-session"
 import { ReconcileService } from "@knpkv/jira-clockify"
 import { FAKE_HOME, makeFakeHeadless } from "@knpkv/jira-clockify/testing.js"
@@ -168,8 +168,8 @@ const makeFixture = Effect.fn("BrowserFixture.make")(function*(
   ).pipe(
     Layer.provideMerge(Layer.succeed(OwnerSession.OwnerSession, security)),
     Layer.provide(Etag.layer),
-    Layer.provide(HttpPlatform.layer.pipe(Layer.provide(NodeServices.layer))),
-    Layer.provideMerge(NodeServices.layer)
+    Layer.provide(HttpPlatform.layer.pipe(Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)))),
+    Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
   )
   const web = HttpRouter.toWebHandler(app, { disableLogger: true })
   // A fixture that cannot serve the built client fails here, not as a Playwright webServer timeout.
@@ -304,4 +304,4 @@ const run = Effect.gen(function*() {
   )
 })
 
-NodeRuntime.runMain(run.pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+NodeRuntime.runMain(run.pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))

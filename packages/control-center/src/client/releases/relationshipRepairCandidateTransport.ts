@@ -1,5 +1,4 @@
-import * as BrowserCrypto from "@effect/platform-browser/BrowserCrypto"
-import * as Crypto from "effect/Crypto"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as Schema from "effect/Schema"
@@ -19,8 +18,8 @@ import { makeAuthenticatedMutationClient } from "../authenticatedMutationClient.
 
 /** Generate one canonical proposal identity at the browser mutation boundary. */
 export const makeRelationshipRepairProposalId = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
-  const uuid = yield* cryptoService.randomUUIDv7
+  const secureRandom = yield* SecureRandom.SecureRandom
+  const uuid = yield* secureRandom.uuidV7()
   return yield* Schema.decodeUnknownEffect(RelationshipRepairProposalIdSchema)(uuid)
 })
 
@@ -90,5 +89,6 @@ export const browserRelationshipRepairCandidateTransport: RelationshipRepairCand
       }).pipe(Effect.provide(FetchHttpClient.layer)),
       { signal }
     ),
-  makeProposalId: () => Effect.runPromise(makeRelationshipRepairProposalId.pipe(Effect.provide(BrowserCrypto.layer)))
+  makeProposalId: () =>
+    Effect.runPromise(makeRelationshipRepairProposalId.pipe(Effect.provide(SecureRandom.layerWebCrypto)))
 }

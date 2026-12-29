@@ -1,5 +1,5 @@
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import type { Success } from "effect/Effect"
@@ -138,10 +138,10 @@ const decodeRoleAssignmentRecord = Effect.fn("PeopleRepository.decodeRoleAssignm
 })
 
 const makePeopleRepository = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const database = yield* Database
   const quarantine = yield* QuarantineRepository
-  const quarantineRow = makePersistedRowQuarantine(cryptoService, quarantine)
+  const quarantineRow = makePersistedRowQuarantine(digestService, quarantine)
   const sql = database.sql
 
   const digestPersistedText = Effect.fn("PeopleRepository.digestPersistedText")(function*(value: string) {
@@ -150,9 +150,7 @@ const makePeopleRepository = Effect.gen(function*() {
     ).pipe(
       Effect.mapError(() => new PersistenceOperationError({ operation: "people.avatar-encode" }))
     )
-    const digest = yield* cryptoService.digest("SHA-256", bytes).pipe(
-      Effect.mapError(() => new PersistenceOperationError({ operation: "people.avatar-digest" }))
-    )
+    const digest = yield* digestService.digest(Digest.sha256, bytes)
     return ContentBlobDigest.make(Hex.encode(digest))
   })
 

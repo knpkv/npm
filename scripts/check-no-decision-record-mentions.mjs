@@ -35,6 +35,8 @@ const program = Effect.gen(function* () {
         "--",
         ".",
         ":(exclude,glob)**/docs/adr/**",
+        // Vendored upstream source, where a minified variable can spell the same three letters.
+        ":(exclude,glob)repos/effect/**",
         // This check has to name the directory it exempts.
         ":(exclude)scripts/check-no-decision-record-mentions.mjs"
       ],

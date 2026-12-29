@@ -22,6 +22,7 @@ const fakeSpawner = (
     return Effect.succeed(ChildProcessSpawner.makeHandle({
       all,
       exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(options.exitCode ?? 0)),
+      exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(options.exitCode ?? 0) }),
       getInputFd: () => Sink.drain,
       getOutputFd: () => Stream.empty,
       isRunning: Effect.succeed(false),

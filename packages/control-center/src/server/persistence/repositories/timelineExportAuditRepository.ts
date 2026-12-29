@@ -1,5 +1,5 @@
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import type { Success } from "effect/Effect"
@@ -41,7 +41,7 @@ export const RecordTimelineExportAuditInput = Schema.Struct({
 export type RecordTimelineExportAuditInput = typeof RecordTimelineExportAuditInput.Type
 
 const makeTimelineExportAuditRepository = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const { sql } = yield* Database
 
   return {
@@ -49,7 +49,7 @@ const makeTimelineExportAuditRepository = Effect.gen(function*() {
       const audit = yield* Schema.decodeUnknownEffect(Schema.toType(RecordTimelineExportAuditInput))(input).pipe(
         Effect.mapError(() => new TimelineExportAuditInputError())
       )
-      const exportAuditId = yield* cryptoService.randomUUIDv7
+      const exportAuditId = yield* secureRandom.uuidV7()
       const recordedAt = yield* DateTime.now
       yield* sql`INSERT INTO timeline_export_audits (
         workspace_id, export_audit_id, schema_version, person_id, session_id,

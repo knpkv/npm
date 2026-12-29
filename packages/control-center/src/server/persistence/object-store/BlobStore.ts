@@ -1,4 +1,5 @@
-import { Context, Crypto, Effect, FileSystem, Layer, Path, Result, Schema } from "effect"
+import { Context, Effect, FileSystem, Layer, Path, Result, Schema } from "effect"
+import { Digest, SecureRandom } from "effect/crypto"
 
 import { WorkspaceId } from "../../../domain/identifiers.js"
 import { BlobRoot } from "../PersistenceConfig.js"
@@ -91,8 +92,11 @@ export class BlobStore extends Context.Service<BlobStore, BlobStoreService>()(
 ) {
   static readonly layer = (
     options: BlobStoreOptions
-  ): Layer.Layer<BlobStore, BlobStoreError, Crypto.Crypto | FileSystem.FileSystem | Path.Path> =>
-    Layer.effect(BlobStore, makeBlobStore(options))
+  ): Layer.Layer<
+    BlobStore,
+    BlobStoreError,
+    Digest.Digest | SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path
+  > => Layer.effect(BlobStore, makeBlobStore(options))
 }
 
 const decodeInput = <S extends Schema.ConstraintDecoder<unknown>, UnparsedInput>(
@@ -113,11 +117,12 @@ export const makeBlobStore: (
 ) => Effect.Effect<
   BlobStore["Service"],
   BlobStoreError,
-  Crypto.Crypto | FileSystem.FileSystem | Path.Path
+  Digest.Digest | SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path
 > = Effect.fn("BlobStore.make")(function*(options: BlobStoreOptions) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const maximumBlobBytes = yield* decodeInput(
     "configure maximumBlobBytes",
     PositiveSafeInteger,
@@ -215,9 +220,7 @@ export const makeBlobStore: (
     candidate === canonicalRoot || candidate.startsWith(`${canonicalRoot}${path.sep}`)
 
   const digestBytes = Effect.fn("BlobStore.digestBytes")(function*(bytes: Uint8Array) {
-    const digest = yield* cryptoService.digest("SHA-256", bytes).pipe(
-      Effect.mapError((cause) => blobStoreIoError("digest", cause))
-    )
+    const digest = yield* digestService.digest(Digest.sha256, bytes)
     const encoded = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")
 
     return yield* decodeInput("digest", BlobDigest, encoded)
@@ -405,7 +408,7 @@ export const makeBlobStore: (
     }
   })
 
-  const publish = makeBlobPublisher(fs, path, cryptoService)
+  const publish = makeBlobPublisher(fs, path, secureRandom)
 
   const put = Effect.fn("BlobStore.put")(function*(
     workspaceId: WorkspaceId,

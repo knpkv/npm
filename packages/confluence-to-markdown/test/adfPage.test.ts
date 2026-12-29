@@ -71,6 +71,7 @@ const CaptureTerminalLayer = (stdout: Ref.Ref<string>) =>
     Terminal.make({
       columns: Effect.succeed(80),
       rows: Effect.succeed(24),
+      size: Effect.die("size should not be called"),
       readInput: Effect.die("readInput should not be called"),
       readLine: Effect.die("readLine should not be called"),
       display: (text) => Ref.update(stdout, (output) => output + text)

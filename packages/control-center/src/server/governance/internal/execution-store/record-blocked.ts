@@ -1,5 +1,6 @@
 import * as Clock from "effect/Clock"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
@@ -39,7 +40,8 @@ const blockedSummary = (reasons: ReadonlyArray<string>): string => {
 /** Consume one exact preparation and record that provider preflight denied dispatch. */
 export const makeGovernedActionExecutionRecordBlocked = Effect.gen(function*() {
   const clock = yield* Clock.Clock
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const transaction = yield* makeGovernedActionTransaction
   const writer = yield* makeGovernedActionTransactionWrite
   const preparations = yield* makeGovernedActionExecutionPreparationReader
@@ -48,7 +50,7 @@ export const makeGovernedActionExecutionRecordBlocked = Effect.gen(function*() {
     "GovernedActionExecutionRecordBlocked.recordBlocked"
   )(function*(input) {
     const preparationDigest = yield* digestGovernedActionPreparationToken(input.preparationToken).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError(storeFailure)
     )
     return yield* transaction.transact(
@@ -92,8 +94,8 @@ export const makeGovernedActionExecutionRecordBlocked = Effect.gen(function*() {
           DateTime.Order(input.observedAt, record.authorization.expiresAt) >= 0 ||
           DateTime.Order(input.observedAt, record.envelope.proposalExpiresAt) >= 0
         ) {
-          const transitionId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(GovernedActionTransitionId.make))
-          const auditEventId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(DomainEventId.make))
+          const transitionId = yield* secureRandom.uuidV7().pipe(Effect.map(GovernedActionTransitionId.make))
+          const auditEventId = yield* secureRandom.uuidV7().pipe(Effect.map(DomainEventId.make))
           const expired = yield* Schema.decodeUnknownEffect(Schema.toType(GovernedActionCommitInput))({
             envelope: record.envelope,
             expectedHeadTransitionId: record.headTransition.transitionId,
@@ -116,8 +118,8 @@ export const makeGovernedActionExecutionRecordBlocked = Effect.gen(function*() {
           return record.head.state
         }
 
-        const transitionId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(GovernedActionTransitionId.make))
-        const auditEventId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(DomainEventId.make))
+        const transitionId = yield* secureRandom.uuidV7().pipe(Effect.map(GovernedActionTransitionId.make))
+        const auditEventId = yield* secureRandom.uuidV7().pipe(Effect.map(DomainEventId.make))
         const denied = yield* Schema.decodeUnknownEffect(Schema.toType(GovernedActionCommitInput))({
           envelope: record.envelope,
           expectedHeadTransitionId: record.headTransition.transitionId,

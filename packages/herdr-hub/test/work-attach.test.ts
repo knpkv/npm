@@ -1,9 +1,9 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import type { TerminalConnector } from "@knpkv/herdr-connect"
 import { type HostConfiguration, type HostOperations, JobStore, makeFleetService } from "@knpkv/herdr-fleet"
 import { makeWorkService, type WorkGoalCheckpoint, type WorkPullRequestAttach, WorkStore } from "@knpkv/herdr-work"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 import { build } from "esbuild"
 import { spawn } from "node:child_process"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
@@ -136,7 +136,7 @@ const runCli = (
   })
 
 describe("work attach-pr transport", () => {
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     it.effect("validates narrow input and uses the same listener targeting as work record", () =>
       Effect.gen(function*() {
         const local = { ...config("/state"), port: 4778 }

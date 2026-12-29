@@ -1,8 +1,8 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { BrowserOpener } from "@knpkv/browser-pairing/launch"
 import { AppId, type AppManifest, type AppState, type InstalledApp } from "@knpkv/hub-app"
-import { Console, Duration, Effect, type Exit, FileSystem, Option, Schema } from "effect"
+import { Console, Duration, Effect, type Exit, FileSystem, Layer, Option, Schema } from "effect"
 import { Command } from "effect/cli"
 import { tmpdir } from "node:os"
 import {
@@ -135,7 +135,7 @@ describe("apps CLI", () => {
     ])
   })
 
-  it.layer(NodeServices.layer, { excludeTestServices: true })((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer), { excludeTestServices: true })((it) => {
     // A script can't widen trust: only a person at a terminal can.
     it.effect("refuses trust add without a terminal and records it with one", () =>
       Effect.gen(function*() {

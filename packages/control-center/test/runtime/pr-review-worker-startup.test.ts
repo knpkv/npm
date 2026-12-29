@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { AgentSessionRef } from "@knpkv/ai-runtime"
@@ -148,7 +149,7 @@ describe("PR review worker startup", () => {
       assert.strictEqual(running.workspaceId, WORKSPACE_ID)
       assert.strictEqual(observedWorkspaceId, WORKSPACE_ID)
       assert.strictEqual(reconciledWorkspaceId, WORKSPACE_ID)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("fails before polling when stale-sandbox reconciliation is unavailable", () =>
     Effect.gen(function*() {
@@ -186,7 +187,7 @@ describe("PR review worker startup", () => {
 
       assert.isTrue(Result.isFailure(result))
       assert.isFalse(yield* Ref.get(started))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("fails before polling when a successful reconciliation cannot be audited", () =>
     Effect.gen(function*() {
@@ -218,5 +219,5 @@ describe("PR review worker startup", () => {
 
       assert.isTrue(Result.isFailure(result))
       assert.isFalse(yield* Ref.get(started))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 })

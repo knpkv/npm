@@ -23,7 +23,10 @@ layer(NodeServices.layer)("host server bundle", (it) => {
           format: "esm",
           outfile,
           logLevel: "silent",
-          banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" }
+          banner: {
+            js:
+              "import { createRequire as bannerRequire } from 'node:module'; const require = bannerRequire(import.meta.url);"
+          }
         })
       )
       const loaded: unknown = yield* Effect.promise(() => import(outfile))

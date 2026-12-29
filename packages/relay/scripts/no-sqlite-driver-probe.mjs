@@ -5,7 +5,7 @@
  *
  * Usage: node scripts/no-sqlite-driver-probe.mjs <bundle> <directory>
  */
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { Effect, Layer } from "effect"
 import console from "node:console"
 import { registerHooks } from "node:module"
@@ -37,7 +37,7 @@ const options = {
 }
 
 const failure = await Effect.runPromise(
-  Effect.scoped(make(options)).pipe(Effect.flip, Effect.provide(NodeServices.layer))
+  Effect.scoped(make(options)).pipe(Effect.flip, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
 )
 if (failure._tag !== "RelayStoreFailed" || !failure.message.includes(sentinel)) {
   console.error(`expected RelayStoreFailed naming the node:sqlite failure, got ${failure._tag}: ${failure.message}`)

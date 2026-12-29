@@ -57,9 +57,9 @@
     "lint": "eslint \"{src,test}/**/*.{ts,tsx}\""
   },
   "dependencies": {
-    "@effect/atom-react": "4.0.0",
-    "@effect/platform-node": "4.0.0",
-    "@effect/platform-node-shared": "4.0.0",
+    "@effect/atom-react": "4.2.2",
+    "@effect/platform-node": "4.2.2",
+    "@effect/platform-node-shared": "4.2.2",
     "@knpkv/agent-skills": "workspace:^",
     "@knpkv/ai-claude": "workspace:^",
     "@knpkv/ai-codex": "workspace:^",
@@ -70,11 +70,11 @@
     "@knpkv/jira-cli": "workspace:^",
     "@opentui/core": "0.5.14",
     "@opentui/react": "0.5.14",
-    "effect": "4.0.0",
+    "effect": "4.2.2",
     "react": "^19.3.0"
   },
   "devDependencies": {
-    "@effect/vitest": "4.0.0",
+    "@effect/vitest": "4.2.2",
     "@types/node": "catalog:",
     "@types/react": "^19.3.0",
     "tsx": "^4.23.15",

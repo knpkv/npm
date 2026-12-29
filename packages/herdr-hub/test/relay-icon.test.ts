@@ -1,6 +1,7 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
-import { Crypto, Effect, FileSystem, Path, Schema } from "effect"
+import { Effect, FileSystem, Layer, Path, Schema } from "effect"
+import { Digest } from "effect/crypto"
 import { relayChefArt } from "../src/internal/relay-chef-art.js"
 import { fullBleedChefTile, relayIconAssets, relayIconSvg } from "../src/relay-icon.js"
 
@@ -17,14 +18,14 @@ const hex = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toSt
 const icons = Effect.gen(function*() {
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const hashing = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const directory = path.join(import.meta.dirname, "..", "icons")
   return {
     read: (file: string) => fileSystem.readFile(path.join(directory, file)),
     recorded: yield* Schema.decodeUnknownEffect(IconRecords)(
       yield* fileSystem.readFileString(path.join(directory, "icons.json"))
     ),
-    sha256: (bytes: Uint8Array) => hashing.digest("SHA-256", bytes).pipe(Effect.map(hex))
+    sha256: (bytes: Uint8Array) => digestService.digest(Digest.sha256, bytes).pipe(Effect.map(hex))
   }
 })
 
@@ -92,7 +93,7 @@ const pngCornerAlpha = async (bytes: Uint8Array): Promise<ReadonlyArray<number>>
 
 // The PNGs are committed because CI can't rasterise. These fail when the SVG they come from changes
 // (the approved Chef or icon layout) or when a PNG is replaced by hand: re-run `pnpm render:icons`.
-it.layer(NodeServices.layer)("Relay app icons", (it) => {
+it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("Relay app icons", (it) => {
   it.effect("records exactly the icons the hub serves", () =>
     Effect.gen(function*() {
       const { recorded } = yield* icons

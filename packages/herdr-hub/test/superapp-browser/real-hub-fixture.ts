@@ -2,7 +2,7 @@
  * The real hub on its Tailscale listener over TLS, with one job waiting for approval and one agent; only
  * Tailscale is a script.
  */
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import {
   AgentInventory,
   type HostConfiguration,
@@ -11,7 +11,7 @@ import {
   makeFleetService
 } from "@knpkv/herdr-fleet"
 import { test as base, type TestInfo } from "@playwright/test"
-import { Effect, FileSystem, ManagedRuntime, Schema } from "effect"
+import { Effect, FileSystem, Layer, ManagedRuntime, Schema } from "effect"
 import { playwrightPort } from "../../../../playwright-ports.js"
 import { startHttpServer } from "../../src/http.js"
 import { loadUiAssets } from "../../src/internal/ui-assets.js"
@@ -117,7 +117,7 @@ esac
 export const test = base.extend<{ hub: RealHub }>({
   hub: async ({ browserName }, use, info) => {
     if (browserName !== "chromium") throw new RealHubFixtureError({ reason: "the real hub runs in Chromium" })
-    const runtime = ManagedRuntime.make(NodeServices.layer)
+    const runtime = ManagedRuntime.make(Layer.merge(NodeServices.layer, NodeCrypto.layer))
     try {
       await runtime.runPromise(Effect.scoped(serveHub(info, use)))
     } finally {

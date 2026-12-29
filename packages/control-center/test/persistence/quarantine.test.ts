@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Layer, Result, Schema } from "effect"
@@ -27,6 +28,7 @@ import { PeopleRepository } from "../../src/server/persistence/repositories/peop
 import { QuarantineRepository } from "../../src/server/persistence/repositories/quarantineRepository.js"
 import { ReleaseRepository } from "../../src/server/persistence/repositories/releaseRepository.js"
 import { WorkspaceRepository } from "../../src/server/persistence/repositories/workspaceRepository.js"
+import { readStoredDigests } from "./fixtures.js"
 
 const WORKSPACE_ID = Schema.decodeSync(WorkspaceId)("01890f6f-6d6a-7cc0-98d2-000000000011")
 const RELEASE_ID = Schema.decodeSync(ReleaseId)("01890f6f-6d6a-7cc0-98d2-000000000012")
@@ -121,7 +123,7 @@ const withReleaseRepositories = <Success, Failure>(
     return yield* use.pipe(
       Effect.provide(Layer.mergeAll(foundation, peopleLayer, releaseLayer, workspaceLayer))
     )
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 describe("quarantine", () => {
   it.effect("deduplicates repeated diagnostics and keeps order-independent observation bounds", () =>
@@ -226,6 +228,15 @@ describe("quarantine", () => {
         assert.strictEqual(records[0]?.diagnosticCode, "snapshot-digest-mismatch")
         assert.notStrictEqual(records[0]?.payloadDigest, stored[0]?.snapshotDigest)
         assert.notInclude(JSON.stringify(records), secretCanary)
+        assert.deepStrictEqual(yield* readStoredDigests, {
+          "quarantined_records.payload_digest": [
+            "65d0f66c0a79ed08f665e632a5c8bcd4761b09ccf6035acc720a6c460c0a253e"
+          ],
+          "release_revisions.snapshot_digest": [
+            "0254618ba2c6740598ec0f2be4c3e2dc58828d50d1d426c935aa4cd61e0ab98b",
+            "9d9f8fa8ca10fa455ea10cc498177569597d99411e4eb30ecdeb410063cdef35"
+          ]
+        })
       })
     ))
 

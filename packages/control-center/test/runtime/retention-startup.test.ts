@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { DateTime, Deferred, Effect, Layer } from "effect"
@@ -73,7 +74,7 @@ describe("retention startup", () => {
         Effect.scoped
       )
     }).pipe(
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -175,7 +176,7 @@ describe("retention startup", () => {
         Effect.scoped
       )
     }).pipe(
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -265,7 +266,7 @@ describe("retention startup", () => {
         Effect.scoped
       )
     }).pipe(
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 })

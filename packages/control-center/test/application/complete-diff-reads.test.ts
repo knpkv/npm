@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import { assert, describe, it } from "@effect/vitest"
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import { Base64 } from "effect/encoding"
 import * as Option from "effect/Option"
@@ -91,11 +91,11 @@ const makeReads = (
     }),
   persistence?: DiffContentCachePersistence
 ) =>
-  Crypto.Crypto.pipe(
-    Effect.map((cryptoService) =>
+  Digest.Digest.pipe(
+    Effect.map((digestService) =>
       makeCompleteDiffReads(
         mapFor(connection),
-        cryptoService,
+        digestService,
         (scope) => lookup(scope.revision),
         persistence
       )

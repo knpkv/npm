@@ -1,6 +1,6 @@
 /** Governed, revision-guarded Confluence page publication. @internal */
 import type { MarkdownConverter } from "@knpkv/confluence-to-markdown"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
@@ -121,7 +121,7 @@ type CreatePageActionPayload = typeof CreatePageActionPayload.Type
 interface GovernedActionsInput {
   readonly client: ConfluencePageClientContract
   readonly converter: MarkdownConverter["Service"]
-  readonly cryptoService: Crypto.Crypto
+  readonly digestService: Digest.Digest["Service"]
   readonly siteId: string
   readonly spaceId: string
   readonly cachedUser?: {
@@ -283,7 +283,7 @@ const proposeCreatePage = Effect.fn("ConfluenceGovernedActions.proposeCreatePage
     )
   )
   const payloadDigest = yield* digestGovernedActionPayload(payload).pipe(
-    Effect.provideService(Crypto.Crypto, input.cryptoService),
+    Effect.provideService(Digest.Digest, input.digestService),
     Effect.mapError(() => new PluginOutageFailure({ operation: "confluence-release-page-digest" }))
   )
   const proposedAt = yield* DateTime.now
@@ -558,7 +558,7 @@ export const makeConfluenceGovernedActions = (
       )
     )
     const payloadDigest = yield* digestGovernedActionPayload(payload).pipe(
-      Effect.provideService(Crypto.Crypto, input.cryptoService),
+      Effect.provideService(Digest.Digest, input.digestService),
       Effect.mapError(() => new PluginOutageFailure({ operation: "propose-action" }))
     )
     const proposedAt = yield* DateTime.now
@@ -718,7 +718,7 @@ export const makeConfluenceGovernedActions = (
   ) {
     if (request.proposal.request.actionKind === CREATE_ACTION_KIND) return yield* createPreflight(request)
     const payload = yield* decodeAuthorizedAction(request, input.spaceId).pipe(
-      Effect.provideService(Crypto.Crypto, input.cryptoService)
+      Effect.provideService(Digest.Digest, input.digestService)
     )
     const result = yield* input.client.getPage(payload.pageId).pipe(Effect.result)
     const checkedAt = yield* DateTime.now
@@ -764,7 +764,7 @@ export const makeConfluenceGovernedActions = (
   ): Effect.fn.Return<PluginActionDispatchResultV1, PluginFailure> {
     if (request.proposal.request.actionKind === CREATE_ACTION_KIND) return yield* createExecute(request)
     const payload = yield* decodeAuthorizedAction(request, input.spaceId).pipe(
-      Effect.provideService(Crypto.Crypto, input.cryptoService)
+      Effect.provideService(Digest.Digest, input.digestService)
     )
     const locator = reconciliationKey(payload)
     const marker = versionMarker(request.idempotencyKey, request.payloadDigest, payload.versionMessage)
@@ -864,7 +864,7 @@ export const makeConfluenceGovernedActions = (
     const payload = request.authorizedAction === undefined
       ? null
       : yield* decodeAuthorizedAction(request.authorizedAction, input.spaceId).pipe(
-        Effect.provideService(Crypto.Crypto, input.cryptoService)
+        Effect.provideService(Digest.Digest, input.digestService)
       )
     const locator = request.reconciliationKey === null
       ? payload === null

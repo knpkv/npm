@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { Deferred, Effect, FileSystem, Layer, Path, Schedule } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
@@ -10,7 +10,7 @@ import { makeServer } from "../src/server/Server.js"
 const origin = "http://127.0.0.1:3112"
 
 describe("server startup", () => {
-  it.layer(Layer.merge(NodeServices.layer, Reactivity.layer))((it) => {
+  it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, Reactivity.layer))((it) => {
     it.effect("a server that finds the store locked stops before opening its database", () =>
       Effect.gen(function*() {
         const fs = yield* FileSystem.FileSystem

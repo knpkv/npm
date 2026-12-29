@@ -27,9 +27,11 @@ const run = <A, E>(
   enabledRegions: AwsRegionReader["Service"]["enabledRegions"],
   effect: Effect.Effect<A, E, AwsRegionDiscovery>
 ) =>
-  Effect.flatMap(
-    makeAwsRegionDiscovery().pipe(Effect.provideService(AwsRegionReader, { enabledRegions })),
-    (discovery) => effect.pipe(Effect.provideService(AwsRegionDiscovery, discovery))
+  effect.pipe(
+    Effect.provideServiceEffect(
+      AwsRegionDiscovery,
+      makeAwsRegionDiscovery().pipe(Effect.provideService(AwsRegionReader, { enabledRegions }))
+    )
   )
 
 describe("AWS region discovery", () => {

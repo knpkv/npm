@@ -1,4 +1,4 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import type { Success } from "effect/Effect"
@@ -171,7 +171,7 @@ export const digestPluginRuntimeAuthority = Effect.fn("PluginRuntimeAuthority.di
     readonly generation: number
   }
 ) {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const configuration = input.expected.configuration._tag === "absent"
     ? ["absent"]
     : [
@@ -196,24 +196,20 @@ export const digestPluginRuntimeAuthority = Effect.fn("PluginRuntimeAuthority.di
   ).pipe(
     Effect.mapError(() => new PersistenceOperationError({ operation: "plugin-runtime-authority.encode" }))
   )
-  const digest = yield* cryptoService.digest("SHA-256", bytes).pipe(
-    Effect.mapError(() => new PersistenceOperationError({ operation: "plugin-runtime-authority.digest" }))
-  )
+  const digest = yield* digestService.digest(Digest.sha256, bytes)
   return PluginRuntimeAuthorityToken.make(`sha256:${Hex.encode(digest)}`)
 })
 
 const makePluginRuntimeAuthorityRepository = Effect.gen(function*() {
   const database = yield* Database
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const sql = database.sql
 
   const digestSourceText = Effect.fn("PluginRuntimeAuthority.digestSourceText")(function*(value: string) {
     const bytes = yield* Effect.fromResult(Base64.decode(Base64.encode(value))).pipe(
       Effect.mapError(() => new PersistenceOperationError({ operation: "plugin-runtime-authority.encode-source" }))
     )
-    const digest = yield* cryptoService.digest("SHA-256", bytes).pipe(
-      Effect.mapError(() => new PersistenceOperationError({ operation: "plugin-runtime-authority.digest-source" }))
-    )
+    const digest = yield* digestService.digest(Digest.sha256, bytes)
     return PluginRuntimeSourceDigest.make(Hex.encode(digest))
   })
 
@@ -431,7 +427,7 @@ const makePluginRuntimeAuthorityRepository = Effect.gen(function*() {
       expected: current.expected,
       accountDigest: current.accountDigest,
       generation: current.generation
-    }).pipe(Effect.provideService(Crypto.Crypto, cryptoService))
+    }).pipe(Effect.provideService(Digest.Digest, digestService))
     if (expectedToken !== current.runtimeAuthorityToken) {
       return yield* persistedInvalid({
         scope,
@@ -467,7 +463,7 @@ const makePluginRuntimeAuthorityRepository = Effect.gen(function*() {
           expected: input.expected,
           accountDigest: input.accountDigest,
           generation
-        }).pipe(Effect.provideService(Crypto.Crypto, cryptoService))
+        }).pipe(Effect.provideService(Digest.Digest, digestService))
         const configurationRevision = configuration._tag === "present"
           ? configuration.revision
           : null

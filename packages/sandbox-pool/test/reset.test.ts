@@ -84,14 +84,10 @@ const harness = (
   })
   /** Runs the reset with `log`, or a fresh memory run log. */
   const run = (sandbox = cleaning(), log?: RunLog["Service"]) =>
-    Effect.flatMap(
-      log === undefined ? makeMemoryRunLog : Effect.succeed(log),
-      (runLog) =>
-        resetAccount(contract, sandbox, run1).pipe(
-          Effect.provideService(PoolAccess, access),
-          Effect.provideService(Nuke, nuke),
-          Effect.provideService(RunLog, runLog)
-        )
+    resetAccount(contract, sandbox, run1).pipe(
+      Effect.provideService(PoolAccess, access),
+      Effect.provideService(Nuke, nuke),
+      Effect.provideServiceEffect(RunLog, log === undefined ? makeMemoryRunLog : Effect.succeed(log))
     )
   return { steps, run }
 }

@@ -1,7 +1,8 @@
 /** Server-held evidence for six recent week/scope pairs. Restoring it never reads sessions. */
 import { ConfigService, ReconcileService, SavedEntries, SessionAttributor, WriterGuard } from "@knpkv/jira-clockify"
-import { Cache, Context, Crypto, Effect, FileSystem, Layer, Path, Ref, Semaphore } from "effect"
+import { Cache, Context, Effect, FileSystem, Layer, Path, Ref, Semaphore } from "effect"
 import type { PlatformError } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { ApiError, PlanExpiredError, ProposalRejectedError, RetargetPartialError } from "../shared/contracts.js"
 import type {
   DeleteSavedEntryRequest,
@@ -106,7 +107,7 @@ const browserGuardMessage = (error: WriterGuard.WriterGuardError): string => {
 export const layer = Layer.effect(
   WeekPlans,
   Effect.gen(function*() {
-    const cryptoService = yield* Crypto.Crypto
+    const secureRandom = yield* SecureRandom.SecureRandom
     const config = yield* ConfigService.ConfigService
     const fileSystem = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -183,9 +184,7 @@ export const layer = Layer.effect(
           })
         }
         yield* validateSavedUpdate(plan, expected, request)
-        const nextRevision = yield* cryptoService.randomUUIDv4.pipe(
-          Effect.mapError(() => new ApiError({ message: "Could not create an entry revision. Retry the save." }))
-        )
+        const nextRevision = yield* secureRandom.uuidV4()
         const retargeted = request.ticketKey !== undefined && request.ticketKey !== expected.ticketKey
         if (retargeted && plan.report.writeBlocked?.[expected.source] !== undefined) {
           return yield* new ProposalRejectedError({
@@ -402,7 +401,7 @@ export const layer = Layer.effect(
           ]
         })
       }, mutations.withPermit),
-      nextPlanId: cryptoService.randomUUIDv4
+      nextPlanId: secureRandom.uuidV4()
     })
   })
 )

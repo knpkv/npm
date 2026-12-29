@@ -1,6 +1,6 @@
 /** Production Clockify integration with bounded time-entry reads and governed actions. */
 import { ClockifyApiClient } from "@knpkv/clockify-api-client"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import type * as Layer from "effect/Layer"
@@ -69,7 +69,7 @@ export type ClockifyReadPluginConfiguration = typeof ClockifyReadPluginConfigura
 /** Negotiated production runtime and its scoped plugin layer. */
 export interface ClockifyReadPluginRuntime {
   readonly definition: PluginDefinitionV1
-  readonly layer: Layer.Layer<PluginDefinitionServices, PluginFailure, Crypto.Crypto>
+  readonly layer: Layer.Layer<PluginDefinitionServices, PluginFailure, Digest.Digest>
 }
 
 /** Configuration fields shared by every published Clockify descriptor generation. */
@@ -403,7 +403,7 @@ const streamSyncPages = (options: {
   readonly syncScopeDigest: string
   readonly startPage: number
   readonly workspaceUsers: ReadonlyArray<(typeof ClockifyWorkspaceUsers.Type)[number]>
-}): Stream.Stream<typeof PluginSyncPageV1.Type, PluginFailure, Crypto.Crypto> =>
+}): Stream.Stream<typeof PluginSyncPageV1.Type, PluginFailure, Digest.Digest> =>
   Stream.paginate(
     options.startPage,
     Effect.fn("ClockifyReadPlugin.streamSyncPages")(function*(page) {
@@ -483,7 +483,7 @@ const readTimeEntry = Effect.fn("ClockifyReadPlugin.readTimeEntry")(function*(
   configuration: ClockifyReadPluginConfiguration,
   userIds: ReadonlyArray<string>,
   request: ReadPluginEntityRequestV1
-): Effect.fn.Return<ReadPluginEntityResultV1, PluginFailure, Crypto.Crypto> {
+): Effect.fn.Return<ReadPluginEntityResultV1, PluginFailure, Digest.Digest> {
   if (request.entityType !== "clockify.time-entry") {
     return yield* unsupported("entity.read")
   }
@@ -528,12 +528,12 @@ const makeRuntime = <UnparsedInput>(
             diagnosticCode: "clockify-sync-page-capacity-exceeded"
           })
         }
-        const cryptoService = yield* Crypto.Crypto
+        const digestService = yield* Digest.Digest
         const governedActions = makeClockifyGovernedActions({
           provider,
           configuration: decoded,
           userIds,
-          cryptoService
+          digestService
         })
         const syncScopeDigest = yield* digestClockifySyncScope({
           maximumPages: decoded.maximumPages,
@@ -586,14 +586,14 @@ const makeRuntime = <UnparsedInput>(
                     syncScopeDigest,
                     startPage,
                     workspaceUsers
-                  }).pipe(Stream.provideService(Crypto.Crypto, cryptoService))
+                  }).pipe(Stream.provideService(Digest.Digest, digestService))
                 )
               )
             )
           },
           readEntity: (request) =>
             readTimeEntry(provider, decoded, userIds, request).pipe(
-              Effect.provideService(Crypto.Crypto, cryptoService)
+              Effect.provideService(Digest.Digest, digestService)
             ),
           diff: Option.none(),
           proposeAction: governedActions.proposeAction

@@ -1,6 +1,7 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, it } from "@effect/vitest"
-import { Crypto, Deferred, Effect, Fiber, Ref, Schema } from "effect"
+import { Deferred, Effect, Fiber, Layer, Ref, Schema } from "effect"
+import { Digest } from "effect/crypto"
 import { TestClock } from "effect/testing"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -18,14 +19,14 @@ import {
   WorkStore
 } from "../src/index.js"
 
-const openStoreWith = (configureCrypto: (base: Crypto.Crypto) => Crypto.Crypto) =>
+const openStoreWith = (configureDigest: (base: Digest.Digest["Service"]) => Digest.Digest["Service"]) =>
   Effect.gen(function*() {
     yield* TestClock.setTime(100_000)
     const root = mkdtempSync(join(tmpdir(), "herdr-plan-reconcile-"))
     yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(root, { force: true, recursive: true })))
-    const cryptoService = configureCrypto(yield* Crypto.Crypto)
+    const digestService = configureDigest(yield* Digest.Digest)
     const store = yield* Effect.acquireRelease(
-      WorkStore.open(join(root, "work.sqlite")).pipe(Effect.provideService(Crypto.Crypto, cryptoService)),
+      WorkStore.open(join(root, "work.sqlite")).pipe(Effect.provideService(Digest.Digest, digestService)),
       (opened) => Effect.sync(() => opened.close())
     )
     return { store, work: yield* makeWorkService(store) }
@@ -88,7 +89,7 @@ const Scenario = Schema.Array(
   })
 ).check(Schema.isMinLength(1), Schema.isMaxLength(5))
 
-it.layer(NodeServices.layer)("planReconcile", (it) => {
+it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("planReconcile", (it) => {
   it.effect("plans a merged pull request's goal as would-complete, from the fact and goal event it read, writing nothing", () =>
     Effect.scoped(Effect.gen(function*() {
       const { store, work } = yield* openStore

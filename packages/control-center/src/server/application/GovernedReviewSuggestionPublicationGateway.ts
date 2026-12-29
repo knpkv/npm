@@ -1,6 +1,7 @@
 /** Governed-action adapter for human-confirmed CodeCommit review comments. @module */
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -121,7 +122,8 @@ export const reviewSuggestionPublicationLocation = (
     }
 
 const makeGateway = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const connections = yield* PluginConnectionMap
   const persistence = yield* Persistence
   const proposalAuthority = yield* GovernedActionProposalAuthority
@@ -340,13 +342,13 @@ const makeGateway = Effect.gen(function*() {
       expectedHeadTransitionId: GovernedActionTransitionId
     ) {
       const authorizedAt = yield* DateTime.now
-      const authorizationId = yield* cryptoService.randomUUIDv7.pipe(
+      const authorizationId = yield* secureRandom.uuidV7().pipe(
         Effect.map(GovernedActionAuthorizationId.make)
       )
-      const authorizationTransitionId = yield* cryptoService.randomUUIDv7.pipe(
+      const authorizationTransitionId = yield* secureRandom.uuidV7().pipe(
         Effect.map(GovernedActionTransitionId.make)
       )
-      const authorizationAuditId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(DomainEventId.make))
+      const authorizationAuditId = yield* secureRandom.uuidV7().pipe(Effect.map(DomainEventId.make))
       const sessionExpiresAt = DateTime.min(
         authorizedSession.idleExpiresAt,
         authorizedSession.absoluteExpiresAt
@@ -469,14 +471,14 @@ const makeGateway = Effect.gen(function*() {
       return yield* advanceAndRead(envelope.actionId)
     }
 
-    const actionId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(GovernedActionId.make))
-    const proposalTransitionId = yield* cryptoService.randomUUIDv7.pipe(
+    const actionId = yield* secureRandom.uuidV7().pipe(Effect.map(GovernedActionId.make))
+    const proposalTransitionId = yield* secureRandom.uuidV7().pipe(
       Effect.map(GovernedActionTransitionId.make)
     )
-    const proposalAuditId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(DomainEventId.make))
+    const proposalAuditId = yield* secureRandom.uuidV7().pipe(Effect.map(DomainEventId.make))
     const evidence: GovernedActionEvidenceSet = []
     const evidenceSetDigest = yield* digestGovernedActionEvidenceSet(evidence).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService)
+      Effect.provideService(Digest.Digest, digestService)
     )
     const policy = yield* policies.current.pipe(mapFailure)
     const proposalExpiresAt = DateTime.addDuration(
@@ -518,7 +520,7 @@ const makeGateway = Effect.gen(function*() {
       correlationId: null
     })
     const envelope = (yield* makeGovernedActionEnvelope(material).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService)
+      Effect.provideService(Digest.Digest, digestService)
     )).envelope
     const proposalCommit = GovernedActionCommitInput.make({
       envelope,

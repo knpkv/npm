@@ -1,4 +1,4 @@
-import { NodeHttpClient, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node"
 import type {
   Conflict,
   ConnectPeerError,
@@ -105,7 +105,6 @@ import {
   Cause,
   Clock,
   Context,
-  Crypto,
   Deferred,
   Duration,
   Effect,
@@ -124,6 +123,8 @@ import {
   Stream
 } from "effect"
 import type { Redacted } from "effect"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as Path from "effect/Path"
@@ -437,7 +438,7 @@ export type HttpServerOptions = HttpSandboxPoolOptions & {
     readonly nodeArgs?: ReadonlyArray<string>
   }
   /** Additional product layers join the shared registry at startup; handlers close their requirements. */
-  readonly modules?: ReadonlyArray<ServerModule<unknown, HttpClient.HttpClient | Tailscale | Crypto.Crypto>>
+  readonly modules?: ReadonlyArray<ServerModule<unknown, HttpClient.HttpClient | Tailscale | Digest.Digest>>
   readonly lanWork?: LanWorkListenerOptions
   /** Mounts Relay at `/v1/relay/*` on the canonical listener. */
   readonly relay?: HubRelayOptions
@@ -2023,6 +2024,7 @@ export const startHttpServer = async (
   const httpRuntime = ManagedRuntime.make(
     Layer.mergeAll(
       NodeServices.layer,
+      NodeCrypto.layer,
       NodeHttpClient.layerNodeHttp,
       configuredTailscale
     )
@@ -2044,7 +2046,7 @@ export const startHttpServer = async (
   let acceptingRequests = false
   let closed = false
   const runRequest = <A, E>(
-    effect: Effect.Effect<A, E, HttpClient.HttpClient | Tailscale | Crypto.Crypto>
+    effect: Effect.Effect<A, E, HttpClient.HttpClient | Tailscale | Digest.Digest | SecureRandom.SecureRandom>
   ): Promise<A> => {
     const controller = new AbortController()
     activeRequestControllers.add(controller)
@@ -2117,7 +2119,15 @@ export const startHttpServer = async (
     const moduleScope = await httpRuntime.runPromise(Scope.make())
     finalizers.unshift(() => httpRuntime.runPromise(Scope.close(moduleScope, Exit.void)))
     const modules: ReadonlyArray<
-      ServerModule<unknown, HttpClient.HttpClient | Tailscale | Crypto.Crypto | FileSystem.FileSystem | Path.Path>
+      ServerModule<
+        unknown,
+        | HttpClient.HttpClient
+        | Tailscale
+        | Digest.Digest
+        | SecureRandom.SecureRandom
+        | FileSystem.FileSystem
+        | Path.Path
+      >
     > = [
       { descriptor: connectModule, handlers: Layer.succeed(ModuleServer.ModuleHandlers, { routes: [] }) },
       { descriptor: resourcesModule, handlers: Layer.succeed(ModuleServer.ModuleHandlers, { routes: [] }) },
@@ -2305,7 +2315,8 @@ export const startHttpServer = async (
       ApprovalAppStore.open(statePath)
     )
     finalizers.unshift(() => Promise.resolve().then(() => approvalStore.close()))
-    const cryptoService = await httpRuntime.runPromise(Crypto.Crypto)
+    const digestService = await httpRuntime.runPromise(Digest.Digest)
+    const secureRandom = await httpRuntime.runPromise(SecureRandom.SecureRandom)
     const activityStore = await httpRuntime.runPromise(
       AgentActivityStore.open(statePath)
     )
@@ -2509,7 +2520,7 @@ export const startHttpServer = async (
                 const peers = yield* fleetPeers(config)
                 return yield* fleetConnectAgents(
                   localConnectAgents(config, service, activityStore, relationshipStore, observedAt, hueEnrichment).pipe(
-                    Effect.provideService(Crypto.Crypto, cryptoService)
+                    Effect.provideService(Digest.Digest, digestService)
                   ),
                   peers.map(connectPeerTarget),
                   { store: archiveStore, observedAt, posts: postStore }
@@ -2738,16 +2749,7 @@ export const startHttpServer = async (
         const existingMutation = approvalProofMutationsByRequest.get(request)
         let session = existingMutation?.session ?? approvalProofSessionFor(request, observedAt)
         if (session === undefined) {
-          const token = yield* cryptoService.randomUUIDv4.pipe(
-            Effect.mapError(
-              (cause) =>
-                new FleetOperationError({
-                  cause,
-                  detail: "could not issue approval proof",
-                  operation: "approval.proof"
-                })
-            )
-          )
+          const token = yield* secureRandom.uuidV4()
           const lock = Semaphore.makeUnsafe(1)
           yield* lock.take(1)
           session = {
@@ -3601,44 +3603,49 @@ export const startHttpServer = async (
           }
           // Apps reach the hub on its loopback listener only, with their own token, never a browser session.
           if (
-            await handleAppServicesRoute<HttpClient.HttpClient | Tailscale | Crypto.Crypto>(request, response, url, {
-              listener: mode,
-              registry: appRegistry,
-              grants: appGrants,
-              tokens: appTokens,
-              host: {
-                host: config.host,
-                isHub,
-                hosts: config.machines.map(({ host }) => host)
-              },
-              // The same fleet reads the Connect page makes: every peer's on the hub, this host's elsewhere.
-              fleetRead: (fleetRead) =>
-                answerFleetRead({
-                  limits: isHub ? hubLimits(localLimits, fleetLimitsPeers(config)) : fleetLimits(localLimits, []),
-                  usage: (query) =>
-                    isHub
-                      ? hubUsage(query, localUsage(query), fleetUsagePeers(config))
-                      : fleetUsage(query, localUsage(query), [])
-                }, fleetRead),
-              submitJob: (payload, caller) =>
-                Schema.decodeUnknownEffect(JobPayload)(payload).pipe(
-                  Effect.mapError(() => new AppServiceRefused({ code: "rejected" })),
-                  Effect.flatMap((decoded) =>
-                    service.submit({ payload: decoded }, caller.login, caller.provenance).pipe(
-                      Effect.tap((record) => record.status === "queued" ? enqueueJob(record.id) : Effect.void),
-                      Effect.map((record) => ({ jobId: record.id, status: record.status })),
-                      Effect.mapError((error) =>
-                        new AppServiceRefused({
-                          code: error._tag === "FleetValidationError" ? "rejected" : "unavailable"
-                        })
+            await handleAppServicesRoute<HttpClient.HttpClient | Tailscale | Digest.Digest | SecureRandom.SecureRandom>(
+              request,
+              response,
+              url,
+              {
+                listener: mode,
+                registry: appRegistry,
+                grants: appGrants,
+                tokens: appTokens,
+                host: {
+                  host: config.host,
+                  isHub,
+                  hosts: config.machines.map(({ host }) => host)
+                },
+                // The same fleet reads the Connect page makes: every peer's on the hub, this host's elsewhere.
+                fleetRead: (fleetRead) =>
+                  answerFleetRead({
+                    limits: isHub ? hubLimits(localLimits, fleetLimitsPeers(config)) : fleetLimits(localLimits, []),
+                    usage: (query) =>
+                      isHub
+                        ? hubUsage(query, localUsage(query), fleetUsagePeers(config))
+                        : fleetUsage(query, localUsage(query), [])
+                  }, fleetRead),
+                submitJob: (payload, caller) =>
+                  Schema.decodeUnknownEffect(JobPayload)(payload).pipe(
+                    Effect.mapError(() => new AppServiceRefused({ code: "rejected" })),
+                    Effect.flatMap((decoded) =>
+                      service.submit({ payload: decoded }, caller.login, caller.provenance).pipe(
+                        Effect.tap((record) => record.status === "queued" ? enqueueJob(record.id) : Effect.void),
+                        Effect.map((record) => ({ jobId: record.id, status: record.status })),
+                        Effect.mapError((error) =>
+                          new AppServiceRefused({
+                            code: error._tag === "FleetValidationError" ? "rejected" : "unavailable"
+                          })
+                        )
                       )
                     )
-                  )
-                ),
-              relayPost: () => Effect.fail(new AppServiceRefused({ code: "unavailable" })),
-              readJson: (schema) => readJson(request, schema),
-              runtime: httpRuntime
-            })
+                  ),
+                relayPost: () => Effect.fail(new AppServiceRefused({ code: "unavailable" })),
+                readJson: (schema) => readJson(request, schema),
+                runtime: httpRuntime
+              }
+            )
           ) {
             return
           }
@@ -3720,7 +3727,10 @@ export const startHttpServer = async (
 
           if (
             listenerServesSuperapp(mode) &&
-            await handleAppsRoute<ApiError, HttpClient.HttpClient | Tailscale | Crypto.Crypto>(request, response, url, {
+            await handleAppsRoute<
+              ApiError,
+              HttpClient.HttpClient | Tailscale | Digest.Digest | SecureRandom.SecureRandom
+            >(request, response, url, {
               listener: mode,
               registry: appRegistry,
               grants: appGrants,
@@ -4345,7 +4355,7 @@ export const startHttpServer = async (
                   now(),
                   hueEnrichment
                 ).pipe(
-                  Effect.provideService(Crypto.Crypto, cryptoService)
+                  Effect.provideService(Digest.Digest, digestService)
                 )
               )
             )
@@ -4438,7 +4448,7 @@ export const startHttpServer = async (
                       observedAt,
                       hueEnrichment
                     ).pipe(
-                      Effect.provideService(Crypto.Crypto, cryptoService)
+                      Effect.provideService(Digest.Digest, digestService)
                     ),
                     peers.map(connectPeerTarget),
                     { store: archiveStore, observedAt, posts: postStore }
@@ -4473,7 +4483,7 @@ export const startHttpServer = async (
               const observedAt = now()
               const inventory = yield* (machine.host.toLowerCase() === config.host.toLowerCase()
                 ? localConnectAgents(config, service, activityStore, relationshipStore, observedAt, hueEnrichment).pipe(
-                  Effect.provideService(Crypto.Crypto, cryptoService)
+                  Effect.provideService(Digest.Digest, digestService)
                 )
                 : Effect.gen(function*() {
                   const peers = yield* fleetPeers(config)
@@ -4996,7 +5006,7 @@ export const startHttpServer = async (
               const observedAt = now()
               const local = yield* Effect.result(
                 localConnectAgents(config, service, activityStore, relationshipStore, observedAt, hueEnrichment).pipe(
-                  Effect.provideService(Crypto.Crypto, cryptoService)
+                  Effect.provideService(Digest.Digest, digestService)
                 )
               )
               const peers = yield* Effect.result(fleetPeers(config))

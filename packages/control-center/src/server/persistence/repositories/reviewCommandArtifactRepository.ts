@@ -1,6 +1,6 @@
 /** Durable, bounded Review Sandbox command artifacts with redacted metadata. @module */
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -217,9 +217,9 @@ export interface ReviewCommandArtifactRepositoryService {
 const makeReviewCommandArtifactRepository: Effect.Effect<
   ReviewCommandArtifactRepositoryService,
   never,
-  Crypto.Crypto | Database | WorkspaceSettingsRepository
+  SecureRandom.SecureRandom | Database | WorkspaceSettingsRepository
 > = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const database = yield* Database
   const settings = yield* WorkspaceSettingsRepository
   const sql = database.sql
@@ -265,9 +265,7 @@ const makeReviewCommandArtifactRepository: Effect.Effect<
       const artifacts = yield* Effect.forEach(
         input.artifacts,
         Effect.fnUntraced(function*(artifact) {
-          const artifactId = yield* cryptoService.randomUUIDv7.pipe(
-            Effect.mapError(() => new PersistenceOperationError({ operation: "review-artifact.identity" }))
-          )
+          const artifactId = yield* secureRandom.uuidV7()
           const content = textEncoder.encode(artifact.content)
           return { ...artifact, artifactId, content, byteLength: content.byteLength }
         })

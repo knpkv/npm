@@ -1,5 +1,5 @@
 /** `herdr-usage --port 0` end to end: the page, the manifest, and one read behind the owner's sign-in. */
-import { NodeHttpClient, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { BrowserOpener } from "@knpkv/browser-pairing/launch"
 import { FleetLimits } from "@knpkv/herdr-connect/usage"
@@ -32,6 +32,7 @@ describe("herdr-usage standalone", () => {
   const printed: Array<string> = []
   const testLayer = Layer.mergeAll(
     NodeServices.layer,
+    NodeCrypto.layer,
     NodeHttpClient.layerNodeHttp,
     Layer.succeed(BrowserOpener, BrowserOpener.of({ open: () => Effect.void })),
     Stdio.layerTest({

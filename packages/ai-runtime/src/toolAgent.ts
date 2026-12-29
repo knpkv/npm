@@ -8,7 +8,7 @@
  * @module
  */
 import { Duration, Effect, Option, Queue, Result, Schema, Stream } from "effect"
-import type * as AiError from "effect/ai/AiError"
+import * as AiError from "effect/ai/AiError"
 import type * as LanguageModel from "effect/ai/LanguageModel"
 import * as Prompt from "effect/ai/Prompt"
 import * as Response from "effect/ai/Response"
@@ -447,10 +447,29 @@ const executeToolCall = Effect.fn("ToolAgent.executeToolCall")(function*<
     step
   })
 
+  // The agent only handles local tools, whose call parameters are JSON. The generic part type also covers
+  // provider-executed payloads, so the proof happens here, with the error the toolkit itself would raise.
+  const parameters = yield* decodeJson(call.params).pipe(
+    Effect.mapError((cause) =>
+      AiError.make({
+        module: "ToolAgent",
+        method: `${call.name}.handle`,
+        reason: new AiError.ToolParameterValidationError({ toolName: call.name, description: cause.message })
+      })
+    )
+  )
   const handled = yield* Effect.result(
-    toolkit.handle(call.name, call.params).pipe(Effect.flatMap(Stream.runLast))
+    toolkit.handle(call.name, parameters).pipe(Effect.flatMap(Stream.runLast))
   )
   if (Result.isFailure(handled)) {
+    // The toolkit itself refuses a result that is not JSON; callers see it as this agent's protocol error.
+    const aiError = Option.liftPredicate(handled.failure, AiError.isAiError)
+    if (Option.isSome(aiError) && aiError.value.reason._tag === "ToolResultEncodingError") {
+      return yield* new ToolAgentToolProtocolError({
+        reason: "invalid-result",
+        toolName: call.name
+      })
+    }
     return yield* Effect.fail(handled.failure)
   }
 

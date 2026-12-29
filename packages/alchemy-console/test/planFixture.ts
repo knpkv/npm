@@ -1,5 +1,6 @@
 /** Synthetic CI metadata; artifact locators and receipt hashes stay in server-side test inputs. */
-import { Crypto, DateTime, Effect, Schema } from "effect"
+import { DateTime, Effect, Schema } from "effect"
+import { Digest } from "effect/crypto"
 import { crc32, deflateRawSync } from "node:zlib"
 import type { Artifact, Run } from "../src/server/plan/github.js"
 import { Receipt } from "../src/server/plan/receipt.js"
@@ -9,8 +10,8 @@ export const base = "8a41d07" + "b".repeat(33)
 export const now = 1_792_073_100_000
 const hash = (bytes: Uint8Array) =>
   Effect.gen(function*() {
-    const cryptoService = yield* Crypto.Crypto
-    const digest = yield* cryptoService.digest("SHA-256", bytes)
+    const digestService = yield* Digest.Digest
+    const digest = yield* digestService.digest(Digest.sha256, bytes)
     return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")
   }).pipe(Effect.orDie)
 const hex = "a".repeat(64)

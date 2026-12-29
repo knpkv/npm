@@ -49,8 +49,15 @@ export default defineConfig({
     }
   ],
   overrides: [
-    // Plain JavaScript has no parameter annotation for the rule to find.
-    { files: ["**/*.mjs"], rules: { "effecttsgo/effect-fn-implicit-any": "off" } },
+    // Plain JavaScript has no type annotations, so parameters, services and errors all come out as `any`.
+    {
+      files: ["**/*.mjs"],
+      rules: {
+        "effecttsgo/effect-fn-implicit-any": "off",
+        "effecttsgo/missing-effect-context": "off",
+        "effecttsgo/missing-effect-error": "off"
+      }
+    },
     // Negative type tests: `@ts-expect-error` proves the mismatch, the rule would report the same one.
     { files: ["**/dtslint/**"], rules: { "effecttsgo/missing-effect-error": "off" } },
     // Sanctioned exemptions from tools/oxlint/effect-traits/rules.json: Playwright specs drive a

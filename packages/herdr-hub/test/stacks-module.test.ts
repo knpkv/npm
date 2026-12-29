@@ -1,4 +1,4 @@
-import { NodeHttpClient, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import type { StackDetailResult, StacksOverviewResult } from "@knpkv/alchemy-console/host"
 import type { StacksHostReads } from "@knpkv/alchemy-console/host/server"
@@ -56,7 +56,7 @@ const withModule = <A, E, R>(
   Effect.gen(function*() {
     const context = yield* Layer.build(
       makeModuleLayer([stacksModule], [makeStacksModule({ host, isHub, stacksHost, home: "/fixture", reads })])
-        .pipe(Layer.provide(Layer.merge(NodeServices.layer, NodeHttpClient.layerNodeHttp)))
+        .pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp)))
     )
     return yield* run.pipe(Effect.provideContext(context))
   })

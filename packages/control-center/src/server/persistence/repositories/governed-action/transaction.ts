@@ -1,5 +1,5 @@
 import * as Clock from "effect/Clock"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
@@ -35,9 +35,9 @@ const isMalformedGovernedActionRecord = <UnparsedInput>(
 export const makeGovernedActionTransaction = Effect.gen(function*() {
   const database = yield* Database
   const clock = yield* Clock.Clock
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const quarantine = yield* QuarantineRepository
-  const quarantineRow = makePersistedRowQuarantine(cryptoService, quarantine)
+  const quarantineRow = makePersistedRowQuarantine(digestService, quarantine)
   const reader = yield* makeGovernedActionRead
 
   const quarantineMalformed = Effect.fn("GovernedActionTransaction.quarantineMalformed")(function*(
@@ -92,18 +92,18 @@ export const makeGovernedActionTransaction = Effect.gen(function*() {
   > => capture(database.transaction(effect).pipe(mapPersistenceOperation(operation)))
 
   const read = (request: GovernedActionReadInput) =>
-    reader.read(request).pipe(Effect.provideService(Crypto.Crypto, cryptoService))
+    reader.read(request).pipe(Effect.provideService(Digest.Digest, digestService))
   const readByIdempotencyKey = (request: GovernedActionIdempotencyReadInput) =>
     reader.readByIdempotencyKey(request).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService)
+      Effect.provideService(Digest.Digest, digestService)
     )
   const readLatestTerminalByTarget = (request: GovernedActionTargetReadInput) =>
     reader.readLatestTerminalByTarget(request).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService)
+      Effect.provideService(Digest.Digest, digestService)
     )
   const readLatestTerminalReleasePublications = (request: GovernedActionReleasePublicationReadInput) =>
     reader.readLatestTerminalReleasePublications(request).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService)
+      Effect.provideService(Digest.Digest, digestService)
     )
 
   return {

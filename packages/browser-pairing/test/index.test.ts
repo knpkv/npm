@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Crypto, Effect, Redacted, Result } from "effect"
+import { Effect, Redacted, Result } from "effect"
+import { Digest, SecureRandom } from "effect/crypto"
 import { Hex } from "effect/encoding"
 import {
   bootstrapRouteWithoutToken,
@@ -20,9 +21,10 @@ import {
   verifyCredentialDigest
 } from "../src/index.js"
 
-const pairingCrypto = Crypto.make({
-  randomBytes: (size) => new Uint8Array(size).fill(0xab),
-  digest: (_algorithm, bytes) => Effect.succeed(new Uint8Array(32).fill(bytes[0] ?? 0))
+const secureRandom = SecureRandom.make((size) => new Uint8Array(size).fill(0xab))
+const digestService = Digest.Digest.of({
+  digest: (_algorithm, bytes) => Effect.succeed(new Uint8Array(32).fill(bytes[0] ?? 0)),
+  digestHex: () => Effect.die("not used")
 })
 
 const credential = Redacted.make("ab".repeat(32))
@@ -41,7 +43,10 @@ describe("browser pairing primitives", () => {
       const digest = yield* hashCredential(credential)
       expect(digest).toBe(CredentialDigest.make(Hex.encode(new Uint8Array(32).fill(0xab))))
       yield* verifyCredentialDigest(credential, digest)
-    }).pipe(Effect.provideService(Crypto.Crypto, pairingCrypto)))
+    }).pipe(
+      Effect.provideService(Digest.Digest, digestService),
+      Effect.provideService(SecureRandom.SecureRandom, secureRandom)
+    ))
 
   it.effect("rejects malformed credentials and digest mismatches", () =>
     Effect.gen(function*() {
@@ -50,7 +55,7 @@ describe("browser pairing primitives", () => {
       const mismatch = yield* verifyCredentialDigest(credential, "00".repeat(32)).pipe(Effect.result)
       expect(Result.isFailure(mismatch)).toBe(true)
       if (Result.isFailure(malformed)) expect(malformed.failure).toBeInstanceOf(BrowserPairingError)
-    }).pipe(Effect.provideService(Crypto.Crypto, pairingCrypto)))
+    }).pipe(Effect.provideService(Digest.Digest, digestService)))
 
   it.effect("bounds expiry and treats the deadline as expired", () =>
     Effect.gen(function*() {

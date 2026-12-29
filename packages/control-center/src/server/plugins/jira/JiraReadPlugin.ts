@@ -1,6 +1,6 @@
 /** Production Jira issue-read plugin runtime. */
 import { JiraApiClient } from "@knpkv/jira-api-client"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import type * as Layer from "effect/Layer"
@@ -175,7 +175,7 @@ export interface JiraReadPluginRuntime {
   readonly layer: Layer.Layer<
     PluginDefinitionServices,
     PluginFailure,
-    Crypto.Crypto
+    Digest.Digest
   >
 }
 
@@ -359,7 +359,7 @@ const loadActionIssue = Effect.fn("JiraReadPlugin.loadActionIssue")(function*(
 const proposeJiraAction = Effect.fn("JiraReadPlugin.proposeAction")(function*(
   provider: JiraReadProvider,
   configuration: JiraReadPluginConfiguration,
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   includeControlCenterAttribution: Effect.Effect<boolean, PluginFailure>,
   request: ProposePluginActionRequestV1
 ) {
@@ -390,7 +390,7 @@ const proposeJiraAction = Effect.fn("JiraReadPlugin.proposeAction")(function*(
     body: withJiraControlCenterAttribution(requested.body, attributionEnabled)
   })
   const payloadDigest = yield* digestGovernedActionPayload(payload).pipe(
-    Effect.provideService(Crypto.Crypto, cryptoService),
+    Effect.provideService(Digest.Digest, digestService),
     Effect.mapError(() =>
       new PluginMalformedResponseFailure({
         operation: "propose-action",
@@ -930,11 +930,11 @@ const makeRuntime = <UnparsedInput>(
     },
     make: ({ configuration: decoded, descriptor: negotiated }) =>
       Effect.gen(function*() {
-        const cryptoService = yield* Crypto.Crypto
+        const digestService = yield* Digest.Digest
         const governedActions = makeJiraGovernedActions(
           provider,
           decoded,
-          cryptoService,
+          digestService,
           includeControlCenterAttribution
         )
         const connection: PluginConnectionV1 = {
@@ -1021,7 +1021,7 @@ const makeRuntime = <UnparsedInput>(
               ? proposeJiraAction(
                 provider,
                 decoded,
-                cryptoService,
+                digestService,
                 includeControlCenterAttribution,
                 request
               )

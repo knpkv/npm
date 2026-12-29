@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { DateTime, Effect, Layer, Result } from "effect"
@@ -28,7 +29,7 @@ const withPersistence = <Success, Failure>(use: Effect.Effect<Success, Failure, 
     const database = databaseLayer(config)
     const persistence = persistenceLayerFromDatabase(config).pipe(Layer.provide(database))
     return yield* use.pipe(Effect.provide(Layer.merge(database, persistence)))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const seedRetentionFixtures = Effect.gen(function*() {
   const database = yield* Database

@@ -13,8 +13,8 @@ const session: PoolSession = {
 
 interface Spawned {
   readonly command: string
-  readonly args: ReadonlyArray<string>
-  readonly env: Record<string, string | undefined> | undefined
+  readonly args: ReadonlyArray<string | Redacted.Redacted<string>>
+  readonly env: Record<string, string | Redacted.Redacted<string> | undefined> | undefined
   readonly extendEnv: boolean | undefined
 }
 
@@ -35,6 +35,7 @@ const spawner = (output: string, exitCode: number, spawned: Array<Spawned>) =>
         return Spawner.makeHandle({
           pid: Spawner.ProcessId(1),
           exitCode: Effect.succeed(Spawner.ExitCode(exitCode)),
+          exitStatus: Effect.succeed({ _tag: "Exited", code: Spawner.ExitCode(exitCode) }),
           isRunning: Effect.succeed(false),
           unref: Effect.succeed(Effect.void),
           kill: () => Effect.void,

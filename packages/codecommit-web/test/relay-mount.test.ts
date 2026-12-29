@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, layer } from "@effect/vitest"
 import { CacheService, ConfigService, ReadClient } from "@knpkv/codecommit-core"
 import { ConfigProvider, Context, Effect, FileSystem, Layer, Path } from "effect"
@@ -20,7 +20,7 @@ const mountIn = (home: string) =>
 
 const mounted = (home: string) => Effect.map(Layer.build(mountIn(home)), (context) => Context.get(context, RelayMount))
 
-layer(NodeServices.layer, { excludeTestServices: true })("Relay mount", (it) => {
+layer(Layer.merge(NodeServices.layer, NodeCrypto.layer), { excludeTestServices: true })("Relay mount", (it) => {
   it.effect("keeps sessions owner-only under ~/.codecommit/relay and reports a missing CLI as NotInstalled", () =>
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem

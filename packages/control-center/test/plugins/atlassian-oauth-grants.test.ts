@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it, layer } from "@effect/vitest"
 import { CONFLUENCE_SCOPES, JIRA_SCOPES, type UserInfo } from "@knpkv/atlassian-common/auth"
@@ -13,6 +14,7 @@ import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
+import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import * as PlatformError from "effect/PlatformError"
 import * as Ref from "effect/Ref"
@@ -227,7 +229,7 @@ describe("AtlassianOAuthGrants", () => {
       yield* lifecycle.awaitWorkDrained
       assert.strictEqual(yield* grants.pendingGrantCount, 1)
     }).pipe(
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -339,7 +341,7 @@ describe("AtlassianOAuthGrants", () => {
           Effect.succeed(HttpClientResponse.fromWeb(request, new Response("invalid OAuth code", { status: 401 })))
         )
       ),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -392,7 +394,7 @@ describe("AtlassianOAuthGrants", () => {
       assert.deepStrictEqual(stored, replacementConfig)
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, providerClient),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -437,7 +439,7 @@ describe("AtlassianOAuthGrants", () => {
       )
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, providerClient),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -480,7 +482,7 @@ describe("AtlassianOAuthGrants", () => {
       assert.deepStrictEqual(canonicalConfig, SHARED_OAUTH_CONFIG)
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, providerClient),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -518,7 +520,7 @@ describe("AtlassianOAuthGrants", () => {
       assert.deepStrictEqual(completed.providers, ["jira"])
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, providerClient),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -551,7 +553,7 @@ describe("AtlassianOAuthGrants", () => {
       }])
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, splitProductProviderClient),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -588,7 +590,7 @@ describe("AtlassianOAuthGrants", () => {
           email: "avery@example.com"
         })
       ),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -625,7 +627,7 @@ describe("AtlassianOAuthGrants", () => {
           [...JIRA_SCOPES, ...CONFLUENCE_SCOPES]
         )
       ),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -716,7 +718,7 @@ describe("AtlassianOAuthGrants", () => {
       assert.isTrue(Result.isFailure(replay))
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, providerClient),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -816,7 +818,7 @@ describe("AtlassianOAuthGrants", () => {
       assert.strictEqual(yield* grants.pendingGrantCount, 1)
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, providerClient),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -846,7 +848,7 @@ describe("AtlassianOAuthGrants", () => {
       assert.strictEqual(yield* grants.pendingGrantCount, 0)
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, providerClient),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -897,7 +899,7 @@ describe("AtlassianOAuthGrants", () => {
       if (Result.isFailure(replay)) assert.strictEqual(replay.failure._tag, "ApplicationResourceNotFound")
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, providerClient),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -937,7 +939,7 @@ describe("AtlassianOAuthGrants", () => {
       if (Result.isFailure(expired)) assert.strictEqual(expired.failure._tag, "ApplicationResourceNotFound")
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, providerClient),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -986,7 +988,7 @@ describe("AtlassianOAuthGrants", () => {
       assert.strictEqual(profiles.profiles[0]?.token.expires_at, 4_600_000)
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, providerClient),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -1028,7 +1030,7 @@ describe("AtlassianOAuthGrants", () => {
       assert.strictEqual(completed.cloudId, "cloud-2")
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, providerClient),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -1075,7 +1077,7 @@ describe("AtlassianOAuthGrants", () => {
       )
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, makeConcurrentProviderClient()),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -1131,7 +1133,7 @@ describe("AtlassianOAuthGrants", () => {
       assert.deepStrictEqual(profiles.profiles[0]?.token, jiraToken)
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, makeProductScopedProviderClient("cloud-1", CONFLUENCE_SCOPES)),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -1184,7 +1186,7 @@ describe("AtlassianOAuthGrants", () => {
       assert.deepStrictEqual(profiles.profiles.find(({ id }) => id === jiraProfile.id)?.token, jiraToken)
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, makeProductScopedProviderClient("cloud-2", CONFLUENCE_SCOPES)),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -1265,12 +1267,12 @@ describe("AtlassianOAuthGrants", () => {
       )
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, providerClient),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 })
 
-layer(NodeServices.layer)("AtlassianOAuthGrants pre-save snapshot", (it) => {
+layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("AtlassianOAuthGrants pre-save snapshot", (it) => {
   it.effect("refuses to save when a pre-save snapshot cannot tell whether an auth file exists", () =>
     Effect.gen(function*() {
       const fileSystem = yield* FileSystem.FileSystem

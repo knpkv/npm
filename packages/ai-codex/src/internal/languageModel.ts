@@ -15,7 +15,6 @@ const makeMetadataPart = (turn: CodexTurn, modelId: string | undefined): Respons
   id: turn.threadId,
   metadata: { "codex-cli": { threadId: turn.threadId ?? null } },
   modelId,
-  request: undefined,
   timestamp: undefined,
   type: "response-metadata"
 })

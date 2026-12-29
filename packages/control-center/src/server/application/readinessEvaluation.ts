@@ -1,6 +1,7 @@
 /** Durable readiness evaluation outside provider synchronization transactions. @module */
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -80,9 +81,10 @@ const mergeInspection = (
 
 const makeReadinessEvaluation = Effect.gen(function*() {
   const persistence = yield* Persistence
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const wakeups = yield* DomainEventWakeups
-  const leaseOwner = yield* cryptoService.randomUUIDv7.pipe(Effect.map(ReadinessLeaseOwner.make))
+  const leaseOwner = yield* secureRandom.uuidV7().pipe(Effect.map(ReadinessLeaseOwner.make))
   const evaluateRelease = Effect.fn("ReadinessEvaluation.evaluateRelease")(
     function*(work: ReadinessInvalidationRecord) {
       const { releaseId, workspaceId } = work
@@ -104,7 +106,7 @@ const makeReadinessEvaluation = Effect.gen(function*() {
         const last = (yield* persistence.events.readLatestReadinessOutcomes(workspaceId, [releaseId]))[0]
         if (last?.payload.reason !== "readiness-failed") return false
         const eventId = yield* stableUuid(
-          cryptoService,
+          digestService,
           `readiness-recovered:${workspaceId}:${last.eventId}`,
           () => failure("publish")
         ).pipe(Effect.map(DomainEventId.make))
@@ -121,7 +123,7 @@ const makeReadinessEvaluation = Effect.gen(function*() {
         })
         return true
       })
-      const newAssessmentId = () => cryptoService.randomUUIDv7.pipe(Effect.mapError(() => failure("derive")))
+      const newAssessmentId = () => secureRandom.uuidV7()
       const claim = (pending: ReadinessInvalidationRecord) =>
         persistence.readiness.claimInvalidation({
           ...pending,
@@ -364,7 +366,7 @@ const makeReadinessEvaluation = Effect.gen(function*() {
           assessment: rollUpReleaseReadiness(input)
         })
         const eventId = yield* stableUuid(
-          cryptoService,
+          digestService,
           `readiness-changed:${workspaceId}:${input.assessmentId}`,
           () => failure("publish")
         ).pipe(Effect.map(DomainEventId.make))
@@ -394,7 +396,7 @@ const makeReadinessEvaluation = Effect.gen(function*() {
     const work = (yield* persistence.readiness.listPending({ workspaceId, dueAt: now, limit: 1 }))[0]
     if (work === undefined) return { _tag: "idle" }
     const outcome = yield* evaluateRelease(work).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.result
     )
     if (Result.isSuccess(outcome)) {
@@ -405,7 +407,7 @@ const makeReadinessEvaluation = Effect.gen(function*() {
     const retryAt = DateTime.add(now, { seconds: 30 })
     const failure = outcome.failure
     const eventId = yield* stableUuid(
-      cryptoService,
+      digestService,
       `readiness-failed:${workspaceId}:${work.releaseId}:${work._tag}:${
         work._tag === "environment" ? work.environmentId : ""
       }:${DateTime.toEpochMillis(work.enqueuedAt)}:${work.invalidationRevision}:${failure.diagnosticCode}`,

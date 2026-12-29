@@ -1,6 +1,5 @@
-import * as BrowserCrypto from "@effect/platform-browser/BrowserCrypto"
 import * as Clock from "effect/Clock"
-import * as Crypto from "effect/Crypto"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
@@ -91,14 +90,16 @@ const automaticSynchronizationGroups = new Map<PluginConnectionId, AutomaticSync
 const automaticSynchronizationCleanup = new WeakMap<AutomaticSynchronizationGroup, () => void>()
 const automaticSynchronizationOwnerKeys = new Map<string, string>()
 const makeAutomaticSynchronizationOwnerKey = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
-  return yield* cryptoService.randomUUIDv4
-}).pipe(Effect.provide(BrowserCrypto.layer))
+  const secureRandom = yield* SecureRandom.SecureRandom
+  return yield* secureRandom.uuidV4()
+})
 
 const automaticSynchronizationOwnerKey = (sessionKey: string): string => {
   const existing = automaticSynchronizationOwnerKeys.get(sessionKey)
   if (existing !== undefined) return existing
-  const ownerKey = Effect.runSync(makeAutomaticSynchronizationOwnerKey)
+  const ownerKey = Effect.runSync(
+    makeAutomaticSynchronizationOwnerKey.pipe(Effect.provide(SecureRandom.layerWebCrypto))
+  )
   automaticSynchronizationOwnerKeys.set(sessionKey, ownerKey)
   return ownerKey
 }

@@ -1,4 +1,5 @@
-import { Context, Crypto, DateTime, Effect, Layer, Result, Schema } from "effect"
+import { Context, DateTime, Effect, Layer, Result, Schema } from "effect"
+import { Digest } from "effect/crypto"
 
 import { Actor, Role } from "../../domain/actors.js"
 import { WorkspaceId } from "../../domain/identifiers.js"
@@ -167,9 +168,9 @@ const pairingSelection = `
 
 const makeAuthRepository = Effect.gen(function*() {
   const database = yield* Database
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const quarantine = yield* QuarantineRepository
-  const quarantineRow = makePersistedRowQuarantine(cryptoService, quarantine)
+  const quarantineRow = makePersistedRowQuarantine(digestService, quarantine)
   const sql = database.sql
 
   const quarantineSession = Effect.fn("AuthRepository.quarantineSession")(function*<UnparsedInput>(

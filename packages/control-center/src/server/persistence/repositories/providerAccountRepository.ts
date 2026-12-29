@@ -11,7 +11,7 @@ import {
   renderUpdateProviderAccountQuery
 } from "@knpkv/control-center-sql"
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import type { Success } from "effect/Effect"
@@ -115,10 +115,10 @@ const FollowedResourceRow = Schema.Struct({
 }).check(ProviderFamilyMatchesProvider)
 
 const makeProviderAccountRepository = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const database = yield* Database
   const quarantine = yield* QuarantineRepository
-  const quarantineRow = makePersistedRowQuarantine(cryptoService, quarantine)
+  const quarantineRow = makePersistedRowQuarantine(digestService, quarantine)
   const sql = database.sql
 
   const run = (plan: RenderedSql) => sql.unsafe<SqlRow>(plan.sql, [...plan.params])

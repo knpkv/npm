@@ -1,7 +1,9 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { DateTime, Effect, Layer, Result, Schema, Tracer } from "effect"
-import type * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as TestClock from "effect/testing/TestClock"
 
 import { EvidenceId, ReadinessAssessmentId, WorkspaceId } from "../../src/domain/identifiers.js"
@@ -28,7 +30,7 @@ import {
   digestReadinessRule,
   digestReleaseReadinessCandidate
 } from "../../src/server/readinessDigests.js"
-import { makePersistenceTestConfig } from "./fixtures.js"
+import { makePersistenceTestConfig, readStoredDigests } from "./fixtures.js"
 
 const workspaceId = Schema.decodeSync(WorkspaceId)("01890f6f-6d6a-7cc0-98d2-400000000001")
 const releaseId = "01890f6f-6d6a-7cc0-98d2-400000000002"
@@ -117,7 +119,7 @@ const withReadiness = <Success, Failure>(
   use: Effect.Effect<
     Success,
     Failure,
-    Crypto.Crypto | Database | QuarantineRepository | ReadinessRepository
+    Digest.Digest | SecureRandom.SecureRandom | Database | QuarantineRepository | ReadinessRepository
   >
 ) =>
   Effect.gen(function*() {
@@ -127,7 +129,7 @@ const withReadiness = <Success, Failure>(
     const foundation = QuarantineRepository.layer.pipe(Layer.provideMerge(database))
     const readiness = ReadinessRepository.layer.pipe(Layer.provide(foundation))
     return yield* use.pipe(Effect.provide(Layer.merge(foundation, readiness)))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const seedReleaseFoundations = Effect.fn("ReadinessRepositoryTest.seedReleaseFoundations")(function*(input: {
   readonly releaseId: string
@@ -345,7 +347,7 @@ describe("readiness repository", () => {
             AND rule_version = ${definitions.version}`
       }).pipe(Effect.provide(firstLayer))
       assert.strictEqual(stored[0]?.count, 1)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("records commit time from the repository clock and rejects future evaluations", () =>
     withReadiness(
@@ -599,6 +601,48 @@ describe("readiness repository", () => {
           limit: 10
         })
         assert.deepEqual(due, { enqueued: 1 })
+        assert.deepStrictEqual(yield* readStoredDigests, {
+          "evidence_items.evidence_digest": [
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          ],
+          "evidence_items.freshness_digest": [
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ],
+          "readiness_assessments.assessment_digest": [
+            "08dd9d28848846de0510100ab8bc164b4332bb5d35b18b50826b7ff725c760e9",
+            "233632cce88226188a52d57f626ff9258a30c1241dba3a5f29441f857469c619",
+            "c27d1b77d47c6f0bb9fc2639c01ef26be36be5d8a99f8cd0a506f19226a2e336"
+          ],
+          "readiness_assessments.candidate_digest": [
+            "sha256:5d7f1507a6d0b41c15000531376983c7bcbd692d4acde1f56065c6e8c528123b",
+            "sha256:8e3b717573853763cfd6620df21c704e10ef70c10a044e77659bf20f010de2ea",
+            "sha256:ef0051da501ff633c7a9bbfd544aa0e63156e64769865a2066940566afb88dad"
+          ],
+          "readiness_assessments.rule_digest": [
+            "sha256:d1da2597d4584f0b348e5845badba9c56ad722f53e1cde2f53c9a673064a4671"
+          ],
+          "readiness_environment_heads.candidate_digest": [
+            "sha256:5d7f1507a6d0b41c15000531376983c7bcbd692d4acde1f56065c6e8c528123b"
+          ],
+          "readiness_environment_heads.rule_digest": [
+            "sha256:d1da2597d4584f0b348e5845badba9c56ad722f53e1cde2f53c9a673064a4671"
+          ],
+          "readiness_release_children.environment_candidate_digest": [
+            "sha256:5d7f1507a6d0b41c15000531376983c7bcbd692d4acde1f56065c6e8c528123b"
+          ],
+          "readiness_release_heads.candidate_digest": [
+            "sha256:ef0051da501ff633c7a9bbfd544aa0e63156e64769865a2066940566afb88dad"
+          ],
+          "readiness_release_heads.rule_digest": [
+            "sha256:d1da2597d4584f0b348e5845badba9c56ad722f53e1cde2f53c9a673064a4671"
+          ],
+          "readiness_rule_snapshots.rule_digest": [
+            "sha256:d1da2597d4584f0b348e5845badba9c56ad722f53e1cde2f53c9a673064a4671"
+          ],
+          "release_revisions.snapshot_digest": [
+            "0000000000000000000000000000000000000000000000000000000000000000"
+          ]
+        })
       })
     ))
 
@@ -684,7 +728,7 @@ describe("readiness repository", () => {
         let queryCount = 0
         const queryTracer = Tracer.make({
           span: (options) => {
-            if (options.name === "sql.execute") queryCount += 1
+            if (options.name === "sqlite") queryCount += 1
             return new Tracer.NativeSpan(options)
           }
         })
@@ -1001,7 +1045,7 @@ describe("readiness repository", () => {
         let historyQueryCount = 0
         const queryTracer = Tracer.make({
           span: (options) => {
-            if (options.name === "sql.execute") historyQueryCount += 1
+            if (options.name === "sqlite") historyQueryCount += 1
             return new Tracer.NativeSpan(options)
           }
         })

@@ -1,5 +1,5 @@
 /** Governed Clockify correction and Control Center approval actions. @internal */
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -186,10 +186,10 @@ export const correctClockifyAssociationDescription = (
 
 const snapshotRevision = (
   snapshot: ClockifyTimeEntrySnapshot,
-  cryptoService: Crypto.Crypto
+  digestService: Digest.Digest["Service"]
 ): Effect.Effect<string, PluginFailure> =>
   revisionOfClockifyTimeEntry(snapshot).pipe(
-    Effect.provideService(Crypto.Crypto, cryptoService),
+    Effect.provideService(Digest.Digest, digestService),
     Effect.mapError(() => new PluginOutageFailure({ operation: "clockify-action-revision" }))
   )
 
@@ -337,7 +337,7 @@ const decodeAuthorized = Effect.fn("ClockifyGovernedActions.decodeAuthorized")(f
     return yield* configurationFailure("clockify-action-payload-envelope-mismatch")
   }
   const actualDigest = yield* digestGovernedActionPayload(payload).pipe(
-    Effect.provideService(Crypto.Crypto, input.cryptoService),
+    Effect.provideService(Digest.Digest, input.digestService),
     Effect.mapError(() => new PluginOutageFailure({ operation: "clockify-action-digest" }))
   )
   if (actualDigest !== request.payloadDigest || actualDigest !== proposal.payloadDigest) {
@@ -350,7 +350,7 @@ interface GovernedActionsInput {
   readonly provider: ClockifyReadProvider
   readonly configuration: ClockifyReadPluginConfiguration
   readonly userIds: ReadonlyArray<string>
-  readonly cryptoService: Crypto.Crypto
+  readonly digestService: Digest.Digest["Service"]
 }
 
 /** Build the governed Clockify proposal and sealed executor surfaces. @internal */
@@ -391,7 +391,7 @@ export const makeClockifyGovernedActions = (
     }
     const snapshot = yield* readSnapshot(input, request.target.vendorImmutableId)
     yield* assertCompleted(snapshot)
-    const currentRevision = yield* snapshotRevision(snapshot, input.cryptoService)
+    const currentRevision = yield* snapshotRevision(snapshot, input.digestService)
     if (currentRevision !== request.expectedRevision) {
       return yield* conflict("clockify-time-entry-revision-changed")
     }
@@ -417,7 +417,7 @@ export const makeClockifyGovernedActions = (
         }
         const desiredRevision = yield* snapshotRevision(
           { ...snapshot, description: boundedDescription },
-          input.cryptoService
+          input.digestService
         )
         return ClockifyCorrectAssociationPayload.make({
           _tag: CORRECT_ASSOCIATION,
@@ -456,7 +456,7 @@ export const makeClockifyGovernedActions = (
       })
 
     const payloadDigest = yield* digestGovernedActionPayload(payload).pipe(
-      Effect.provideService(Crypto.Crypto, input.cryptoService),
+      Effect.provideService(Digest.Digest, input.digestService),
       Effect.mapError(() => new PluginOutageFailure({ operation: "clockify-action-digest" }))
     )
     const proposedAt = yield* DateTime.now
@@ -498,7 +498,7 @@ export const makeClockifyGovernedActions = (
       return yield* snapshotResult.failure
     }
     const snapshot = snapshotResult.success
-    const revision = yield* snapshotRevision(snapshot, input.cryptoService)
+    const revision = yield* snapshotRevision(snapshot, input.digestService)
     const blocked = snapshot.end === null ||
       (payload._tag === CORRECT_ASSOCIATION &&
         (snapshot.isLocked ||
@@ -529,7 +529,7 @@ export const makeClockifyGovernedActions = (
     const payload = yield* decodeAuthorized(input, request)
     const currentResult = yield* Effect.gen(function*() {
       const snapshot = yield* readSnapshot(input, payload.entryId)
-      const revision = yield* snapshotRevision(snapshot, input.cryptoService)
+      const revision = yield* snapshotRevision(snapshot, input.digestService)
       return { snapshot, revision }
     }).pipe(Effect.result)
     if (currentResult._tag === "Failure") {
@@ -660,7 +660,7 @@ export const makeClockifyGovernedActions = (
           })
         ))
     )
-    const updatedRevision = yield* snapshotRevision(updated, input.cryptoService)
+    const updatedRevision = yield* snapshotRevision(updated, input.digestService)
     if (
       !samePreservedFields(updated, payload) ||
       updated.description !== payload.correctedDescription ||
@@ -741,7 +741,7 @@ export const makeClockifyGovernedActions = (
         }
       }
     }
-    const revision = yield* snapshotRevision(snapshot, input.cryptoService)
+    const revision = yield* snapshotRevision(snapshot, input.digestService)
     if (snapshot.description === payload.correctedDescription && revision === payload.desiredRevision) {
       return { _tag: "succeeded", receipt: succeededReceipt(payload, request.payloadDigest, checkedAt) }
     }

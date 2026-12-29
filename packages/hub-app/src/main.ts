@@ -5,7 +5,7 @@
  *
  * @module
  */
-import { NodeRuntime, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeRuntime, NodeServices } from "@effect/platform-node"
 import { browserLaunch, BrowserOpener } from "@knpkv/browser-pairing/launch"
 import { Effect, Layer, Result } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -29,7 +29,7 @@ export const runApp = <E, R>(app: AppServer<E, R>, platform: Layer.Layer<R>): vo
       Effect.scoped,
       Effect.provide(
         Layer.mergeAll(platform, FetchHttpClient.layer, BrowserOpener.layer).pipe(
-          Layer.provideMerge(NodeServices.layer)
+          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
         )
       )
     )

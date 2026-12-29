@@ -3,7 +3,7 @@
  *
  * @module
  */
-import { NodeHttpClient, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node"
 import { ClockifyApiClient, ClockifyApiConfig } from "@knpkv/clockify-api-client"
 import { JiraApiClient, JiraApiConfig, type JiraApiCredential } from "@knpkv/jira-api-client"
 import { layer as JiraAuthLayer } from "@knpkv/jira-cli/JiraAuth"
@@ -40,7 +40,7 @@ export const LogToStderrLive = Layer.succeed(Logger.LogToStderr, true)
 // HttpClient backs TimerService's raw Jira worklog POST. Use the fetch implementation, not
 // undici: the TUI runs under Bun (see main.tsx) where undici fails with a transport error,
 // while fetch works in both Bun and Node — the same fetch the Jira/Clockify API clients use.
-export const PlatformLayer = Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerFetch)
+export const PlatformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerFetch)
 
 // ---------------------------------------------------------------------------
 // Leaf layers

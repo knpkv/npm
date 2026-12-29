@@ -1,5 +1,6 @@
 /** Server-private CI receipt. Full hashes, artifact IDs and hash-only semantic payloads never cross HTTP or logs. */
-import { Crypto, Effect, Schema } from "effect"
+import { Effect, Schema } from "effect"
+import * as CryptoDigest from "effect/crypto/Digest"
 
 export const Sha = Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/))
 export const Hex = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))
@@ -79,8 +80,8 @@ export const stageFor = (stack: InfraStack): "prod" | "org" => stack === "site" 
 
 /** SHA-256 of exact bytes. Archive verification and semantic canonicalization supply different byte representations. */
 export const hashBytes = Effect.fn("AlchemyConsole.planHash")(function*(bytes: Uint8Array) {
-  const cryptoService = yield* Crypto.Crypto
-  const hashed = yield* cryptoService.digest("SHA-256", bytes).pipe(Effect.mapError(() => new PlanDigestMismatch({})))
+  const digestService = yield* CryptoDigest.Digest
+  const hashed = yield* digestService.digest(CryptoDigest.sha256, bytes)
   return Array.from(hashed, (byte) => byte.toString(16).padStart(2, "0")).join("")
 })
 

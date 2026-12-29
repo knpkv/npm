@@ -19,7 +19,8 @@
  * @module
  */
 import { type AppId, Grant, GrantInvalid, type ModuleCaller, sameSecret } from "@knpkv/hub-app"
-import { Clock, Crypto, Effect, Redacted, Schema, SynchronizedRef } from "effect"
+import { Clock, Effect, Redacted, Schema, SynchronizedRef } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { Base64Url } from "effect/encoding"
 
 export const grantLifetimeMillis = 60_000
@@ -35,7 +36,8 @@ interface GrantRecord {
 }
 
 /** 32 random bytes, base64url: a grant, a token or a request id. */
-const randomToken = (cryptoService: Crypto.Crypto) => Effect.map(cryptoService.randomBytes(32), Base64Url.encode)
+const randomToken = (secureRandom: SecureRandom.SecureRandom["Service"]) =>
+  Effect.map(secureRandom.randomBytes(32), Base64Url.encode)
 
 /**
  * How a grant is used; every use needs a live grant of `app`. `spend`: a job, once, from a mutation. `write`:
@@ -48,7 +50,7 @@ export interface GrantUse {
 }
 
 export const makeGrants = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const records = yield* SynchronizedRef.make(new Map<string, GrantRecord>())
 
   /** Drop expired grants so the table stays the size of the requests in flight. */
@@ -61,8 +63,8 @@ export const makeGrants = Effect.gen(function*() {
   /** A grant for one proxied request, and that request's id. */
   const mint = Effect.fn("AppGrants.mint")(function*(app: AppId, caller: ModuleCaller, method: string) {
     const now = yield* Clock.currentTimeMillis
-    const grant = yield* randomToken(cryptoService)
-    const requestId = yield* randomToken(cryptoService)
+    const grant = yield* randomToken(secureRandom)
+    const requestId = yield* randomToken(secureRandom)
     yield* SynchronizedRef.update(
       records,
       (table) =>
@@ -112,11 +114,11 @@ export class AppTokenRejected extends Schema.TaggedError<AppTokenRejected>()("Ap
  * successor; `verify` checks a bearer token against the app it claims to be.
  */
 export const makeAppTokens = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const tokens = yield* SynchronizedRef.make(new Map<AppId, { readonly spawn: string; readonly token: string }>())
 
   const issue = Effect.fn("AppTokens.issue")(function*(app: AppId, spawn: string) {
-    const token = yield* randomToken(cryptoService)
+    const token = yield* randomToken(secureRandom)
     yield* SynchronizedRef.update(tokens, (table) => new Map(table).set(app, { spawn, token }))
     return Redacted.make(token)
   })

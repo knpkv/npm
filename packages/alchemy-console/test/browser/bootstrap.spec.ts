@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, type Page, test as base } from "@playwright/test"
 import { Context, Deferred, Effect, FileSystem, Layer, ManagedRuntime, Option, Path, Ref, Schema } from "effect"
 import { isBuiltin } from "node:module"
@@ -62,7 +62,7 @@ const browserLayer = Layer.effect(
 ).pipe(
   Layer.provide(disconnectedLayer),
   Layer.provide(Catalog.layer.pipe(Layer.provideMerge(fixtureSourceLayer))),
-  Layer.provide(NodeServices.layer)
+  Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer))
 )
 
 type Login = {
@@ -399,7 +399,7 @@ interface DetailHeaderMetrics {
 test("built views consumer loads creature and both fonts beneath /console/", async ({ browser, page }, testInfo) => {
   // This package-name consumer also visits 44 trusted-host frames. Each individual assertion keeps its normal deadline.
   test.setTimeout(60_000)
-  const runtime = ManagedRuntime.make(NodeServices.layer)
+  const runtime = ManagedRuntime.make(Layer.merge(NodeServices.layer, NodeCrypto.layer))
   try {
     const fs = await runtime.runPromise(FileSystem.FileSystem)
     const directory = await runtime.runPromise(fs.makeTempDirectory({ prefix: "alchemy-consumer-" }))

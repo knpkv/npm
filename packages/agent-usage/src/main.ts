@@ -14,7 +14,7 @@
  *
  * @module
  */
-import { NodeRuntime, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeRuntime, NodeServices } from "@effect/platform-node"
 import { browserLaunch, BrowserOpener, openOrServe } from "@knpkv/browser-pairing/launch"
 import { loopbackOrigin, serveWithBootstrapUrl } from "@knpkv/browser-pairing/owner-session"
 import { Config, ConfigProvider, Console, Effect, Layer, Logger, Option, Schema } from "effect"
@@ -177,6 +177,7 @@ const cli = Command.make(
 // Executable entry point: the host platform is provided once for this process.
 const runtime = Layer.mergeAll(
   NodeServices.layer,
+  NodeCrypto.layer,
   BrowserOpener.layer.pipe(Layer.provide(NodeServices.layer)),
   // Shared opener warnings belong on stderr, leaving stdout for the credential and CLI data.
   Layer.succeed(Logger.LogToStderr, true)

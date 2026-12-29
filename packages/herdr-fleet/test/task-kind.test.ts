@@ -1,6 +1,6 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, FileSystem, Path, Ref, Result, Schema } from "effect"
+import { Effect, FileSystem, Layer, Path, Ref, Result, Schema } from "effect"
 import { TestClock } from "effect/testing"
 
 import { FleetOperationError } from "../src/errors.js"
@@ -92,7 +92,7 @@ describe("task evidence classification", () => {
 })
 
 describe("server task-kind debounce", () => {
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     const setup = Effect.fn("test.taskKindSetup")(function*() {
       const fs = yield* FileSystem.FileSystem
       const paths = yield* Path.Path

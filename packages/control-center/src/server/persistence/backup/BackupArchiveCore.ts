@@ -1,5 +1,7 @@
 import * as LibsqlClient from "@effect/sql-libsql/LibsqlClient"
-import { Crypto, DateTime, Effect, Fiber, FileSystem, ManagedRuntime, Path, Ref, Result, Schema } from "effect"
+import { DateTime, Effect, Fiber, FileSystem, ManagedRuntime, Path, Ref, Result, Schema } from "effect"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import { Hex } from "effect/encoding"
 import type * as PlatformError from "effect/PlatformError"
 import type * as Scope from "effect/Scope"
@@ -170,9 +172,9 @@ const digestFile = Effect.fn("BackupArchive.digestFile")(function*(
   artifact: "blob" | "database",
   maximumBytes: number,
   expectedCanonicalFile: string = file
-): Effect.fn.Return<FileDigest, BackupFailure, Crypto.Crypto | FileSystem.FileSystem> {
+): Effect.fn.Return<FileDigest, BackupFailure, Digest.Digest | FileSystem.FileSystem> {
   const fileSystem = yield* FileSystem.FileSystem
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const byteLength = yield* fileSize(file, artifact, maximumBytes, expectedCanonicalFile)
   const bytes = yield* mapStorage("read-for-digest", fileSystem.readFile(file))
   if (bytes.byteLength !== byteLength) {
@@ -183,7 +185,7 @@ const digestFile = Effect.fn("BackupArchive.digestFile")(function*(
       reason: "file-size-changed"
     })
   }
-  const digestBytes = yield* mapStorage("digest", cryptoService.digest("SHA-256", bytes))
+  const digestBytes = yield* mapStorage("digest", digestService.digest(Digest.sha256, bytes))
   const digest = yield* Schema.decodeUnknownEffect(BlobDigest)(Hex.encode(digestBytes)).pipe(
     Effect.mapError((cause) => storageError("decode-digest", cause))
   )
@@ -197,7 +199,7 @@ const readArtifactBytes = Effect.fn("BackupArchive.readArtifactBytes")(function*
   expectedCanonicalFile: string = file
 ) {
   const fileSystem = yield* FileSystem.FileSystem
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const byteLength = yield* fileSize(file, artifact, maximumBytes, expectedCanonicalFile)
   const bytes = yield* mapStorage("read-for-restore", fileSystem.readFile(file))
   if (bytes.byteLength !== byteLength) {
@@ -208,7 +210,7 @@ const readArtifactBytes = Effect.fn("BackupArchive.readArtifactBytes")(function*
       reason: "file-size-changed"
     })
   }
-  const digestBytes = yield* mapStorage("digest-restore-source", cryptoService.digest("SHA-256", bytes))
+  const digestBytes = yield* mapStorage("digest-restore-source", digestService.digest(Digest.sha256, bytes))
   const digest = yield* Schema.decodeUnknownEffect(BlobDigest)(Hex.encode(digestBytes)).pipe(
     Effect.mapError((cause) => storageError("decode-restore-digest", cause))
   )
@@ -477,7 +479,7 @@ export const verifyBackupInternal = Effect.fn("BackupArchive.verify")(function*(
 ): Effect.fn.Return<
   BackupVerification,
   BackupFailure,
-  Crypto.Crypto | FileSystem.FileSystem | Path.Path
+  Digest.Digest | FileSystem.FileSystem | Path.Path
 > {
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -678,11 +680,11 @@ export const createVerifiedArchive = Effect.fn("BackupArchive.create")(function*
 ): Effect.fn.Return<
   PublishedBackup,
   BackupFailure,
-  Crypto.Crypto | FileSystem.FileSystem | Path.Path | Scope.Scope
+  Digest.Digest | SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path | Scope.Scope
 > {
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const destination = path.resolve(input.destination)
   if (path.dirname(destination) === destination) {
     return yield* new BackupInputError({ operation: "create", reason: "invalid-path" })
@@ -711,7 +713,7 @@ export const createVerifiedArchive = Effect.fn("BackupArchive.create")(function*
   const inventory = yield* Effect.scoped(inspectSnapshotDatabase(databaseFile))
   yield* copySnapshotBlobs(stagingRoot, input.persistenceConfig, inventory.blobs)
   const database = yield* digestFile(databaseFile, "database", MAXIMUM_DATABASE_BYTES)
-  const backupId = yield* cryptoService.randomUUIDv7.pipe(
+  const backupId = yield* secureRandom.uuidV7().pipe(
     Effect.flatMap((value) => Schema.decodeUnknownEffect(BackupId)(value)),
     Effect.mapError((cause) => storageError("create-backup-id", cause))
   )

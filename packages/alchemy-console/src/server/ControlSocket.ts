@@ -112,7 +112,7 @@ export const controlSocket = Effect.fn("AlchemyConsole.controlSocket")(function*
   yield* inspectDirectory(options, true)
   yield* refuseLink(fs, socketPath)
   if (yield* fs.exists(socketPath).pipe(Effect.mapError(io))) return yield* new ControlError({ reason: "occupied" })
-  const identity = yield* Ref.make<number | undefined>(undefined)
+  const identity = yield* Ref.make<bigint | undefined>(undefined)
   const server = yield* NodeSocketServer.make({ path: socketPath }).pipe(
     Effect.mapError((error) => new ControlError({ reason: errno(error) === "EADDRINUSE" ? "occupied" : "io" }))
   )

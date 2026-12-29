@@ -1,4 +1,5 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import { Base64, Hex } from "effect/encoding"
 import * as Redacted from "effect/Redacted"
@@ -82,24 +83,20 @@ const digestBytes = Effect.fn("GovernedActionExecutionToken.digestBytes")(functi
   domain: string,
   bytes: Uint8Array
 ) {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const domainBytes = yield* Effect.fromResult(Base64.decode(Base64.encode(domain))).pipe(
     Effect.mapError(() => new GovernedActionExecutionTokenError({ operation: "digest" }))
   )
   const input = new Uint8Array(domainBytes.byteLength + 1 + bytes.byteLength)
   input.set(domainBytes)
   input.set(bytes, domainBytes.byteLength + 1)
-  const digest = yield* cryptoService.digest("SHA-256", input).pipe(
-    Effect.mapError(() => new GovernedActionExecutionTokenError({ operation: "digest" }))
-  )
+  const digest = yield* digestService.digest(Digest.sha256, input)
   return Hex.encode(digest)
 })
 
 const issueBytes = Effect.fn("GovernedActionExecutionToken.issueBytes")(function*() {
-  const cryptoService = yield* Crypto.Crypto
-  const bytes = yield* cryptoService.randomBytes(TOKEN_BYTES).pipe(
-    Effect.mapError(() => new GovernedActionExecutionTokenError({ operation: "issue" }))
-  )
+  const secureRandom = yield* SecureRandom.SecureRandom
+  const bytes = yield* secureRandom.randomBytes(TOKEN_BYTES)
   return { bytes, encoded: Hex.encode(bytes) }
 })
 
@@ -122,7 +119,7 @@ export const issueGovernedActionPreparationToken = Effect.fn(
 )(function*(): Effect.fn.Return<
   IssuedToken<GovernedActionPreparationToken, GovernedActionPreparationTokenDigest>,
   GovernedActionExecutionTokenError,
-  Crypto.Crypto
+  Digest.Digest | SecureRandom.SecureRandom
 > {
   const { bytes, encoded } = yield* issueBytes()
   return {
@@ -139,7 +136,7 @@ export const issueGovernedActionPermitToken = Effect.fn(
 )(function*(): Effect.fn.Return<
   IssuedToken<GovernedActionPermitToken, GovernedActionPermitTokenDigest>,
   GovernedActionExecutionTokenError,
-  Crypto.Crypto
+  Digest.Digest | SecureRandom.SecureRandom
 > {
   const { bytes, encoded } = yield* issueBytes()
   return {
@@ -156,7 +153,7 @@ export const issueGovernedActionRecoveryToken = Effect.fn(
 )(function*(): Effect.fn.Return<
   IssuedToken<GovernedActionRecoveryToken, GovernedActionRecoveryTokenDigest>,
   GovernedActionExecutionTokenError,
-  Crypto.Crypto
+  Digest.Digest | SecureRandom.SecureRandom
 > {
   const { bytes, encoded } = yield* issueBytes()
   return {
@@ -170,7 +167,7 @@ export const issueGovernedActionRecoveryToken = Effect.fn(
 /** Hash a preparation capability for exact database lookup. */
 export const digestGovernedActionPreparationToken = (
   token: GovernedActionPreparationToken
-): Effect.Effect<GovernedActionPreparationTokenDigest, GovernedActionExecutionTokenError, Crypto.Crypto> =>
+): Effect.Effect<GovernedActionPreparationTokenDigest, GovernedActionExecutionTokenError, Digest.Digest> =>
   Effect.map(
     digestEncoded(PREPARATION_DOMAIN, Redacted.value(token)),
     GovernedActionPreparationTokenDigest.make
@@ -179,11 +176,11 @@ export const digestGovernedActionPreparationToken = (
 /** Hash a dispatch permit for exact database lookup. */
 export const digestGovernedActionPermitToken = (
   token: GovernedActionPermitToken
-): Effect.Effect<GovernedActionPermitTokenDigest, GovernedActionExecutionTokenError, Crypto.Crypto> =>
+): Effect.Effect<GovernedActionPermitTokenDigest, GovernedActionExecutionTokenError, Digest.Digest> =>
   Effect.map(digestEncoded(PERMIT_DOMAIN, Redacted.value(token)), GovernedActionPermitTokenDigest.make)
 
 /** Hash a recovery capability for exact database lookup. */
 export const digestGovernedActionRecoveryToken = (
   token: GovernedActionRecoveryToken
-): Effect.Effect<GovernedActionRecoveryTokenDigest, GovernedActionExecutionTokenError, Crypto.Crypto> =>
+): Effect.Effect<GovernedActionRecoveryTokenDigest, GovernedActionExecutionTokenError, Digest.Digest> =>
   Effect.map(digestEncoded(RECOVERY_DOMAIN, Redacted.value(token)), GovernedActionRecoveryTokenDigest.make)

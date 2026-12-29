@@ -6,7 +6,7 @@
  */
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { ContentHash } from "../Brand.js"
@@ -52,18 +52,17 @@ export const makeHashServiceLive = (
   )
 
 /**
- * Default implementation using Effect's platform Crypto service.
+ * Default implementation using Effect's Digest service.
  *
  * @category Layers
  */
-const HashServiceFromCrypto: Layer.Layer<HashServiceTag, never, Crypto.Crypto> = Layer.effect(
+const HashServiceFromDigest: Layer.Layer<HashServiceTag, never, Digest.Digest> = Layer.effect(
   HashServiceTag,
   Effect.gen(function*() {
-    const cryptoService = yield* Crypto.Crypto
+    const digestService = yield* Digest.Digest
     return {
       computeSha256: (content: string) =>
-        cryptoService.digest("SHA-256", new TextEncoder().encode(content)).pipe(
-          Effect.orDie,
+        digestService.digest(Digest.sha256, new TextEncoder().encode(content)).pipe(
           Effect.map((hashArray) =>
             ContentHash(
               Array.from(hashArray)
@@ -76,7 +75,7 @@ const HashServiceFromCrypto: Layer.Layer<HashServiceTag, never, Crypto.Crypto> =
   })
 )
 
-export const HashServiceLive: Layer.Layer<HashServiceTag> = HashServiceFromCrypto.pipe(Layer.provide(NodeCrypto.layer))
+export const HashServiceLive: Layer.Layer<HashServiceTag> = HashServiceFromDigest.pipe(Layer.provide(NodeCrypto.layer))
 
 /**
  * Compute SHA256 hash of content.

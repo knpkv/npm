@@ -43,7 +43,6 @@ import type * as BunSqlite from "bun:sqlite"
 import {
   Clock,
   Context,
-  Crypto,
   Deferred,
   Effect,
   Exit,
@@ -61,6 +60,7 @@ import {
 } from "effect"
 import { AiError } from "effect/ai"
 import type { LanguageModel } from "effect/ai"
+import { SecureRandom } from "effect/crypto"
 import type { PlatformError } from "effect/PlatformError"
 import { createRequire } from "node:module"
 import { libsqlDatabase } from "./libsqlDatabase.js"
@@ -412,7 +412,7 @@ export const make = Effect.fn("RelayHarness.make")(function*<Requirements>(optio
   const attempt = yield* Scope.fork(owner, "sequential")
   return yield* build(options).pipe(
     Scope.provide(attempt),
-    Effect.onExit((exit) => (Exit.isFailure(exit) ? Scope.close(attempt, exit) : Effect.void))
+    Effect.onError((cause) => Scope.close(attempt, Exit.failCause(cause)))
   )
 })
 
@@ -421,7 +421,7 @@ const build = Effect.fn("RelayHarness.build")(function*<Requirements>(options: R
   const runEffect: EffectRunner<Requirements> = (effect, signal) =>
     Effect.runPromiseExitWith(services)(effect, signal === undefined ? undefined : { signal })
   const runPromise = Effect.runPromiseWith(services)
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   // Pi sleeps until `now()` reaches persisted deadlines (retry backoff, deferred polls), so it reads the
   // live clock on every call, never a cached value.
   const clockService = yield* Clock.Clock
@@ -490,7 +490,7 @@ const build = Effect.fn("RelayHarness.build")(function*<Requirements>(options: R
           runPromise(
             Effect.gen(function*() {
               const turn = yield* runTurn(request).pipe(Effect.provideContext(modelContext))
-              const callIds = yield* Effect.forEach(turn.toolCalls, () => cryptoService.randomUUIDv4)
+              const callIds = yield* Effect.forEach(turn.toolCalls, () => secureRandom.uuidV4())
               return { turn, callIds }
             }).pipe(Effect.onExit((exit) => observed(backend, exit))),
             signal === undefined ? undefined : { signal }

@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, layer as testLayer } from "@effect/vitest"
 import { makeDeterministicLanguageModel } from "@knpkv/ai-runtime"
 import { defineContract, implement } from "@knpkv/capability"
@@ -167,7 +167,7 @@ const sendAndCollect = (
   })
 
 // Platform services for every test; the live clock, since Pi schedules its retries on real time.
-testLayer(NodeServices.layer, { excludeTestServices: true })("relay", (it) => {
+testLayer(Layer.merge(NodeServices.layer, NodeCrypto.layer), { excludeTestServices: true })("relay", (it) => {
   describe("RelayHarness", () => {
     it.effect("runs a read capability without asking and answers from its result", () =>
       Effect.gen(function*() {

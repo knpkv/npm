@@ -4,7 +4,7 @@
  * **Mental model**
  *
  * - **Service pattern**: {@link JiraAuth} is a `Context.Tag` whose layer requires `HttpClient`,
- *   `ChildProcessSpawner` and `Crypto`. The flow — refresh lock, rotating-token persistence,
+ *   `ChildProcessSpawner`, `SecureRandom` and `Digest`. The flow — refresh lock, rotating-token persistence,
  *   browser login, profiles — is `@knpkv/atlassian-common/cli-auth`'s, bound to the
  *   `"jira-cli"` storage namespace, Jira's scopes and Jira's names.
  *

@@ -1,7 +1,9 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
-import type { Crypto, Path, Scope } from "effect"
+import type { Path, Scope } from "effect"
 import { Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Ref, Result, Schema } from "effect"
+import type { Digest, SecureRandom } from "effect/crypto"
 
 import { DiffFileAnchor } from "../../src/api/diff.js"
 import { Person, RoleAssignment } from "../../src/domain/actors.js"
@@ -114,7 +116,8 @@ const withRepositories = <Success, Failure>(
     Success,
     Failure,
     | ContentStore
-    | Crypto.Crypto
+    | Digest.Digest
+    | SecureRandom.SecureRandom
     | EntityRepository
     | FileSystem.FileSystem
     | ContentBlobMetadataRepository
@@ -155,7 +158,7 @@ const withRepositories = <Success, Failure>(
       workspaces
     )
     return yield* use.pipe(Effect.provide(repositories))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const createWorkspaceAndPlugin = Effect.gen(function*() {
   const workspaces = yield* WorkspaceRepository

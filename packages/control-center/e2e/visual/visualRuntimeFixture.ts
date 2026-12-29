@@ -1,10 +1,11 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import * as AwsClientConfig from "@knpkv/codecommit-core/AwsClientConfig.js"
 import { installCaptureClock, VISUAL_TIME } from "@knpkv/design-conformance/capture"
 import { type Page, test as base } from "@playwright/test"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
@@ -148,26 +149,21 @@ export const startVisualRuntimeFixture = async (): Promise<VisualRuntimeFixture>
       maxRetries: 0
     })
     let nextId = 10
-    const cryptoLayer = Layer.effect(
-      Crypto.Crypto,
-      Effect.map(Crypto.Crypto, (cryptoService) => ({
-        "~effect/Crypto": "~effect/Crypto",
-        nextIntUnsafe: () => cryptoService.nextIntUnsafe(),
-        nextDoubleUnsafe: () => cryptoService.nextDoubleUnsafe(),
-        randomBytes: (size) => cryptoService.randomBytes(size),
-        digest: (algorithm, data) => cryptoService.digest(algorithm, data),
-        random: cryptoService.random,
-        randomBoolean: cryptoService.randomBoolean,
-        randomInt: cryptoService.randomInt,
-        randomBetween: (min, max) => cryptoService.randomBetween(min, max),
-        randomIntBetween: (min, max, options) => cryptoService.randomIntBetween(min, max, options),
-        randomShuffle: (elements) => cryptoService.randomShuffle(elements),
-        randomUUIDv4: cryptoService.randomUUIDv4,
-        randomULID: cryptoService.randomULID,
-        randomUUIDv7: Effect.sync(() => `01890f6f-6d6a-7cc0-98d2-${String(nextId++).padStart(12, "0")}`)
-      }))
-    ).pipe(Layer.provide(NodeServices.layer))
-    const platform = Layer.mergeAll(NodeServices.layer, clockLayer, cryptoLayer, apiAudit.layer)
+    const secureRandomLayer = Layer.effect(
+      SecureRandom.SecureRandom,
+      Effect.map(SecureRandom.SecureRandom, (secureRandom) =>
+        SecureRandom.SecureRandom.of({
+          ...secureRandom,
+          uuidV7: () => Effect.sync(() => `01890f6f-6d6a-7cc0-98d2-${String(nextId++).padStart(12, "0")}`)
+        }))
+    ).pipe(Layer.provide(NodeCrypto.layerSecureRandom))
+    const platform = Layer.mergeAll(
+      NodeServices.layer,
+      clockLayer,
+      NodeCrypto.layerDigest,
+      secureRandomLayer,
+      apiAudit.layer
+    )
     const database = databaseLayer(allocated.persistenceConfig)
     const foundation = Layer.mergeAll(
       persistenceLayerFromDatabase(allocated.persistenceConfig).pipe(Layer.provide(database)),

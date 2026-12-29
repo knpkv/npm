@@ -1,5 +1,4 @@
-import * as BrowserCrypto from "@effect/platform-browser/BrowserCrypto"
-import * as Crypto from "effect/Crypto"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as Schema from "effect/Schema"
@@ -21,8 +20,8 @@ import { makeAuthenticatedMutationClient } from "../authenticatedMutationClient.
 
 /** Generate a browser-native UUID v7 without weakening the public identifier contract. */
 export const makeRelationshipRepairReviewId = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
-  const uuid = yield* cryptoService.randomUUIDv7
+  const secureRandom = yield* SecureRandom.SecureRandom
+  const uuid = yield* secureRandom.uuidV7()
   return yield* Schema.decodeUnknownEffect(RelationshipRepairReviewIdSchema)(uuid)
 })
 
@@ -67,7 +66,8 @@ export const browserRelationshipRepairTransport: RelationshipRepairTransport = {
       }).pipe(Effect.provide(FetchHttpClient.layer)),
       { signal }
     ),
-  makeReviewId: () => Effect.runPromise(makeRelationshipRepairReviewId.pipe(Effect.provide(BrowserCrypto.layer))),
+  makeReviewId: () =>
+    Effect.runPromise(makeRelationshipRepairReviewId.pipe(Effect.provide(SecureRandom.layerWebCrypto))),
   review: (proposalId, reviewId, decision, rationale, signal) =>
     Effect.runPromise(
       Effect.gen(function*() {

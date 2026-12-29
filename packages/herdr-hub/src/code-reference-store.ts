@@ -2,7 +2,8 @@
 import { CodeReference } from "@knpkv/codecommit-web/host"
 import { CodeCoordinates, CodeHostReadError, type CodeReferenceStore } from "@knpkv/codecommit-web/host/server"
 import { openPrivateSqlite } from "@knpkv/herdr-fleet/sqlite"
-import { Crypto, Effect, Schema } from "effect"
+import { Effect, Schema } from "effect"
+import { SecureRandom } from "effect/crypto"
 
 const storedCoordinates = Schema.Struct({ coordinates: Schema.String })
 const storedReference = Schema.Struct({ reference: CodeReference })
@@ -39,14 +40,14 @@ export const makeCodeReferences = Effect.fn("CodeReferenceStore.make")(function*
     }).pipe(Effect.mapError(unavailable)),
     (resource) => Effect.sync(() => resource.database.close())
   )
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const database = opened.database
   const reference = Effect.fn("CodeReferenceStore.reference")(function*(coordinates: CodeCoordinates) {
     const key = encodeCoordinates(coordinates)
     const find = () => database.prepare("SELECT reference FROM code_references WHERE coordinates = ?").get(key)
     const existing = yield* Effect.try({ try: find, catch: unavailable })
     const generated = existing === undefined ?
-      yield* cryptoService.randomUUIDv4.pipe(Effect.mapError(unavailable)) :
+      yield* secureRandom.uuidV4() :
       (yield* Schema.decodeUnknownEffect(storedReference)(existing).pipe(Effect.mapError(unavailable))).reference
     yield* Effect.try({
       try: () => {

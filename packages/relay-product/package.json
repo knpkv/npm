@@ -54,16 +54,16 @@
     "@knpkv/rly": "workspace:^"
   },
   "peerDependencies": {
-    "effect": "4.0.0",
+    "effect": "4.2.2",
     "react": "^19.2.8",
     "@knpkv/relay": "workspace:^"
   },
   "devDependencies": {
-    "@effect/vitest": "4.0.0",
+    "@effect/vitest": "4.2.2",
     "@knpkv/rly": "workspace:^",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "effect": "4.0.0",
+    "effect": "4.2.2",
     "happy-dom": "21.0.4",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",

@@ -22,7 +22,8 @@
  * @module
  */
 import { type BackendStatus, type ObjectRef, objectRefKey, type RelayBackendId } from "@knpkv/relay/wire"
-import { Crypto, Data, Effect, type Exit, Fiber, type ManagedRuntime, Stream } from "effect"
+import { Data, Effect, type Exit, Fiber, type ManagedRuntime, Stream } from "effect"
+import { SecureRandom } from "effect/crypto"
 import type { HttpClient } from "effect/http"
 
 import type { RelayClient, RelayRequestFailure } from "./relay-client.js"
@@ -37,7 +38,7 @@ import {
 export type RelayConversationListener = (state: RelayConversationState, event: RelayClientEvent | null) => void
 
 /** What the page runs Relay's requests with: a fetch client and the browser's crypto, provided at its edge. */
-export type RelayRuntime = ManagedRuntime.ManagedRuntime<HttpClient.HttpClient | Crypto.Crypto, never>
+export type RelayRuntime = ManagedRuntime.ManagedRuntime<HttpClient.HttpClient | SecureRandom.SecureRandom, never>
 
 /** One message to send: its text, and the request id the composer made for this draft. */
 export interface RelayOutgoingMessage {
@@ -200,8 +201,8 @@ export const makeRelayConversations = (client: RelayClient, runtime: RelayRuntim
     newRequestId: () =>
       runtime.runPromiseExit(
         Effect.gen(function*() {
-          const ids = yield* Crypto.Crypto
-          return yield* ids.randomUUIDv7
+          const secureRandom = yield* SecureRandom.SecureRandom
+          return yield* secureRandom.uuidV7()
         }).pipe(Effect.mapError(() => new SendIdUnavailable()))
       ),
     retry,

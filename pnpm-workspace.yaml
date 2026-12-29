@@ -29,11 +29,11 @@ overrides:
   semver@>=6.0.0 <6.3.2: 6.3.2
   semver@>=7.0.0 <7.8.6: 7.8.6
   vitest: "catalog:"
-  "@effect/vitest": 4.0.0
-  "@effect/platform-bun": 4.0.0
-  "@effect/platform-node": 4.0.0
+  "@effect/vitest": 4.2.2
+  "@effect/platform-bun": 4.2.2
+  "@effect/platform-node": 4.2.2
   "@atlaskit/react-ufo": 7.1.0
-  effect: 4.0.0
+  effect: 4.2.2
   # GHSA-834v-8h66-3h79: happy-dom <=21.0.3 ESM import alias reaches host code; only 21.0.4+ is patched
   happy-dom: 21.0.4
   # GHSA-253c-mchw-3w2r and GHSA-vfgh-jcmw-g37q: markdown-it <14.3.3; keep prosemirror-markdown on 14.x
@@ -105,14 +105,18 @@ minimumReleaseAgeExclude:
   - js-yaml@4.3.2
   - nanoid@3.3.18
   - postcss@8.5.23
+  - "@effect/tsgo-darwin-arm64@0.81.1"
+  - "@effect/tsgo-darwin-x64@0.81.1"
+  - "@effect/tsgo-linux-arm64@0.81.1"
+  - "@effect/tsgo-linux-arm@0.81.1"
+  - "@effect/tsgo-linux-x64@0.81.1"
+  - "@effect/tsgo-win32-arm64@0.81.1"
+  - "@effect/tsgo-win32-x64@0.81.1"
+  - "@effect/tsgo@0.81.1"
 
 patchedDependencies:
   # Keep the diff renderer compatible with Control Center's strict style-src policy.
   "@pierre/diffs@1.5.1": patches/@pierre__diffs@1.5.1.patch
-  # effect-qb 0.22–0.23 target Effect 4.0.0-rc and import the removed effect/unstable/sql paths.
-  # Remap them to effect/sql and adapt to the single-key Schema.brand and UnionOptions APIs.
-  # control-center-sql ships this patched runtime in dist/vendor/effect-qb until upstream supports Effect 4.0.0.
-  "effect-qb@0.22.0": patches/effect-qb@0.22.0.patch
 
 auditConfig:
   ignoreGhsas:

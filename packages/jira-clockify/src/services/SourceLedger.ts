@@ -277,9 +277,10 @@ export const layer = Layer.effect(
     const ownLockIdentity = Effect.gen(function*() {
       const stat = yield* fs.readFileString("/proc/self/stat")
       const pid = Number(/^\d+/u.exec(stat)?.[0])
-      const namespace = Option.getOrUndefined((yield* fs.stat("/proc/self/ns/pid")).ino)
+      // The lock file stores the inode as a JSON number, so one a number can't hold exactly is refused.
+      const namespace = Number(Option.getOrElse((yield* fs.stat("/proc/self/ns/pid")).ino, () => 0n))
       if (
-        !Number.isSafeInteger(pid) || pid <= 0 || namespace === undefined ||
+        !Number.isSafeInteger(pid) || pid <= 0 ||
         !Number.isSafeInteger(namespace) || namespace <= 0
       ) return null
       return lockOwner(pid, namespace)

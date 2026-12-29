@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Result, Schema } from "effect"
@@ -24,7 +25,7 @@ const withRepository = <Success, Failure>(
     const database = databaseLayer(config)
     const repository = TimelineExportAuditRepository.layer.pipe(Layer.provideMerge(database))
     return yield* use.pipe(Effect.provide(repository))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const seedAuthority = Effect.gen(function*() {
   const { sql } = yield* Database

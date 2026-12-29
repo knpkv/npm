@@ -20,6 +20,7 @@ const makeHandle = (
   ChildProcessSpawner.makeHandle({
     all: stdout,
     exitCode: Effect.never,
+    exitStatus: Effect.never,
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
     isRunning: Effect.succeed(true),

@@ -12,8 +12,9 @@ import {
 import { type ConnectSelfBody } from "@knpkv/herdr-connect/model"
 import { decodeBoundedResponseJson, loadConfiguration } from "@knpkv/herdr-fleet"
 import { type HostConfiguration } from "@knpkv/herdr-fleet/model"
-import { Config, Console, Crypto, Effect, Option, Schema } from "effect"
+import { Config, Console, Effect, Option, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
+import { SecureRandom } from "effect/crypto"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import type { Mutable } from "effect/Types"
 import { fleetConfigPath } from "./config-path.js"
@@ -106,13 +107,11 @@ export const makeRelayPostCommand = <A, E, R>(report: (body: ConnectPostBody) =>
       goalStep: Flag.String("goal-step").pipe(Flag.optional)
     },
     Effect.fn("Relay.post")(function*({ eventId, goalStep, kind, text }) {
-      const cryptoService = yield* Crypto.Crypto
+      const secureRandom = yield* SecureRandom.SecureRandom
       const fields = {
         kind,
         text,
-        eventId: Option.isSome(eventId) ? eventId.value : yield* cryptoService.randomUUIDv4.pipe(
-          Effect.mapError(() => new Unavailable({ operation: "post.event-id" }))
-        )
+        eventId: Option.isSome(eventId) ? eventId.value : yield* secureRandom.uuidV4()
       }
       const body = yield* decodeRelayPostBody(
         Option.isSome(goalStep) ? { ...fields, goalStep: goalStep.value } : fields

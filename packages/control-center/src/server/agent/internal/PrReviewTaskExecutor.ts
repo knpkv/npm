@@ -20,7 +20,7 @@ import {
 } from "@knpkv/ai-runtime"
 import * as Toolkit from "effect/ai/Toolkit"
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import { Base64, Hex } from "effect/encoding"
@@ -594,18 +594,14 @@ const resolveAnchor = Effect.fn("PrReviewTaskExecutor.resolveAnchor")(function*(
 })
 
 const stableSuggestionId = Effect.fn("PrReviewTaskExecutor.stableSuggestionId")(function*(
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   providerId: ClaimedAgentJob["providerId"],
   subject: typeof PrReviewSubject.Type,
   suggestion: PrReviewSuggestionDraftType
 ) {
   const material = prReviewSuggestionIdentityMaterial(subject, suggestion)
   const bytes = yield* utf8Bytes(providerId, material)
-  const digest = yield* cryptoService.digest("SHA-256", bytes).pipe(
-    Effect.mapError(() =>
-      providerFailure(providerId, "protocol", "PR review suggestion identity could not be derived.", false)
-    )
-  )
+  const digest = yield* digestService.digest(Digest.sha256, bytes)
   return yield* Schema.decodeUnknownEffect(PrReviewSuggestionId)(
     `sha256:${Hex.encode(digest)}`
   ).pipe(
@@ -757,7 +753,7 @@ const validatedOrientation = Effect.fn("PrReviewTaskExecutor.validatedOrientatio
 })
 
 const stableNoteId = Effect.fn("PrReviewTaskExecutor.stableNoteId")(function*(
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   providerId: ClaimedAgentJob["providerId"],
   subject: typeof PrReviewSubject.Type,
   note: PrReviewNoteDraftType
@@ -773,11 +769,7 @@ const stableNoteId = Effect.fn("PrReviewTaskExecutor.stableNoteId")(function*(
       note.location
     ])
   )
-  const digest = yield* cryptoService.digest("SHA-256", bytes).pipe(
-    Effect.mapError(() =>
-      providerFailure(providerId, "protocol", "PR review note identity could not be derived.", false)
-    )
-  )
+  const digest = yield* digestService.digest(Digest.sha256, bytes)
   return yield* Schema.decodeUnknownEffect(PrReviewNoteId)(
     `sha256:${Hex.encode(digest)}`
   ).pipe(
@@ -815,7 +807,7 @@ const projectedReportBytes = (
   })).byteLength
 
 const anchorReport = Effect.fn("PrReviewTaskExecutor.anchorReport")(function*(
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   claim: ClaimedAgentJob,
   session: PrReviewSandboxSession,
   untrustedOutput: string,
@@ -863,7 +855,7 @@ const anchorReport = Effect.fn("PrReviewTaskExecutor.anchorReport")(function*(
       relatedLocations: yield* validatedRelatedLocations(claim.providerId, session, suggestion)
     }
     const suggestionId = yield* stableSuggestionId(
-      cryptoService,
+      digestService,
       claim.providerId,
       subject,
       canonicalSuggestion
@@ -906,7 +898,7 @@ const anchorReport = Effect.fn("PrReviewTaskExecutor.anchorReport")(function*(
       }
       : { ...note, location }
     const noteId = yield* stableNoteId(
-      cryptoService,
+      digestService,
       claim.providerId,
       subject,
       canonicalNote
@@ -1075,7 +1067,7 @@ exact anchor and evidence before appending an immutable revision.
 `.trim()
 
 const makeExecutor = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const runtimes = yield* AgentRuntimeRegistry
   const sessions = yield* PrReviewSandboxSessions
   const history = yield* PrReviewThreadHistory
@@ -1168,11 +1160,7 @@ const makeExecutor = Effect.gen(function*() {
       )
     )
     const attemptBytes = yield* utf8Bytes(claim.providerId, `${claim.jobId}:${String(claim.attemptSequence)}`)
-    const attemptDigest = yield* cryptoService.digest("SHA-256", attemptBytes).pipe(
-      Effect.mapError(() =>
-        providerFailure(claim.providerId, "protocol", "Review attempt identity could not be derived.", false)
-      )
-    )
+    const attemptDigest = yield* digestService.digest(Digest.sha256, attemptBytes)
     const attemptId = Hex.encode(attemptDigest).slice(0, 12)
     const onRuntimeActivity = (event: AgentRuntimeEvent) =>
       onActivity(attachAgentRuntimeMetadata(event, selected.runtimeMetadata))
@@ -1296,7 +1284,7 @@ const makeExecutor = Effect.gen(function*() {
               )
             }
             const normalizedOutput = yield* normalizeNativeReviewOutput(claim.providerId, output)
-            const report = yield* anchorReport(cryptoService, claim, session, normalizedOutput, onRuntimeActivity)
+            const report = yield* anchorReport(digestService, claim, session, normalizedOutput, onRuntimeActivity)
             return reportExecution(report)
           }
           if (languageModel === undefined) {
@@ -1356,7 +1344,7 @@ const makeExecutor = Effect.gen(function*() {
             const edit = yield* validateTargetedEdit(claim.providerId, session, result.edit)
             return targetedExecution(edit, selected.runtimeMetadata)
           }
-          const report = yield* anchorReport(cryptoService, claim, session, output, onRuntimeActivity)
+          const report = yield* anchorReport(digestService, claim, session, output, onRuntimeActivity)
           return reportExecution(report)
         }).pipe(
           Effect.mapError((failure) =>
@@ -1440,5 +1428,5 @@ export class PrReviewTaskExecutor extends Context.Service<
 export const prReviewTaskExecutorLayer: Layer.Layer<
   PrReviewTaskExecutor,
   never,
-  AgentRuntimeRegistry | Crypto.Crypto | PrReviewSandboxSessions | PrReviewThreadHistory
+  AgentRuntimeRegistry | Digest.Digest | PrReviewSandboxSessions | PrReviewThreadHistory
 > = Layer.effect(PrReviewTaskExecutor, makeExecutor)

@@ -180,12 +180,7 @@ export const AwsClientGatedLive: Layer.Layer<
       const g: GateParams = { operation: op, context: ctx(params), accountProfile: a.profile, region: a.region }
       return Stream.unwrap(
         checkPermission(g).pipe(
-          Effect.flatMap((ps) =>
-            Clock.currentTimeMillis.pipe(Effect.map((start) => ({
-              ps,
-              start
-            })))
-          ),
+          Effect.zipWith(Clock.currentTimeMillis, (ps, start) => ({ ps, start })),
           Effect.map(({ ps, start }) =>
             method(params).pipe(
               Stream.onEnd(

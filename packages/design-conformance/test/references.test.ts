@@ -1,14 +1,16 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { expect, layer } from "@effect/vitest"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 
 import { loadReferences, readVerifiedJson, verifiedBody } from "../src/references.js"
 import { Fixture } from "../src/schema.js"
 
-layer(NodeServices.layer)("reference filesystem", (it) => {
+layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("reference filesystem", (it) => {
   it.effect("a product root symlink fails while its ordinary tree and a linked ancestor remain valid", () =>
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem
@@ -56,7 +58,7 @@ layer(NodeServices.layer)("reference filesystem", (it) => {
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const cryptoService = yield* Crypto.Crypto
+      const digestService = yield* Digest.Digest
       const source = yield* path.fromFileUrl(new URL("../../../design-refs/_fixture/", import.meta.url))
       const hashed = (root: string, relative: string, body: string) =>
         Effect.gen(function*() {
@@ -64,7 +66,7 @@ layer(NodeServices.layer)("reference filesystem", (it) => {
           yield* fs.writeFileString(path.join(root, relative), body)
           const manifestPath = path.join(root, "manifest.json")
           const manifest: { files: Record<string, string> } = JSON.parse(yield* fs.readFileString(manifestPath))
-          const digest = yield* cryptoService.digest("SHA-256", new TextEncoder().encode(body))
+          const digest = yield* digestService.digest(Digest.sha256, new TextEncoder().encode(body))
           manifest.files[relative] = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")
           yield* fs.writeFileString(manifestPath, JSON.stringify(manifest))
         })

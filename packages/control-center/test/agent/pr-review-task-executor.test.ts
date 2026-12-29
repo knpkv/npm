@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import {
@@ -342,7 +343,7 @@ const runShellCommand = (
   ).pipe(
     Effect.orDie,
     // @effect-diagnostics-next-line strictEffectProvide:off
-    Effect.provide(NodeServices.layer)
+    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))
   )
 
 interface SessionObservation {
@@ -714,7 +715,7 @@ const runExecutor = <Success, Failure>(
     )
   }).pipe(
     // @effect-diagnostics-next-line strictEffectProvide:off
-    Effect.provide(fake.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+    Effect.provide(fake.layer.pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)))),
     Effect.scoped,
     Effect.map((result) => ({ fake, result }))
   )
@@ -907,7 +908,7 @@ describe("PR review task executor", () => {
           Layer.provide(Layer.succeed(AgentRuntimeRegistry, nativeRegistry)),
           Layer.provide(nativeSessionLayer),
           Layer.provide(historyLayer),
-          Layer.provideMerge(NodeServices.layer)
+          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
         )
       ),
       Effect.scoped
@@ -998,7 +999,7 @@ describe("PR review task executor", () => {
               })
             )
           ),
-          Layer.provideMerge(NodeServices.layer)
+          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
         )
       ),
       Effect.scoped
@@ -1096,7 +1097,7 @@ describe("PR review task executor", () => {
               })
             )
           ),
-          Layer.provideMerge(NodeServices.layer)
+          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
         )
       ),
       Effect.scoped
@@ -1191,7 +1192,7 @@ describe("PR review task executor", () => {
               })
             )
           ),
-          Layer.provideMerge(NodeServices.layer)
+          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
         )
       ),
       Effect.scoped
@@ -1423,7 +1424,7 @@ describe("PR review task executor", () => {
       )
     }).pipe(
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 
@@ -1741,7 +1742,10 @@ describe("PR review task executor", () => {
           assert.isTrue(
             observation.commands.some((command) => command === `revisions.patchApplies ${HEAD_REVISION}`)
           )
-          assert.match(result.notes[0]?.noteId ?? "", /^sha256:[0-9a-f]{64}$/u)
+          assert.strictEqual(
+            result.notes[0]?.noteId,
+            "sha256:d844590be2b285f949a949f58f0e06f3cca5ba18d12abb5950eeec6f295de6e8"
+          )
           assert.strictEqual(result.notes[0]?.reason, "low-confidence")
           assert.deepStrictEqual(result.notes[0]?.location, {
             path: EVIDENCE_PATH,
@@ -1993,7 +1997,7 @@ describe("PR review task executor", () => {
       assert.deepStrictEqual(mixedDeletionAndAddition.result.suggestions, [])
     }).pipe(
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 
@@ -2045,9 +2049,9 @@ describe("PR review task executor", () => {
           assert.strictEqual(result.schemaVersion, 3)
           assert.strictEqual(result.completion.status, "complete")
           assert.strictEqual(result.suggestions.length, 1)
-          assert.match(
-            result.suggestions[0]?.suggestionId ?? "",
-            /^sha256:[0-9a-f]{64}$/u
+          assert.strictEqual(
+            result.suggestions[0]?.suggestionId,
+            "sha256:2abe7027e1386a518ea5d236dbc75815ec5cd3dfd2e8c0d47ddf7b20ca3fc126"
           )
           assert.deepStrictEqual(
             observation.operations.slice(0, 3),
@@ -2649,7 +2653,7 @@ describe("PR review task executor", () => {
     )
   })
 
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     it.effect("validates evidence against the host checkout, not the agent-writable sandbox copy", () =>
       Effect.scoped(
         Effect.gen(function*() {

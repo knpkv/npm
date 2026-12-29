@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // `herdr-hub apps …` and `herdr-hub login`: builds the CLI's environment from this machine (paths, the hub's loopback port, this process)
 // and runs the command. Everything it decides is in `cli.ts`.
-import { NodeHttpClient, NodeRuntime, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeRuntime, NodeServices } from "@effect/platform-node"
 import { BrowserOpener } from "@knpkv/browser-pairing/launch"
 import { HubPaths, loadConfiguration } from "@knpkv/herdr-fleet"
-import type { Crypto } from "effect"
 import { Console, Effect, FileSystem, Layer, Option, Path, Schema } from "effect"
 import { Command } from "effect/cli"
+import type { SecureRandom } from "effect/crypto"
 import type { ChildProcessSpawner } from "effect/process"
 import { hostname } from "node:os"
 import process from "node:process"
@@ -61,7 +61,7 @@ const environment = Layer.effect(
     })
     const user = { name: process.env.USER ?? process.env.USERNAME ?? "user", uid: process.getuid?.() ?? -1 }
     const context = yield* Effect.context<
-      FileSystem.FileSystem | Path.Path | Crypto.Crypto | ChildProcessSpawner.ChildProcessSpawner
+      FileSystem.FileSystem | Path.Path | SecureRandom.SecureRandom | ChildProcessSpawner.ChildProcessSpawner
     >()
     return {
       store,
@@ -96,7 +96,7 @@ const environment = Layer.effect(
 )
 
 const platform = Layer.mergeAll(
-  Layer.provideMerge(HubPaths.layer, NodeServices.layer),
+  Layer.provideMerge(HubPaths.layer, Layer.merge(NodeServices.layer, NodeCrypto.layer)),
   NodeHttpClient.layerNodeHttp,
   BrowserOpener.layer.pipe(Layer.provide(NodeServices.layer))
 )

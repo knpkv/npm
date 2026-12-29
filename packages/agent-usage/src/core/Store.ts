@@ -22,7 +22,7 @@
  * @module
  */
 import { SqliteMigrator } from "@effect/sql-sqlite-node"
-import { Context, Effect, Layer, Option, Schema } from "effect"
+import { Array as Arr, Context, Effect, Layer, Option, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import {
   Agent,
@@ -294,8 +294,8 @@ export class UsageStore extends Context.Service<UsageStore, {
 
       const insertEvents = Effect.fnUntraced(function*(events: ReadonlyArray<UsageEvent>) {
         let added = 0
-        for (let start = 0; start < events.length; start += EVENT_BATCH) {
-          const rows = events.slice(start, start + EVENT_BATCH).map((event) => ({
+        for (const batch of Arr.chunksOf(events, EVENT_BATCH)) {
+          const rows = Arr.map(batch, (event) => ({
             agent: event.agent,
             dedupe_key: event.dedupeKey,
             machine: event.machine,
@@ -322,7 +322,7 @@ export class UsageStore extends Context.Service<UsageStore, {
           // A Claude request read again with larger counts (its final streamed usage) takes them;
           // its time and attribution stay as first recorded. Codex keys are byte offsets: never.
           const fresh = new Set(inserted.map((row) => row.dedupe_key))
-          for (const event of events.slice(start, start + EVENT_BATCH)) {
+          for (const event of batch) {
             if (event.agent !== "claude" || fresh.has(event.dedupeKey)) continue
             yield* sql`
               UPDATE usage_events SET
@@ -337,8 +337,8 @@ export class UsageStore extends Context.Service<UsageStore, {
       })
 
       const insertSnapshots = Effect.fnUntraced(function*(snapshots: ReadonlyArray<LimitSnapshot>) {
-        for (let start = 0; start < snapshots.length; start += EVENT_BATCH) {
-          const rows = snapshots.slice(start, start + EVENT_BATCH).map((snapshot) => ({
+        for (const batch of Arr.chunksOf(snapshots, EVENT_BATCH)) {
+          const rows = Arr.map(batch, (snapshot) => ({
             agent: snapshot.agent,
             machine: snapshot.machine,
             source: snapshot.source,
@@ -352,8 +352,8 @@ export class UsageStore extends Context.Service<UsageStore, {
       })
 
       const insertBalances = Effect.fnUntraced(function*(balances: ReadonlyArray<BalanceReading>) {
-        for (let start = 0; start < balances.length; start += EVENT_BATCH) {
-          const rows = balances.slice(start, start + EVENT_BATCH).map((balance) => ({
+        for (const batch of Arr.chunksOf(balances, EVENT_BATCH)) {
+          const rows = Arr.map(batch, (balance) => ({
             kind: balance.kind,
             machine: balance.machine,
             observed_at: balance.observedAt,

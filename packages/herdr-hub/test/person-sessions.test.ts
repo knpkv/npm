@@ -1,6 +1,6 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, FileSystem, Path, Redacted } from "effect"
+import { Effect, FileSystem, Layer, Path, Redacted } from "effect"
 import { TestClock } from "effect/testing"
 import { DatabaseSync } from "node:sqlite"
 import {
@@ -36,7 +36,7 @@ const withSessions = <A, E, R>(run: (sessions: Sessions, file: string) => Effect
   }).pipe(Effect.scoped)
 
 describe("person sessions", () => {
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     // The browser holds the token; the hub keeps only its digest, so a copied database opens no session.
     it.effect("opens a session by its token and keeps only the token's digest", () =>
       withSessions((sessions, file) =>
@@ -141,6 +141,16 @@ describe("person sessions", () => {
           expect(yield* csrfMatches(token, Redacted.value(yield* csrfFor(token)))).toBe(true)
           expect(yield* csrfMatches(token, Redacted.value(second.csrf))).toBe(false)
           expect(yield* csrfMatches(token, undefined)).toBe(false)
+        })
+      ))
+
+    // Pages opened before an upgrade keep the token they were served, so its derivation can't move.
+    it.effect("derives the same CSRF token for a known session token", () =>
+      withSessions(() =>
+        Effect.gen(function*() {
+          expect(Redacted.value(yield* csrfFor("ab".repeat(32)))).toBe(
+            "399ae55a727efc04ff91a4b062e61f3c11cb0ad7f59553abcd718927c5045c04"
+          )
         })
       ))
 

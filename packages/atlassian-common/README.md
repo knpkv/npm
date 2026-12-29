@@ -21,7 +21,7 @@ pnpm add @knpkv/atlassian-common
 
 ## OAuth2 + PKCE
 
-Uses Effect's platform `Crypto` service. PKCE code verifier/challenge use `effect/encoding/Base64Url` for base64url.
+Uses Effect's `SecureRandom` and `Digest` services, both provided by `NodeCrypto.layer`. PKCE code verifier/challenge use `effect/encoding/Base64Url` for base64url.
 
 ```typescript
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
@@ -92,7 +92,7 @@ export const layer = Layer.effect(
 ```
 
 `NodeCliAuthLive` supplies the callback server and token storage on Node; the layer
-still needs `HttpClient`, `ChildProcessSpawner` and `Crypto`. Login prints the
+still needs `HttpClient`, `ChildProcessSpawner`, `SecureRandom` and `Digest`. Login prints the
 authorization URL, then tries `open`, `xdg-open` and `rundll32.exe`; if none succeeds
 it says so on stderr and keeps waiting for the callback. It is a separate subpath from
 `./auth` because it carries a Node HTTP server and a browser launcher.

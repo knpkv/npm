@@ -1,4 +1,4 @@
-import type * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 
@@ -111,7 +111,7 @@ export const encodeReconciliationInboxOutcome = Effect.fn(
 )(function*(outcome: ReconciliationInboxOutcome): Effect.fn.Return<
   EncodedGovernedActionDispatchOutcome,
   GovernedActionDigestError,
-  Crypto.Crypto
+  Digest.Digest
 > {
   const encoded = yield* encodeOutcome(outcome).pipe(
     Effect.mapError(() => new GovernedActionDigestError({ operation: "encode" }))

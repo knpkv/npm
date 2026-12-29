@@ -39,7 +39,8 @@ const portalError = (type: string, status: number): Reply => ({
 /**
  * Identity Center: registration and device authorization always succeed; `/token` answers from `tokens`
  * in order (the last repeats); the portal answers role credentials lasting `roleLifetime`, or `portal`, and
- * `/logout` with an empty 200, or `logout`.
+ * `/logout` with an empty 200, or `logout`. Its client spans record every header, which Effect leaves off by
+ * default, so a test sees what an exporter would get once someone turns that on.
  */
 const identityCenter = (
   tokens: Array<Reply>,
@@ -98,7 +99,7 @@ const identityCenter = (
         })
       )
     })
-  )
+  ).pipe(HttpClient.transformResponse(Effect.provideService(HttpClient.TracerHeaderFilter, () => true)))
 
 const granted = (accessToken = "access-1", expiresIn = 3_600, refreshToken = "refresh-1") =>
   ok({ accessToken, expiresIn, refreshToken, tokenType: "Bearer" })

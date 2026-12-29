@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, it } from "@effect/vitest"
 import {
   Account,
@@ -8,7 +8,7 @@ import {
   PullRequestId,
   RepositoryName
 } from "@knpkv/codecommit-core/Domain.js"
-import { ConfigProvider, Effect, FileSystem, Schema, Stream } from "effect"
+import { ConfigProvider, Effect, FileSystem, Layer, Schema, Stream } from "effect"
 import { PullRequestRelayReviewResponse, type RelayReviewStreamEvent } from "../src/server/Api.js"
 import { reviewRunOfResponse } from "../src/server/review/review-run-projection.js"
 import { ReviewRunStoreError } from "../src/server/review/ReviewRunReader.js"
@@ -107,7 +107,7 @@ it.effect("successful history saves leave completed output unchanged", () =>
     expect(yield* record(pr, response)).toEqual(response)
   }))
 
-it.layer(NodeServices.layer)("recorder configuration", (it) => {
+it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("recorder configuration", (it) => {
   it.effect("missing home leaves route construction usable and only warns on completed history", () =>
     Effect.gen(function*() {
       const save = yield* makeReviewRunRecorder().pipe(

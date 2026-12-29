@@ -30,7 +30,7 @@ type Answer = readonly [number, unknown]
 const routed = (routes: Readonly<Record<string, Answer | ((url: URL) => Answer)>>) =>
   HttpClient.make((request) => {
     const url = new URL(request.url)
-    for (const [key, value] of request.urlParams.params) url.searchParams.append(key, value)
+    for (const [key, value] of request.urlParams.params) url.searchParams.append(key, String(value))
     const route = routes[url.pathname]
     const [status, body] = route === undefined ? [404, {}] : Predicate.isFunction(route) ? route(url) : route
     return Effect.succeed(

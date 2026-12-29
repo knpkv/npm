@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import type { HostConfiguration, HostOperations } from "@knpkv/herdr-fleet"
 import { JobStore, makeFleetService } from "@knpkv/herdr-fleet"
@@ -7,7 +7,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import { join } from "node:path"
 import { makeHerdrTerminalConnector, terminalStderrMaxBytes } from "../src/terminal.js"
 
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 
 const configuration = (root: string): HostConfiguration => ({
   allowedUsers: ["owner@example.com"],
@@ -76,6 +76,7 @@ describe("Herdr terminal stderr budget", () => {
           Effect.succeed(ChildProcessSpawner.makeHandle({
             all: Stream.never,
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
             getInputFd: () => Sink.drain,
             getOutputFd: () => Stream.empty,
             isRunning: Effect.succeed(true),

@@ -218,7 +218,7 @@ export const cachedPullRequest = (
 ): Effect.Effect<Domain.PullRequest, ApiError> => {
   const coordinatesEffect = decodePullRequestCoordinates(awsAccountId).pipe(
     Effect.mapError((error) => new ApiError({ message: error.message })),
-    Effect.flatMap((token) => {
+    Effect.flatMap((token): Effect.Effect<Option.Option<PullRequestSelectionCoordinates>, ApiError> => {
       if (Option.isSome(token)) {
         if (token.value.pullRequestId !== pullRequestId) {
           return Effect.fail(new ApiError({ message: "The pull-request coordinate token does not match its route" }))

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -210,7 +211,7 @@ describe("workspace package artifacts", () => {
         "lockfileVersion: '9.0'\nimporters:\n  packages/example:\n    dependencies:\n      bundled:\n        version: 2.0.0\n"
       )
       assert.notStrictEqual(yield* workspaceArtifactInputFingerprint(packageRoot), buildConfigChanged)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rebuilds workspace consumers when an emitted dependency changes", () =>
     Effect.gen(function*() {
@@ -297,7 +298,7 @@ describe("workspace package artifacts", () => {
         ),
         ["@knpkv/atlassian-common", "@knpkv/confluence-to-markdown"]
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects workspace dependency cycles before computing artifact fingerprints", () =>
     Effect.gen(function*() {
@@ -310,7 +311,7 @@ describe("workspace package artifacts", () => {
         error.reason,
         "workspace dependency cycle prevents artifact fingerprinting: @example/a, @example/b"
       )
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("fails when a successful dependency build leaves an advertised artifact missing", () =>
     Effect.gen(function*() {

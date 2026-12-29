@@ -1,4 +1,4 @@
-import { NodeHttpClient, NodeHttpServer, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeHttpServer, NodeServices } from "@effect/platform-node"
 import { expect, layer } from "@effect/vitest"
 import * as OwnerSession from "@knpkv/browser-pairing/owner-session"
 import { Effect, Layer, Redacted, Ref, Schema } from "effect"
@@ -53,7 +53,7 @@ const fixtures = routes.pipe(
   Layer.provideMerge(HttpServer.layerTestClient),
   Layer.provide(NodeHttpClient.layerNodeHttp),
   Layer.provideMerge(NodeHttpServer.layerServer(createServer, { host: "127.0.0.1", port: 0 })),
-  Layer.provideMerge(NodeServices.layer)
+  Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
 )
 
 const cookie = (session: OwnerSession.OwnerSessionService): string => session.sessionCookie.split(";")[0] ?? ""

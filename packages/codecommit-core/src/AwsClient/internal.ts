@@ -27,7 +27,7 @@
  */
 import * as DistilledCredentials from "@distilled.cloud/aws/Credentials"
 import * as DistilledRegion from "@distilled.cloud/aws/Region"
-import { Duration, Effect, Schedule, Schema } from "effect"
+import { Duration, Effect, Redacted, Schedule, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import * as Predicate from "effect/Predicate"
 import { AwsClientConfig, type AwsClientConfigContract, type AwsCredentialIdentity } from "../AwsClientConfig.js"
@@ -120,6 +120,18 @@ export const acquireCredentials = (
       Effect.catchTag("TimeoutError", (cause) => new AwsCredentialError({ profile, region, cause }))
     ))
 
+/** Credentials in the shape the AWS client signs with: the secret key and session token stay redacted. */
+export const signingCredentials = (
+  identity: AwsCredentialIdentity,
+  region: AwsRegion
+): DistilledCredentials.ResolvedCredentials =>
+  DistilledCredentials.fromAwsCredentialIdentity({
+    accessKeyId: identity.accessKeyId,
+    secretAccessKey: Redacted.make(identity.secretAccessKey),
+    ...(identity.sessionToken !== undefined && { sessionToken: Redacted.make(identity.sessionToken) }),
+    ...(identity.expiration !== undefined && { expiration: identity.expiration })
+  }, region)
+
 /**
  * Create a typed AwsApiError for a specific operation.
  */
@@ -171,7 +183,7 @@ export const withAwsContext = <A, E>(
     const provided = effect.pipe(
       Effect.provideService(
         DistilledCredentials.Credentials,
-        Effect.succeed(DistilledCredentials.fromAwsCredentialIdentity(credentials, account.region))
+        Effect.succeed(signingCredentials(credentials, account.region))
       ),
       Effect.provideService(HttpClient.HttpClient, httpClient),
       Effect.provideService(DistilledRegion.Region, Effect.succeed(account.region)),

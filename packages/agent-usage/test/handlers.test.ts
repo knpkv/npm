@@ -1,4 +1,4 @@
-import { NodeHttpClient, NodeHttpServer, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeHttpServer, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import * as OwnerSession from "@knpkv/browser-pairing/owner-session"
 import { Effect, Layer, Ref } from "effect"
@@ -62,7 +62,7 @@ const TestApp = Layer.unwrap(
   Layer.provideMerge(HttpServer.layerTestClient),
   Layer.provide(NodeHttpClient.layerNodeHttp),
   Layer.provideMerge(NodeHttpServer.layer(createServer, { host: "127.0.0.1", port: 0 })),
-  Layer.provideMerge(NodeServices.layer)
+  Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
 )
 
 describe("limits handler", () => {

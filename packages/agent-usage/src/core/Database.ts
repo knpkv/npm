@@ -88,7 +88,11 @@ export const databaseLayer = (
   Layer.unwrap(Effect.gen(function*() {
     const { filename, files } = yield* prepareStoreDirectory(directory)
     return UsageStore.layer.pipe(
-      Layer.provide(SqliteClient.layer({ filename })),
+      Layer.provide(
+        SqliteClient.layer({ filename }).pipe(
+          Layer.catch((cause) => Layer.effectContext(Effect.fail(new StoreError({ operation: "open", cause }))))
+        )
+      ),
       Layer.tap(() => restrictFiles(files))
     )
   }))

@@ -12,7 +12,7 @@
  * (a 4xx). Anything else — timeout, transport failure — keeps the credential so
  * the next run can retry.
  */
-import { NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { ConfigProvider } from "effect"
 import * as Data from "effect/Data"
@@ -58,7 +58,7 @@ const storage = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, HomeDirecto
 const getAccessTokenWith = (client: Layer.Layer<HttpClient.HttpClient>) =>
   makeAtlassianCliAuth(authOptions).pipe(
     Effect.flatMap((auth) => auth.getAccessToken()),
-    Effect.provide(Layer.mergeAll(client, NodeServices.layer, NodeCliAuthLive))
+    Effect.provide(Layer.mergeAll(client, NodeServices.layer, NodeCrypto.layer, NodeCliAuthLive))
   )
 
 // A client that never answers — the stall case, driven by TestClock. It reports
@@ -259,7 +259,9 @@ describe("Atlassian CLI token refresh", () => {
       const issued = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
       const auth = yield* makeAtlassianCliAuth(authOptions).pipe(
-        Effect.provide(Layer.mergeAll(gatedClient(issued, release), NodeServices.layer, NodeCliAuthLive))
+        Effect.provide(
+          Layer.mergeAll(gatedClient(issued, release), NodeServices.layer, NodeCrypto.layer, NodeCliAuthLive)
+        )
       )
 
       const owner = yield* auth.getAccessToken().pipe(Effect.forkChild({ startImmediately: true }))

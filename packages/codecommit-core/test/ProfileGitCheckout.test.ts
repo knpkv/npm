@@ -11,7 +11,7 @@ import { assert, it } from "@effect/vitest"
 import { Array, Effect, Layer, Sink, Stream } from "effect"
 import * as FileSystem from "effect/FileSystem"
 import * as PlatformError from "effect/PlatformError"
-import { ChildProcessSpawner } from "effect/process"
+import { ChildProcessSpawner, type CommandLine } from "effect/process"
 
 import * as ChildEnv from "../src/ChildEnv.js"
 import {
@@ -38,9 +38,9 @@ interface Reply {
 }
 
 interface Spawned {
-  readonly args: ReadonlyArray<string>
+  readonly args: ReadonlyArray<CommandLine.Word>
   readonly cwd: string | undefined
-  readonly env: Readonly<Record<string, string | undefined>> | undefined
+  readonly env: Readonly<Record<string, CommandLine.Word | undefined>> | undefined
   readonly extendEnv: boolean | undefined
 }
 
@@ -55,6 +55,7 @@ const handleFor = (reply: Reply) =>
   ChildProcessSpawner.makeHandle({
     all: Stream.empty,
     exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(reply.exitCode ?? 0)),
+    exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(reply.exitCode ?? 0) }),
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
     isRunning: Effect.succeed(false),

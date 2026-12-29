@@ -51,7 +51,7 @@ import type * as Cause from "effect/Cause"
 import * as Console from "effect/Console"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
-import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
+import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse, UrlParams } from "effect/http"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import { systemError } from "effect/PlatformError"
@@ -468,7 +468,7 @@ const fileInfo = (type: FileSystem.File.Info["type"]): FileSystem.File.Info => (
   mtime: Option.none(),
   atime: Option.none(),
   birthtime: Option.none(),
-  dev: 0,
+  dev: 0n,
   ino: Option.none(),
   mode: 0,
   nlink: Option.none(),
@@ -586,7 +586,7 @@ const fakeFileSystemLayer = (
       unreadable.includes(path)
         ? permissionDenied("stat", path)
         : path === "/proc/self/ns/pid" && pidNamespaceInode !== undefined
-        ? Effect.succeed({ ...fileInfo("File"), ino: Option.some(pidNamespaceInode) })
+        ? Effect.succeed({ ...fileInfo("File"), ino: Option.some(BigInt(pidNamespaceInode)) })
         : directories().has(path)
         ? Effect.succeed(fileInfo("Directory"))
         : files().has(path) || written[path] !== undefined
@@ -697,6 +697,7 @@ const fakeTerminalLayer = (
     Terminal.make({
       columns: Effect.succeed(options.columns),
       rows: Effect.succeed(24),
+      size: Effect.die("size should not be read by a headless command"),
       // Scoped in Effect 4, and the queue ends with `Cause.Done` rather than a terminal-specific
       // error. An exhausted script is still what a missing TTY looks like to `Prompt`.
       readInput: Effect.gen(function*() {
@@ -1248,7 +1249,7 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
               issueKey,
               id,
               payload,
-              adjustEstimate: [...request.urlParams].find(([key]) => key === "adjustEstimate")?.[1]
+              adjustEstimate: Option.getOrUndefined(UrlParams.getFirst(request.urlParams, "adjustEstimate"))
             })
           }
           return jsonResponse(request, 200, {
@@ -1389,7 +1390,7 @@ export const makeFakeHeadless = (options: FakeHeadlessOptions = {}) => {
           // A `key in (…)` search answers about exactly those keys. Any other JQL keeps the old
           // behaviour: whatever the ledger happens to hold. The query lives in `urlParams` rather
           // than in `url` — the client keeps them apart until the request is actually sent.
-          const jql = request.urlParams.params.find(([name]) => name === "jql")?.[1]
+          const jql = Option.getOrUndefined(UrlParams.getFirst(request.urlParams, "jql"))
           if (jql?.includes("sprint in openSprints()") === true && options.jiraSprintTickets !== undefined) {
             return jsonResponse(request, 200, { issues: options.jiraSprintTickets.map((key) => ({ key })) })
           }

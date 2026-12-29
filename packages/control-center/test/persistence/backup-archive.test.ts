@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Deferred, Effect, Fiber, FileSystem, Path, Ref, Result, Schema } from "effect"
 
@@ -118,7 +118,7 @@ describe("verified backup archive", () => {
       assert.strictEqual((yield* fileSystem.stat(destination)).type, "Directory")
       assert.strictEqual(yield* fileSystem.realPath(destination), destination)
       yield* assertOwnerOnlyTree(destination)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("preserves a racer-owned destination when archive publication loses the destination race", () =>
     Effect.gen(function*() {
@@ -153,7 +153,7 @@ describe("verified backup archive", () => {
       }
       assert.strictEqual(yield* fileSystem.readFileString(sentinel), "preserve me")
       assert.deepStrictEqual(yield* stagingEntries(fileSystem, root, ".control-center-backup-incoming-"), [])
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("removes unclaimed archive staging after interruption", () =>
     Effect.gen(function*() {
@@ -182,7 +182,7 @@ describe("verified backup archive", () => {
       }).pipe(Effect.provide(databaseLayer(sourceConfig)), Effect.scoped)
       assert.isFalse(yield* fileSystem.exists(destination))
       assert.deepStrictEqual(yield* stagingEntries(fileSystem, root, ".control-center-backup-incoming-"), [])
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects a foreign-key-invalid snapshot before publishing a destination", () =>
     Effect.gen(function*() {
@@ -210,13 +210,13 @@ describe("verified backup archive", () => {
         assert.strictEqual(result.failure.reason, "foreign-key-violation")
       }
       assert.isFalse(yield* fileSystem.exists(destination))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rolls back an owner-marker failure before rename and permits retry", () =>
-    ownerMarkerFailure("before-rename").pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    ownerMarkerFailure("before-rename").pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rolls back an owner-marker failure after rename and permits retry", () =>
-    ownerMarkerFailure("after-rename").pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    ownerMarkerFailure("after-rename").pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("removes an owned archive when post-publication verification fails and resyncs its parent", () =>
     Effect.gen(function*() {
@@ -260,7 +260,7 @@ describe("verified backup archive", () => {
         assert.deepStrictEqual(yield* stagingEntries(fileSystem, root, ".control-center-backup-incoming-"), [])
         assert.strictEqual(yield* Ref.get(parentSyncs), 3)
       }).pipe(Effect.provide(databaseLayer(config)), Effect.scoped)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("remains verifiable after physical relocation and removal of the original parent", () =>
     Effect.gen(function*() {
@@ -287,7 +287,7 @@ describe("verified backup archive", () => {
       yield* fileSystem.remove(sourceParent, { recursive: true })
       assert.strictEqual((yield* verifyBackup(targetArchive))._tag, "Complete")
       assert.strictEqual(yield* fileSystem.realPath(targetArchive), targetArchive)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects an owner-id mismatch as an unexpected artifact", () =>
     Effect.gen(function*() {
@@ -302,7 +302,7 @@ describe("verified backup archive", () => {
       if (Result.isFailure(result) && result.failure._tag === "BackupIntegrityError") {
         assert.strictEqual(result.failure.reason, "unexpected-artifact")
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects an unknown top-level manifest field", () =>
     Effect.gen(function*() {
@@ -322,7 +322,7 @@ describe("verified backup archive", () => {
       const result = yield* verifyBackup(archiveRoot).pipe(Effect.result)
       assert.isTrue(Result.isFailure(result))
       if (Result.isFailure(result)) assert.strictEqual(result.failure._tag, "BackupManifestError")
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects an unknown nested manifest field", () =>
     Effect.gen(function*() {
@@ -341,7 +341,7 @@ describe("verified backup archive", () => {
       const result = yield* verifyBackup(archiveRoot).pipe(Effect.result)
       assert.isTrue(Result.isFailure(result))
       if (Result.isFailure(result)) assert.strictEqual(result.failure._tag, "BackupManifestError")
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects an unsupported manifest schema version", () =>
     Effect.gen(function*() {
@@ -363,7 +363,7 @@ describe("verified backup archive", () => {
       if (Result.isFailure(result) && result.failure._tag === "BackupManifestError") {
         assert.strictEqual(result.failure.reason, "malformed")
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects manifest boundary counts that differ from the database", () =>
     Effect.gen(function*() {
@@ -383,7 +383,7 @@ describe("verified backup archive", () => {
       if (Result.isFailure(result) && result.failure._tag === "BackupManifestError") {
         assert.strictEqual(result.failure.reason, "boundary-mismatch")
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects an unexpected archive directory", () =>
     Effect.gen(function*() {
@@ -394,7 +394,7 @@ describe("verified backup archive", () => {
       const result = yield* verifyBackup(archiveRoot).pipe(Effect.result)
       assert.isTrue(Result.isFailure(result))
       if (Result.isFailure(result)) assert.strictEqual(result.failure._tag, "BackupIntegrityError")
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects a database digest mismatch", () =>
     Effect.gen(function*() {
@@ -411,7 +411,7 @@ describe("verified backup archive", () => {
       if (Result.isFailure(result) && result.failure._tag === "BackupIntegrityError") {
         assert.strictEqual(result.failure.reason, "database-digest-mismatch")
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   descriptorIt.effect(
     "reports a missing reproducible-cache blob as RecoverableCacheGaps",
@@ -434,7 +434,7 @@ describe("verified backup archive", () => {
             }
           ])
         }
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
   )
 
   descriptorIt.effect("rejects a missing durable blob", () =>
@@ -448,5 +448,5 @@ describe("verified backup archive", () => {
       const result = yield* verifyBackup(archiveRoot).pipe(Effect.result)
       assert.isTrue(Result.isFailure(result))
       if (Result.isFailure(result)) assert.strictEqual(result.failure._tag, "BackupIntegrityError")
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 })

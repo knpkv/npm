@@ -1,4 +1,5 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -41,14 +42,15 @@ const present = (record: WorkspaceSettingsRecord): WorkspaceSettingsReadModel =>
 
 /** Construct the durable settings administration boundary. */
 export const makeWorkspaceSettingsAdministration = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const persistence = yield* Persistence
   return WorkspaceSettingsAdministration.of({
     releaseTargetCatalog: Effect.fn("WorkspaceSettingsAdministration.releaseTargetCatalog")(function*(workspaceId) {
       return yield* persistence.workspaceSettings.readAtomically(
         workspaceId,
         (record) => readReleaseTargetCatalog(persistence, workspaceId, record.settings)
-      ).pipe(Effect.provideService(Crypto.Crypto, cryptoService), Effect.mapError(() => unavailable()))
+      ).pipe(Effect.provideService(Digest.Digest, digestService), Effect.mapError(() => unavailable()))
     }),
     read: Effect.fn("WorkspaceSettingsAdministration.read")(function*(workspaceId) {
       const record = yield* persistence.workspaceSettings.get(workspaceId).pipe(
@@ -84,7 +86,7 @@ export const makeWorkspaceSettingsAdministration = Effect.gen(function*() {
           governanceRequest,
           updatedAt
         ).pipe(
-          Effect.provideService(Crypto.Crypto, cryptoService),
+          Effect.provideService(Digest.Digest, digestService),
           Effect.mapError(() => unavailable())
         )
       if (
@@ -142,7 +144,7 @@ export const makeWorkspaceSettingsAdministration = Effect.gen(function*() {
             ) {
               yield* reconcileRelationshipInferencePolicy(
                 persistence,
-                cryptoService,
+                digestService,
                 input.workspaceId,
                 updatedAt,
                 current.settings
@@ -150,7 +152,8 @@ export const makeWorkspaceSettingsAdministration = Effect.gen(function*() {
             }
           })
       ).pipe(
-        Effect.provideService(Crypto.Crypto, cryptoService),
+        Effect.provideService(Digest.Digest, digestService),
+        Effect.provideService(SecureRandom.SecureRandom, secureRandom),
         Effect.mapError((error) => {
           switch (error._tag) {
             case "ReleaseTargetConfigurationError":

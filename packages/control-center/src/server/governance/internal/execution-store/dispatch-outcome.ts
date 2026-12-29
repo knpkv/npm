@@ -1,4 +1,4 @@
-import type * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 
@@ -97,7 +97,7 @@ export const encodeDispatchInboxOutcome = Effect.fn(
 )(function*(outcome: DispatchInboxOutcome): Effect.fn.Return<
   EncodedGovernedActionDispatchOutcome,
   GovernedActionDigestError,
-  Crypto.Crypto
+  Digest.Digest
 > {
   return yield* isLocalUnknown(outcome)
     ? encodeGovernedActionUnknownOutcome(outcome)

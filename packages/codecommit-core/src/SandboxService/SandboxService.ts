@@ -10,7 +10,6 @@ import {
   Clock,
   Config,
   Context,
-  Crypto,
   Duration,
   Effect,
   Fiber,
@@ -24,6 +23,7 @@ import {
   Schema,
   Semaphore
 } from "effect"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import type { Success } from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import { ChildProcess } from "effect/process"
@@ -158,7 +158,7 @@ const makeSandboxService = Effect.gen(function*() {
   const docker = yield* DockerService
   const plugins = yield* PluginService
   const configService = yield* ConfigService
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const homePath = yield* homeDir.pipe(Effect.orDie)
   const basePath = yield* sandboxesDir.pipe(Effect.orDie)
   const activeWorkerIds = yield* Ref.make<ReadonlyMap<string, number>>(new Map())
@@ -556,7 +556,7 @@ const makeSandboxService = Effect.gen(function*() {
         const rand = yield* Random.nextIntBetween(0, 2176782336)
         const id = SandboxId.make(`sbx-${nowMs}-${rand.toString(36).padStart(6, "0")}`)
         const port = yield* allocatePort()
-        const accessPassword = yield* cryptoService.randomUUIDv4
+        const accessPassword = yield* secureRandom.uuidV4()
         const workspacePath = `${basePath}/${id}`
         const now = new Date(nowMs).toISOString()
 

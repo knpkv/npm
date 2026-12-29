@@ -1,6 +1,7 @@
 /** Owner-private completed review writer. The host imports the separate reader only. @module */
 import type { ReviewRun } from "@knpkv/review"
-import { Crypto, Effect, FileSystem, Schema, Semaphore } from "effect"
+import { Effect, FileSystem, Schema, Semaphore } from "effect"
+import { SecureRandom } from "effect/crypto"
 import {
   makeReviewRunReader,
   maximumReviewRunBytes,
@@ -20,7 +21,7 @@ export interface ReviewRunStore extends ReviewRunReader {
 export const makeReviewRunStore = Effect.fn("ReviewRunStore.owner")(function*(directory: string) {
   const reader = yield* makeReviewRunReader(directory)
   const fs = yield* FileSystem.FileSystem
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const lock = yield* Semaphore.make(1)
   const save = Effect.fn("ReviewRunStore.save")(
     function*(run: ReviewRun) {
@@ -40,7 +41,7 @@ export const makeReviewRunStore = Effect.fn("ReviewRunStore.owner")(function*(di
         return { _tag: "NewerRetained", run: previous } satisfies ReviewRunSaved
       }
       const destination = yield* reader.filename(run.identity)
-      const nonce = yield* cryptoService.randomUUIDv4
+      const nonce = yield* secureRandom.uuidV4()
       const temporary = `${destination}.${nonce}.tmp`
       yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 })
       yield* reader.verifyDirectory()

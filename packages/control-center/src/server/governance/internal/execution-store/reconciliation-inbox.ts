@@ -1,5 +1,6 @@
 import * as Clock from "effect/Clock"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
@@ -98,7 +99,8 @@ const existingMatches = (
 export const makeGovernedActionExecutionReconciliationInbox = Effect.gen(function*() {
   const { sql } = yield* Database
   const clock = yield* Clock.Clock
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const transaction = yield* makeGovernedActionTransaction
   const folder = yield* makeGovernedActionExecutionProviderOutcomeFolder
 
@@ -162,11 +164,11 @@ export const makeGovernedActionExecutionReconciliationInbox = Effect.gen(functio
     const mapFailure = <UnparsedInput>(failure: UnparsedInput): GovernedActionExecutionStoreError =>
       mapStoreFailure(input.operation, failure)
     const recoveryTokenDigest = yield* digestGovernedActionRecoveryToken(input.recoveryToken).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError(mapFailure)
     )
     const encoded = yield* encodeReconciliationInboxOutcome(input.outcome).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError(mapFailure)
     )
     const resultKind = reconciliationInboxOutcomeKind(input.outcome)
@@ -217,7 +219,7 @@ export const makeGovernedActionExecutionReconciliationInbox = Effect.gen(functio
           claim.claimSequence !== claim.latestClaimSequence
         ) return yield* storeError(input.operation, "conflict")
 
-        const outcomeId = yield* cryptoService.randomUUIDv7
+        const outcomeId = yield* secureRandom.uuidV7()
         yield* sql`INSERT INTO governed_action_provider_outcomes (
           workspace_id, action_id, outcome_id, source_kind, permit_token_digest,
           recovery_claim_token_digest, result_kind, schema_version, outcome_json,

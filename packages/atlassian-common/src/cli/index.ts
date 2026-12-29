@@ -47,7 +47,8 @@ interface VerboseScan {
 /**
  * Read {@link Verbose} out of `args` the way `effect/cli` parses a boolean flag: only before `--`;
  * `--verbose` may take a following boolean literal (`--verbose false`), `--verbose=<boolean>` and
- * `--no-verbose` are the other spellings, and the first occurrence decides the value.
+ * `--no-verbose` are the other spellings. The parser refuses the flag given twice; here the first one
+ * decides how that refusal is reported.
  */
 const scanVerbose = (args: ReadonlyArray<string>): VerboseScan => {
   const end = args.indexOf("--")

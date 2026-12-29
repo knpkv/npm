@@ -1,6 +1,7 @@
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -256,10 +257,15 @@ export const makeManualPluginSynchronization = Effect.fn(
 )(function*(
   connections: PluginConnectionMapV1,
   drivers: ManualPluginSyncDriverRegistry = firstPartyManualPluginSyncDrivers
-): Effect.fn.Return<ManualPluginSynchronizationService, never, Crypto.Crypto | DomainEventWakeups | Persistence> {
+): Effect.fn.Return<
+  ManualPluginSynchronizationService,
+  never,
+  Digest.Digest | SecureRandom.SecureRandom | DomainEventWakeups | Persistence
+> {
   const persistence = yield* Persistence
   const wakeups = yield* DomainEventWakeups
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
 
   const bind = Effect.fn("ManualPluginSynchronization.bind")(function*(input: {
     readonly workspaceId: WorkspaceId
@@ -324,7 +330,7 @@ export const makeManualPluginSynchronization = Effect.fn(
   const claimSynchronization = Effect.fn(
     "ManualPluginSynchronization.claimSynchronization"
   )(function*(bound: BoundManualSync) {
-    const claimId = yield* cryptoService.randomUUIDv4.pipe(Effect.mapError(() => unavailable()))
+    const claimId = yield* secureRandom.uuidV4()
     const claimedAtMillis = yield* Effect.clockWith((clock) => clock.currentTimeMillis)
     const claimedAt = DateTime.makeUnsafe(claimedAtMillis)
     const expiresAt = DateTime.add(claimedAt, { minutes: SYNCHRONIZATION_CLAIM_LIFETIME_MINUTES })
@@ -400,7 +406,7 @@ export const makeManualPluginSynchronization = Effect.fn(
         reason: "plugin-health",
         health
       }).pipe(
-        Effect.provideService(Crypto.Crypto, cryptoService),
+        Effect.provideService(SecureRandom.SecureRandom, secureRandom),
         Effect.provideService(Persistence, persistence)
       )
       return true
@@ -468,7 +474,8 @@ export const makeManualPluginSynchronization = Effect.fn(
             successfulHealth,
             expectedAuthority: authority
           }, page).pipe(
-            Effect.provideService(Crypto.Crypto, cryptoService),
+            Effect.provideService(Digest.Digest, digestService),
+            Effect.provideService(SecureRandom.SecureRandom, secureRandom),
             Effect.provideService(Persistence, persistence)
           )
           const pagesSeen = state.pagesSeen + 1
@@ -568,7 +575,7 @@ export const makeManualPluginSynchronization = Effect.fn(
       occurredAt: completedAt,
       reason: "release-projection"
     }).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(SecureRandom.SecureRandom, secureRandom),
       Effect.provideService(Persistence, persistence),
       Effect.mapError(() => unavailable())
     )

@@ -1,8 +1,8 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { Domain, Errors, ReadClient, ReviewClient } from "@knpkv/codecommit-core"
 import { applyPatch, parsePatch } from "diff"
-import { Effect, Option, Schema } from "effect"
+import { Effect, Layer, Option, Schema } from "effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
 import * as ChildProcess from "effect/process/ChildProcess"
@@ -455,6 +455,7 @@ describe("PR detail workspace", () => {
       const traversal = yield* safePathSegment("../../../../../tmp", "../../production/secrets")
       const nearby = yield* safePathSegment("repo", "../../production/secretz")
 
+      expect(traversal).toBe("tmp-production-secrets-3993b73f78e3d1126e643d6deadb4ab7")
       expect(traversal).not.toContain("/")
       expect(traversal).not.toContain("\\")
       expect(traversal).not.toBe(".")
@@ -464,7 +465,7 @@ describe("PR detail workspace", () => {
       expect(nearby).not.toBe(traversal)
     }).pipe(
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer)
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))
     ))
 
   it("escapes C0 and C1 controls in terminal text and unified diff metadata", () => {

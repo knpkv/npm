@@ -2,7 +2,7 @@
  * Child process for the crash test: `run` approves a comment and dies inside it (the parent sends
  * SIGKILL); `resume` reopens the store and prints the session once the interrupted run settles.
  */
-import { NodeRuntime, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeRuntime, NodeServices } from "@effect/platform-node"
 import { defineContract, implement } from "@knpkv/capability"
 import { Console, Effect, FileSystem, Layer, Schedule, Schema, Stdio, Stream } from "effect"
 import { LanguageModel } from "effect/ai"
@@ -107,4 +107,4 @@ const main = Effect.gen(function*() {
   return yield* Effect.provide(program(phase), context)
 })
 
-NodeRuntime.runMain(Effect.scoped(main).pipe(Effect.provide(NodeServices.layer)))
+NodeRuntime.runMain(Effect.scoped(main).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))

@@ -1,4 +1,4 @@
-import type * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -727,11 +727,11 @@ export const materializeRelationshipInference = Effect.fn("RelationshipInference
 export const stableRelationshipInferenceIdentity = Effect.fn(
   "RelationshipInferenceMaterialization.stableIdentity"
 )(function*(
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   identity: string
 ) {
   return yield* stableUuid(
-    cryptoService,
+    digestService,
     identity,
     (operation) => new PersistenceOperationError({ operation: `relationship-inference.identity-${operation}` })
   )
@@ -746,14 +746,14 @@ export const reconcileRelationshipInferencePolicy = Effect.fn(
   "RelationshipInferenceMaterialization.reconcilePolicy"
 )(function*(
   persistence: PersistenceService,
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   workspaceId: WorkspaceId,
   committedAt: UtcTimestamp,
   settings: WorkspaceSettingsV1
 ) {
   const receipt = yield* materializeRelationshipInference(
     persistence,
-    (identity) => stableRelationshipInferenceIdentity(cryptoService, identity),
+    (identity) => stableRelationshipInferenceIdentity(digestService, identity),
     {
       workspaceId,
       committedAt,

@@ -326,7 +326,9 @@ const holdStoreLock = Effect.fnUntraced(function*(directory: string) {
   const lockPath = path.join(directory, LOCK_FILE)
   const link = yield* Effect.result(fs.readLink(lockPath))
   if (link._tag === "Success") return yield* new SocketPathUnsafe({ path: lockPath, reason: "it is a symbolic link" })
-  const client = yield* SqliteClient.make({ filename: lockPath, disableWAL: true, busyTimeout: 0 })
+  const client = yield* SqliteClient.make({ filename: lockPath, disableWAL: true, busyTimeout: 0 }).pipe(
+    Effect.mapError((error) => new SocketRefused({ path: lockPath, reason: error.reason._tag }))
+  )
   yield* Effect.all([
     client.unsafe("PRAGMA locking_mode = EXCLUSIVE"),
     client.unsafe("BEGIN EXCLUSIVE"),

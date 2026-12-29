@@ -23,6 +23,7 @@ const handle = (exitCode: ChildProcessSpawner.ChildProcessHandle["exitCode"], on
   ChildProcessSpawner.makeHandle({
     all: Stream.empty,
     exitCode,
+    exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
     isRunning: Effect.succeed(false),

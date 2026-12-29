@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import { Context, DateTime, Effect, Layer, Redacted, Schema } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
@@ -32,7 +32,7 @@ const fixture = Layer.unwrap(Effect.gen(function*() {
     ServerLifecycle.layer,
     Layer.merge(Auth.layer, TerminalLogin.layer(identity)).pipe(Layer.provide(repository))
   )
-})).pipe(Layer.provideMerge(NodeServices.layer))
+})).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)))
 
 const initialize = Effect.gen(function*() {
   const database = yield* Database

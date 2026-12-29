@@ -1,6 +1,7 @@
 /** Provider-neutral durable release-agent enqueue and replay operations. @module */
 import { AgentContextFingerprint, AgentProviderError, AgentProviderId, AgentRuntimeEvent } from "@knpkv/ai-runtime"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import { Base64, Hex } from "effect/encoding"
@@ -126,7 +127,8 @@ const mapThreadEvent = Effect.fn("ReleaseAgentJobs.mapThreadEvent")(function*(
 
 /** Construct durable release-agent operations over the server persistence boundary. */
 export const makeReleaseAgentJobs = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const persistence = yield* Persistence
   const runtimes = yield* AgentRuntimeRegistry
 
@@ -141,7 +143,7 @@ export const makeReleaseAgentJobs = Effect.gen(function*() {
     const contextBytes = yield* Effect.fromResult(
       Base64.decode(Base64.encode(contextJson))
     ).pipe(Effect.mapError(unavailable))
-    const digest = yield* cryptoService.digest("SHA-256", contextBytes).pipe(Effect.mapError(unavailable))
+    const digest = yield* digestService.digest(Digest.sha256, contextBytes)
     return yield* Schema.decodeUnknownEffect(AgentContextFingerprint)(
       `sha256:${Hex.encode(digest)}`
     ).pipe(Effect.mapError(unavailable))
@@ -183,7 +185,7 @@ export const makeReleaseAgentJobs = Effect.gen(function*() {
       const providerPrompt = yield* Schema.decodeUnknownEffect(AgentJobPrompt)(
         renderDurableReleaseAgentPrompt(release.release, input.request.prompt, readiness.record, readinessFailure)
       ).pipe(Effect.mapError(unavailable))
-      const jobId = yield* cryptoService.randomUUIDv7.pipe(
+      const jobId = yield* secureRandom.uuidV7().pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(JobId)),
         Effect.mapError(unavailable)
       )
@@ -329,7 +331,7 @@ export const makeReleaseAgentJobs = Effect.gen(function*() {
 export const releaseAgentJobsLayer: Layer.Layer<
   ReleaseAgentJobs,
   never,
-  AgentRuntimeRegistry | Crypto.Crypto | Persistence
+  AgentRuntimeRegistry | Digest.Digest | SecureRandom.SecureRandom | Persistence
 > = Layer.effect(
   ReleaseAgentJobs,
   makeReleaseAgentJobs
@@ -341,7 +343,7 @@ export const releaseAgentJobsLayerForWorkerWorkspace = (
 ): Layer.Layer<
   ReleaseAgentJobs,
   never,
-  AgentRuntimeRegistry | Crypto.Crypto | Persistence
+  AgentRuntimeRegistry | Digest.Digest | SecureRandom.SecureRandom | Persistence
 > =>
   Layer.effect(
     ReleaseAgentJobs,
@@ -363,7 +365,7 @@ export const releaseAgentJobsLayerForWorkerWorkspace = (
 export const releaseAgentJobsUnavailableLayer: Layer.Layer<
   ReleaseAgentJobs,
   never,
-  AgentRuntimeRegistry | Crypto.Crypto | Persistence
+  AgentRuntimeRegistry | Digest.Digest | SecureRandom.SecureRandom | Persistence
 > = Layer.effect(
   ReleaseAgentJobs,
   makeReleaseAgentJobs.pipe(

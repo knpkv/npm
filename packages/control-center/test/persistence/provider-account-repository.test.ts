@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Layer, Result, Schema } from "effect"
@@ -81,7 +82,7 @@ const withRepositories = <Success, Failure>(
     const connections = PluginConnectionRepository.layer.pipe(Layer.provide(foundation))
     const workspaces = WorkspaceRepository.layer.pipe(Layer.provide(foundation))
     return yield* use.pipe(Effect.provide(Layer.mergeAll(foundation, accounts, connections, workspaces)))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const createWorkspace = Effect.gen(function*() {
   const workspaces = yield* WorkspaceRepository

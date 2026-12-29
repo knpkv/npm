@@ -14,6 +14,7 @@ const handleWithExit = (exitCode: number, onExit: () => void) =>
       onExit()
       return ChildProcessSpawner.ExitCode(exitCode)
     }),
+    exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(exitCode) }),
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
     isRunning: Effect.succeed(false),
@@ -200,6 +201,7 @@ describe("console launch", () => {
               })
             )
           ),
+          exitStatus: Effect.succeed({ _tag: "Signaled", signal: "SIGINT" }),
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
           isRunning: Effect.succeed(false),

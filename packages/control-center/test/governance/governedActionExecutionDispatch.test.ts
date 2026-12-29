@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import * as Crypto from "effect/Crypto"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
@@ -18,7 +18,7 @@ import { Database } from "../../src/server/persistence/Database.js"
 import {
   ACTION,
   beginAuthorizedDispatch,
-  makeMalformedSecondUuidCrypto,
+  makeMalformedSecondUuidRandom,
   requestCancellation,
   withBegin,
   WORKSPACE
@@ -319,9 +319,9 @@ describe("governed action dispatch outcomes", () => {
       const permitted = yield* beginAuthorizedDispatch()
       const receivedAt = Schema.decodeUnknownSync(UtcTimestamp)("2026-07-15T10:02:02.000Z")
       yield* TestClock.setTime(DateTime.toEpochMillis(receivedAt))
-      const malformedCrypto = yield* makeMalformedSecondUuidCrypto()
+      const malformedRandom = yield* makeMalformedSecondUuidRandom()
       const dispatch = yield* makeGovernedActionExecutionRecordDispatch.pipe(
-        Effect.provideService(Crypto.Crypto, malformedCrypto)
+        Effect.provideService(SecureRandom.SecureRandom, malformedRandom)
       )
       const result = yield* dispatch.recordDispatch({
         permitToken: permitted.permitToken,

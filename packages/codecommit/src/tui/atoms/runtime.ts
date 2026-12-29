@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunServices } from "@effect/platform-bun"
 import {
   AwsClient,
   AwsClientConfig,
@@ -114,7 +114,8 @@ const MainLayer = (get: Atom.AtomContext) =>
   )
 
 // Merge BunServices into output for child process actions.
-const AppLayer = (get: Atom.AtomContext) => MainLayer(get).pipe(Layer.provideMerge(BunServices.layer))
+const AppLayer = (get: Atom.AtomContext) =>
+  MainLayer(get).pipe(Layer.provideMerge(Layer.merge(BunServices.layer, BunCrypto.layer)))
 
 /**
  * Runtime atom providing Effect services to other atoms

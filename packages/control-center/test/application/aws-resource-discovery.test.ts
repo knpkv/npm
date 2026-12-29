@@ -187,7 +187,7 @@ describe("AWS resource discovery", () => {
               operation: "listRepositoriesPage",
               profile: account.profile,
               region: account.region,
-              cause: { _tag: "UnknownAwsError", errorTag: "Throttling" }
+              cause: { _tag: "UnknownAwsError", code: "Throttling" }
             })
           )
       }),

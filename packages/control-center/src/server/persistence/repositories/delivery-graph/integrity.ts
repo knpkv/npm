@@ -1,4 +1,4 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import { Base64, Hex } from "effect/encoding"
 
@@ -8,7 +8,7 @@ import { ContentBlobDigest } from "../models.js"
 import { graphRecordError } from "./rows.js"
 
 export const makeDeliveryGraphIntegrity = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
 
   const digestText = Effect.fn("DeliveryGraphRepository.digestText")(function*(value: string) {
     const bytes = yield* Effect.fromResult(
@@ -16,9 +16,7 @@ export const makeDeliveryGraphIntegrity = Effect.gen(function*() {
     ).pipe(
       Effect.mapError(() => new PersistenceOperationError({ operation: "delivery-graph.encode" }))
     )
-    const digest = yield* cryptoService.digest("SHA-256", bytes).pipe(
-      Effect.mapError(() => new PersistenceOperationError({ operation: "delivery-graph.digest" }))
-    )
+    const digest = yield* digestService.digest(Digest.sha256, bytes)
     return ContentBlobDigest.make(Hex.encode(digest))
   })
 

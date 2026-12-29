@@ -1,4 +1,4 @@
-import { NodeHttpClient, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node"
 import { expect, it } from "@effect/vitest"
 import { DatabaseLive } from "@knpkv/codecommit-core/CacheService/Database.js"
 import { ConfigProvider, Context, Effect, FileSystem, Layer, Logger, Ref, Result, Schema } from "effect"
@@ -13,7 +13,7 @@ const references: CodeReferenceStore = {
   resolve: () => Effect.succeed(null)
 }
 const query = { filter: "open", search: "", offset: 0 } satisfies CodeQueueQuery
-const services = Layer.merge(NodeServices.layer, NodeHttpClient.layerNodeHttp)
+const services = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp)
 
 const createOwner = (home: string, id: string) =>
   Effect.gen(function*() {

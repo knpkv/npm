@@ -8,7 +8,7 @@
  *
  * @module
  */
-import { NodeHttpClient, NodeRuntime, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeRuntime, NodeServices } from "@effect/platform-node"
 import { makeInstallCommand } from "@knpkv/agent-skills"
 import { BrowserOpener } from "@knpkv/browser-pairing/launch"
 import { AwsClient, AwsClientConfig, CacheService, ChildEnv, ConfigService } from "@knpkv/codecommit-core"
@@ -152,7 +152,7 @@ const AppRuntimeLayer = Layer.mergeAll(
   ConfigServiceLayer,
   HostEnvironmentLayer
 )
-const RuntimeLayer = AppRuntimeLayer.pipe(Layer.provideMerge(NodeServices.layer))
+const RuntimeLayer = AppRuntimeLayer.pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)))
 
 const program = Effect.gen(function*() {
   const stdio = yield* Stdio.Stdio

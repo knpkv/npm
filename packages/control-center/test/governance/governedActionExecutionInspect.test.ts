@@ -1,6 +1,8 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
-import * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -70,7 +72,7 @@ const withInspector = <Success, Failure>(
   use: Effect.Effect<
     Success,
     Failure,
-    Crypto.Crypto | Database | GovernedActionRepository | QuarantineRepository
+    Digest.Digest | SecureRandom.SecureRandom | Database | GovernedActionRepository | QuarantineRepository
   >
 ) =>
   Effect.gen(function*() {
@@ -79,7 +81,7 @@ const withInspector = <Success, Failure>(
     const foundation = QuarantineRepository.layer.pipe(Layer.provideMerge(database))
     const repository = GovernedActionRepository.layer.pipe(Layer.provideMerge(foundation))
     return yield* use.pipe(Effect.provide(repository))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 describe("governed action execution inspection", () => {
   it.effect("returns a closed not-found result without creating preparation state", () =>
@@ -343,12 +345,12 @@ describe("governed action blocked preflight", () => {
       assert.strictEqual(plan._tag, "dispatch")
       if (plan._tag !== "dispatch") return
       const actions = yield* GovernedActionRepository
-      const cryptoService = yield* Crypto.Crypto
+      const secureRandom = yield* SecureRandom.SecureRandom
       const record = yield* actions.read(reference)
       const cancelled = yield* Schema.decodeUnknownEffect(Schema.toType(GovernedActionCommitInput))({
         envelope: record.envelope,
         expectedHeadTransitionId: record.headTransition.transitionId,
-        transitionId: GovernedActionTransitionId.make(yield* cryptoService.randomUUIDv7),
+        transitionId: GovernedActionTransitionId.make(yield* secureRandom.uuidV7()),
         commandId: GovernedActionCommandId.make("test:cancel-prepared-action"),
         command: { _tag: "cancel", safeSummary: "Operator cancelled before dispatch" },
         cause: { _tag: "system", component: "governed-action-execution-test" },
@@ -356,7 +358,7 @@ describe("governed action blocked preflight", () => {
         causationId: record.envelope.causationId,
         correlationId: record.envelope.correlationId,
         companion: { _tag: "none" },
-        auditEventId: DomainEventId.make(yield* cryptoService.randomUUIDv7)
+        auditEventId: DomainEventId.make(yield* secureRandom.uuidV7())
       })
       yield* actions.commit(cancelled)
       const blocked = yield* makeGovernedActionExecutionRecordBlocked

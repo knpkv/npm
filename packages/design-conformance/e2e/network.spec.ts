@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { expect, test } from "@playwright/test"
 import * as Effect from "effect/Effect"
@@ -38,7 +39,7 @@ for (const extension of ["mjs", "js"]) {
         expect(result?.passed).toBe(true)
         expect(result?.findings).toEqual([])
         expect(result?.shots).toHaveLength(1)
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
     )
   })
 }
@@ -152,7 +153,7 @@ for (
           file,
           detail: "Request path is not in the reference hash inventory"
         })
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
     )
   })
 }
@@ -212,7 +213,7 @@ test("reference navigation serves original verified HTML and unchanged hashed as
       expect(result?.passed).toBe(true)
       expect(result?.findings).toEqual([])
       expect(result?.shots).toHaveLength(1)
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 })
 
@@ -234,7 +235,7 @@ test("reference WebSockets fail even at the reference origin", async () => {
         file: "socket",
         detail: "WebSockets are not hashed reference assets"
       })
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 })
 
@@ -286,7 +287,7 @@ test("redirect hops reject forbidden origins before dispatch and preserve same-o
         })
       )
       expect(forbiddenRequests).toBe(0)
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 })
 
@@ -314,7 +315,7 @@ for (const target of ["live", "reference"]) {
         }).pipe(Effect.provideService(LiveProduct, testLive(origin)), Effect.flip)
         expect(result).toMatchObject({ _tag: "BrowserFailure", operation: "external capture network" })
         expect(requests).toBe(0)
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
     )
   })
 
@@ -352,7 +353,7 @@ for (const target of ["live", "reference"]) {
         expect(result).toMatchObject({ _tag: "BrowserFailure", operation: "external capture network" })
         expect(workerRequests).toBe(0)
         expect(forbiddenRequests).toBe(0)
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
     )
   })
 }

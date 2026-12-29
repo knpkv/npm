@@ -119,8 +119,8 @@ describe("quiet pane readings", () => {
       yield* reporter.frameSeen
       yield* TestClock.adjust("100 millis")
       expect(calls()).toBe(0)
-      // Landed and quiet: now it reads.
-      yield* TestClock.adjust("1 second")
+      // Landed and quiet: now it reads. No further, because the frame's own request reads again after this.
+      yield* TestClock.adjust("100 millis")
       expect(calls()).toBe(1)
       expect(seen).toEqual([7])
       // Stamped with the scrolls forwarded before it, for the client to compare with its own count.

@@ -1,6 +1,7 @@
 /** Immutable pull-request review orchestration for the authenticated API. @module */
 import { AgentContextFingerprint, AgentProviderError, AgentProviderId, AgentRuntimeEvent } from "@knpkv/ai-runtime"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Data from "effect/Data"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -412,7 +413,8 @@ const presentLatest = Effect.fnUntraced(function*(
 }, Effect.withTracerEnabled(false))
 
 const makePullRequestReviews = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const inspection = yield* DeliveryGraphInspection
   const persistence = yield* Persistence
   const runtimes = yield* AgentRuntimeRegistry
@@ -513,7 +515,7 @@ const makePullRequestReviews = Effect.gen(function*() {
     const bytes = yield* Effect.fromResult(
       Base64.decode(Base64.encode(json))
     ).pipe(Effect.mapError(unavailable))
-    const digest = yield* cryptoService.digest("SHA-256", bytes).pipe(Effect.mapError(unavailable))
+    const digest = yield* digestService.digest(Digest.sha256, bytes)
     return yield* Schema.decodeUnknownEffect(AgentContextFingerprint)(
       `sha256:${Hex.encode(digest)}`
     ).pipe(Effect.mapError(unavailable))
@@ -790,9 +792,7 @@ const makePullRequestReviews = Effect.gen(function*() {
     const bytes = yield* Effect.fromResult(
       Base64.decode(Base64.encode(content))
     ).pipe(Effect.mapError(unavailable))
-    const digest = yield* cryptoService.digest("SHA-256", bytes).pipe(
-      Effect.mapError(unavailable)
-    )
+    const digest = yield* digestService.digest(Digest.sha256, bytes)
     return yield* Schema.decodeUnknownEffect(ReviewSuggestionPublicationDigest)(
       `sha256:${Hex.encode(digest)}`
     ).pipe(Effect.mapError(unavailable))
@@ -1000,7 +1000,7 @@ const makePullRequestReviews = Effect.gen(function*() {
       if (existing._tag === "pending") return existing
       const { providerId, reviewProfile } = yield* selectSupportedReviewRunner(input.request)
 
-      const jobId = yield* cryptoService.randomUUIDv7.pipe(
+      const jobId = yield* secureRandom.uuidV7().pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(JobId)),
         Effect.mapError(unavailable)
       )
@@ -1093,7 +1093,7 @@ const makePullRequestReviews = Effect.gen(function*() {
         (input.request.intent === "suggestion-revalidation" && page.current.validation._tag !== "requires-revalidation")
       ) return yield* new ApplicationInvalidRequest()
       const { providerId, reviewProfile } = yield* selectSupportedReviewRunner(input.request)
-      const jobId = yield* cryptoService.randomUUIDv7.pipe(
+      const jobId = yield* secureRandom.uuidV7().pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(JobId)),
         Effect.mapError(unavailable)
       )
@@ -1422,8 +1422,7 @@ const makePullRequestReviews = Effect.gen(function*() {
         footer
       )
       const contentDigest = yield* publicationContentDigest(publishedContent)
-      const requestedReservationId = yield* cryptoService.randomUUIDv7.pipe(
-        Effect.mapError(unavailable),
+      const requestedReservationId = yield* secureRandom.uuidV7().pipe(
         Effect.map(ReviewSuggestionPublicationReservationId.make)
       )
       const reservedAt = yield* DateTime.now
@@ -1593,7 +1592,8 @@ export const pullRequestReviewsLayer: Layer.Layer<
   PullRequestReviews,
   never,
   | AgentRuntimeRegistry
-  | Crypto.Crypto
+  | Digest.Digest
+  | SecureRandom.SecureRandom
   | DeliveryGraphInspection
   | Persistence
   | ReviewSuggestionPublicationGateway

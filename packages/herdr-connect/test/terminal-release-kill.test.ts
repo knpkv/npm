@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import type { HostConfiguration, HostOperations } from "@knpkv/herdr-fleet"
 import { JobStore, makeFleetService } from "@knpkv/herdr-fleet"
@@ -10,7 +10,7 @@ import { join } from "node:path"
 import { releaseTerminalControl } from "../src/internal/terminal-release.js"
 import { makeHerdrTerminalConnector } from "../src/terminal.js"
 
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 const provideTestClock = Effect.provide(TestClock.layer())
 
 const configuration = (root: string): HostConfiguration => ({
@@ -90,6 +90,7 @@ describe("Herdr terminal release", () => {
           return Effect.succeed(ChildProcessSpawner.makeHandle({
             all: stdout,
             exitCode: Effect.never,
+            exitStatus: Effect.never,
             getInputFd: () => Sink.drain,
             getOutputFd: () => Stream.empty,
             isRunning: Effect.succeed(true),

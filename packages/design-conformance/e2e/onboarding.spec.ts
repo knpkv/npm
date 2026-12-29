@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { expect, test } from "@playwright/test"
 import * as DateTime from "effect/DateTime"
@@ -65,7 +66,7 @@ test("aliased output cannot overwrite base captures; sibling and distinct symlin
       )
       expect(seeds).toBe(2)
       expect(yield* fs.exists(path.join(target, "captures.json"))).toBe(true)
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 })
 
@@ -157,6 +158,6 @@ test("onboarding uses base live UI; one live change is required; refs-only chang
         .toBe(true)
       expect(refOnly.findings.some((finding) => finding.rule === "coverage" && finding.disposition === "required"))
         .toBe(true)
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 })

@@ -1,12 +1,12 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { Context, Effect, Layer, Ref, Schema } from "effect"
 import * as Clock from "effect/Clock"
 import * as Console from "effect/Console"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as HttpClient from "effect/http/HttpClient"
-import * as PlatformError from "effect/PlatformError"
 import * as SqlSchema from "effect/sql/SqlSchema"
 import * as Stream from "effect/Stream"
 import * as TestClock from "effect/testing/TestClock"
@@ -256,27 +256,42 @@ const withFirstPartyProviders = Effect.fn("ReadinessOnSyncTest.withFirstPartyPro
     yield* seedOwner
     const wakeups = yield* DomainEventWakeups
     const readinessChanges = yield* wakeups.subscribe(workspaceId)
-    const digestUnavailable = yield* Ref.make(false)
-    const actualCrypto = yield* Crypto.Crypto
-    const workerCrypto: Crypto.Crypto = {
-      ...actualCrypto,
+    // While set, the worker sees every evidence id as new and no recorded healthy sync to attribute it to.
+    const evidenceUnavailable = yield* Ref.make(false)
+    const digestService = yield* Digest.Digest
+    const workerDigest = Digest.Digest.of({
+      ...digestService,
       digest: (algorithm, bytes) =>
-        Ref.get(digestUnavailable).pipe(
+        Ref.get(evidenceUnavailable).pipe(
           Effect.flatMap((unavailable) =>
-            unavailable && new TextDecoder().decode(bytes).includes("\u0000readiness-v1\u0000")
-              ? Effect.fail(
-                PlatformError.badArgument({
-                  module: "Crypto",
-                  method: "digest",
-                  description: "Fixture readiness digest unavailable"
-                })
-              )
-              : actualCrypto.digest(algorithm, bytes)
+            digestService.digest(
+              algorithm,
+              unavailable && new TextDecoder().decode(bytes).includes("\u0000readiness-v1\u0000")
+                ? Uint8Array.from([...bytes, 0])
+                : bytes
+            )
           )
         )
-    }
+    })
+    const workerPersistence = Persistence.of({
+      ...persistence,
+      pluginRuntime: {
+        ...persistence.pluginRuntime,
+        getLastSuccessfulHealth: (...args) =>
+          Ref.get(evidenceUnavailable).pipe(
+            Effect.flatMap((unavailable) =>
+              unavailable ? Effect.succeed(null) : persistence.pluginRuntime.getLastSuccessfulHealth(...args)
+            )
+          )
+      }
+    })
     const worker = Context.get(
-      yield* Layer.build(ReadinessEvaluation.layer.pipe(Layer.provide(Layer.succeed(Crypto.Crypto, workerCrypto)))),
+      yield* Layer.build(
+        ReadinessEvaluation.layer.pipe(
+          Layer.provide(Layer.succeed(Digest.Digest, workerDigest)),
+          Layer.provide(Layer.succeed(Persistence, workerPersistence))
+        )
+      ),
       ReadinessEvaluation
     )
     const startup = readinessStartupLayer.pipe(
@@ -683,7 +698,7 @@ const withFirstPartyProviders = Effect.fn("ReadinessOnSyncTest.withFirstPartyPro
         beforeHeadRevision: null,
         limit: 100
       })
-      yield* Ref.set(digestUnavailable, true)
+      yield* Ref.set(evidenceUnavailable, true)
       const sync = yield* synchronization.synchronize({ workspaceId, pluginConnectionId: confluenceId })
       assert.equal(sync.result, "synchronized", "readiness failure must preserve successful provider synchronization")
       yield* Stream.runHead(readinessChanges.pipe(Stream.filterEffect(() =>
@@ -706,7 +721,7 @@ const withFirstPartyProviders = Effect.fn("ReadinessOnSyncTest.withFirstPartyPro
       yield* TestClock.adjust("31 seconds")
       yield* worker.runOnce(workspaceId)
       assert.equal(yield* failureCount, 1, "retry of unchanged failing work must not churn failure events")
-      yield* Ref.set(digestUnavailable, false)
+      yield* Ref.set(evidenceUnavailable, false)
       yield* TestClock.adjust("31 seconds")
       yield* Stream.runHead(readinessChanges.pipe(Stream.filterEffect(() =>
         portfolio.snapshot(workspaceId).pipe(
@@ -909,7 +924,7 @@ const withFirstPartyProviders = Effect.fn("ReadinessOnSyncTest.withFirstPartyPro
 })
 
 describe("readiness after real first-party synchronization", () => {
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     it.effect("bounded catch-up remains healthy and held until the provider emits a terminal page", () =>
       withFirstPartyProviders({
         build: "Succeeded",

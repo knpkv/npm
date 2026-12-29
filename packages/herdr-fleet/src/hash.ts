@@ -1,6 +1,6 @@
-import { Crypto, Effect } from "effect"
+import { Effect } from "effect"
+import { Digest } from "effect/crypto"
 import { Hex } from "effect/encoding"
-import { FleetOperationError } from "./errors.js"
 import type { JobPayload, SandboxObservation } from "./model.js"
 
 const text = (value: string): string => JSON.stringify(value)
@@ -186,17 +186,8 @@ export const jobHash = Effect.fn("Fleet.jobHash")(function*(
   actor: string,
   payload: JobPayload
 ) {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const canonical = `{"actor":${text(actor)},"host":${text(host)},"payload":${canonicalJobPayload(payload)}}`
-  const digest = yield* cryptoService.digest("SHA-256", new TextEncoder().encode(canonical)).pipe(
-    Effect.mapError(
-      (cause) =>
-        new FleetOperationError({
-          cause,
-          detail: "could not hash fleet job payload",
-          operation: "fleet.job_hash"
-        })
-    )
-  )
+  const digest = yield* digestService.digest(Digest.sha256, new TextEncoder().encode(canonical))
   return Hex.encode(digest)
 })

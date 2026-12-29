@@ -1,8 +1,8 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { type HostConfiguration, HostStatus, JobStore, makeFleetService } from "@knpkv/herdr-fleet"
 import { makeWorkService, WorkPullRequestObservation, WorkStore } from "@knpkv/herdr-work"
-import { Clock, Effect, FileSystem, Path, Schema } from "effect"
+import { Clock, Effect, FileSystem, Layer, Path, Schema } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import { makeHostdOperations } from "../src/hostd.js"
 import { startHttpServer } from "../src/http.js"
@@ -20,7 +20,7 @@ const assets = {
 }
 
 describe("hostd existing Work task producer", () => {
-  it.layer(NodeServices.layer, { excludeTestServices: true })((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer), { excludeTestServices: true })((it) => {
     it.effect("publishes actual stored PR facts through status and detaches them when HTTP closes", () =>
       Effect.gen(function*() {
         const fs = yield* FileSystem.FileSystem

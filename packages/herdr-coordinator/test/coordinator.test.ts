@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import {
   AgentWorkerIdentity,
@@ -8,7 +8,8 @@ import {
   JobStore,
   makeFleetService
 } from "@knpkv/herdr-fleet"
-import { Crypto, Effect, PlatformError, Result, Schema } from "effect"
+import { Effect, Exit, Result, Schema } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs"
 import { platform, tmpdir } from "node:os"
 import { join } from "node:path"
@@ -25,7 +26,7 @@ import {
 import type { StoredChatTurn } from "../src/model.js"
 
 // Each test effect is an application boundary; @effect/vitest scopes its Node services.
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 
 const worker = Schema.decodeUnknownSync(AgentWorkerIdentity)({
   agentId: "agent-remote-worker",
@@ -281,19 +282,10 @@ describe("coordinator contracts", () => {
       JobStore.open(join(root, "jobs.sqlite")),
       (store) =>
         Effect.gen(function*() {
-          const cryptoService = yield* Crypto.Crypto
-          const failingCrypto = Crypto.Crypto.of({
-            ...cryptoService,
-            randomUUIDv4: Effect.fail(
-              new PlatformError.PlatformError(
-                new PlatformError.SystemError({
-                  _tag: "Unknown",
-                  module: "Crypto",
-                  method: "randomUUIDv4",
-                  description: "entropy unavailable"
-                })
-              )
-            )
+          const secureRandom = yield* SecureRandom.SecureRandom
+          const failingRandom = SecureRandom.SecureRandom.of({
+            ...secureRandom,
+            uuidV4: () => Effect.die("entropy unavailable")
           })
           const idFailureFleet = yield* makeFleetService({
             approvalEnabled: true,
@@ -308,9 +300,9 @@ describe("coordinator contracts", () => {
             fleet: idFailureFleet,
             now: Effect.succeed(1_000),
             store: failingStore
-          }).pipe(Effect.provideService(Crypto.Crypto, failingCrypto))
-          expect(Result.isFailure(
-            yield* Effect.result(
+          }).pipe(Effect.provideService(SecureRandom.SecureRandom, failingRandom))
+          expect(Exit.isFailure(
+            yield* Effect.exit(
               idFailureChat.submit({ message: "check fleet", mode: "ask" }, "owner")
             )
           )).toBe(true)

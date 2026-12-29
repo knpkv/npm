@@ -43,6 +43,7 @@ import {
   PullRequestDetail,
   withAwsContext
 } from "./internal.js"
+import { retryReads } from "./readRetry.js"
 
 const EpochFallback = new Date(0)
 
@@ -156,5 +157,5 @@ export const getPullRequest = (params: GetPullRequestParams) =>
   withAwsContext(
     "getPullRequest",
     params.account,
-    callGetPullRequest(params)
+    callGetPullRequest(params).pipe(retryReads)
   )

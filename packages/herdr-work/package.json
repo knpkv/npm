@@ -62,11 +62,11 @@
   "dependencies": {
     "@knpkv/herdr-fleet": "workspace:^",
     "@knpkv/rly": "workspace:^",
-    "effect": "4.0.0"
+    "effect": "4.2.2"
   },
   "devDependencies": {
-    "@effect/platform-node": "4.0.0",
-    "@effect/vitest": "4.0.0",
+    "@effect/platform-node": "4.2.2",
+    "@effect/vitest": "4.2.2",
     "@playwright/test": "1.63.0",
     "@types/node": "^26.6.4",
     "@types/react": "^19.3.0",

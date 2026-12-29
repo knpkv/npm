@@ -5,7 +5,7 @@
  * command in re-login hints, and a redacted token. The refresh rules themselves
  * are covered once in `@knpkv/atlassian-common`'s cli-auth tests.
  */
-import { NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { HomeDirectoryLive, saveOAuthConfig, saveProfileToken } from "@knpkv/atlassian-common/config"
 import { ConfigProvider } from "effect"
@@ -39,7 +39,9 @@ const rejectingClient = Layer.succeed(
 const withAuth = <A, E>(use: (auth: JiraAuth["Service"]) => Effect.Effect<A, E>) =>
   JiraAuth.pipe(
     Effect.flatMap(use),
-    Effect.provide(jiraAuthLayer.pipe(Layer.provide(Layer.mergeAll(rejectingClient, NodeServices.layer))))
+    Effect.provide(
+      jiraAuthLayer.pipe(Layer.provide(Layer.mergeAll(rejectingClient, NodeServices.layer, NodeCrypto.layer)))
+    )
   )
 
 const token = (expiresAt: number) => ({

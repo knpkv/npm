@@ -1,5 +1,5 @@
 /** Revision-inspected Jira association proposals. */
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -201,7 +201,7 @@ const decodeCreateReleaseVersion = (
 const proposeReleaseVersion = Effect.fn("JiraGovernedActions.proposeReleaseVersion")(function*(
   provider: JiraReadProvider,
   configuration: JiraGovernedActionConfiguration,
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   request: ProposePluginActionRequestV1
 ) {
   if (
@@ -223,7 +223,7 @@ const proposeReleaseVersion = Effect.fn("JiraGovernedActions.proposeReleaseVersi
     })
   }
   const payloadDigest = yield* digestGovernedActionPayload(payload).pipe(
-    Effect.provideService(Crypto.Crypto, cryptoService),
+    Effect.provideService(Digest.Digest, digestService),
     Effect.mapError(() =>
       new PluginMalformedResponseFailure({
         operation: "propose-action",
@@ -256,7 +256,7 @@ const proposeReleaseVersion = Effect.fn("JiraGovernedActions.proposeReleaseVersi
 const proposeJiraAssociation = Effect.fn("JiraGovernedActions.proposeAction")(function*(
   provider: JiraReadProvider,
   configuration: JiraGovernedActionConfiguration,
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   includeControlCenterAttribution: Effect.Effect<boolean, PluginFailure>,
   request: ProposePluginActionRequestV1
 ) {
@@ -430,7 +430,7 @@ const proposeJiraAssociation = Effect.fn("JiraGovernedActions.proposeAction")(fu
     })
 
   const payloadDigest = yield* digestGovernedActionPayload(payload).pipe(
-    Effect.provideService(Crypto.Crypto, cryptoService),
+    Effect.provideService(Digest.Digest, digestService),
     Effect.mapError(() =>
       new PluginMalformedResponseFailure({
         operation: "propose-action",
@@ -701,12 +701,12 @@ const makeReleaseVersionExecutor = (
 export const makeJiraGovernedActions = (
   provider: JiraReadProvider,
   configuration: JiraGovernedActionConfiguration,
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   includeControlCenterAttribution: Effect.Effect<boolean, PluginFailure>
 ) => ({
   proposeAction: (request: ProposePluginActionRequestV1) =>
     request.actionKind === "create-release-version"
-      ? proposeReleaseVersion(provider, configuration, cryptoService, request)
-      : proposeJiraAssociation(provider, configuration, cryptoService, includeControlCenterAttribution, request),
+      ? proposeReleaseVersion(provider, configuration, digestService, request)
+      : proposeJiraAssociation(provider, configuration, digestService, includeControlCenterAttribution, request),
   executor: makeReleaseVersionExecutor(provider, configuration)
 })

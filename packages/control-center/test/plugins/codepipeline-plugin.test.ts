@@ -994,8 +994,8 @@ describe("CodePipelinePlugin", () => {
               Ref.update(resolutionCalls, (count) => count + 1).pipe(
                 Effect.as({
                   accessKeyId: "mutation-access-key",
-                  secretAccessKey: "mutation-secret",
-                  sessionToken: "mutation-session-token"
+                  secretAccessKey: Redacted.make("mutation-secret"),
+                  sessionToken: Redacted.make("mutation-session-token")
                 })
               )
           })
@@ -1154,7 +1154,7 @@ describe("CodePipelinePlugin", () => {
       ).pipe(Effect.flip)
       const unknownThrottled = yield* mapCodePipelineAwsFailure(
         "codepipeline-get-artifact",
-        { _tag: "UnknownAwsError", errorTag: "Throttling" }
+        { _tag: "UnknownAwsError", code: "Throttling" }
       ).pipe(Effect.flip)
 
       assert.instanceOf(requestTimeout, PluginTimeoutFailure)

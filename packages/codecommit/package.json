@@ -32,10 +32,10 @@
     "test:pack": "pnpm --filter \"@knpkv/codecommit...\" --sort run build && tsx scripts/test-packed-cli.ts"
   },
   "dependencies": {
-    "@effect/atom-react": "4.0.0",
-    "@effect/platform-bun": "4.0.0",
-    "@effect/platform-node": "4.0.0",
-    "@effect/platform-node-shared": "4.0.0",
+    "@effect/atom-react": "4.2.2",
+    "@effect/platform-bun": "4.2.2",
+    "@effect/platform-node": "4.2.2",
+    "@effect/platform-node-shared": "4.2.2",
     "@knpkv/agent-skills": "workspace:^",
     "@knpkv/ai-codex": "workspace:^",
     "@knpkv/bounded-io": "workspace:^",
@@ -45,11 +45,11 @@
     "@opentui/core": "0.5.14",
     "@opentui/react": "0.5.14",
     "diff": "9.0.0",
-    "effect": "4.0.0",
+    "effect": "4.2.2",
     "react": "^19.3.0"
   },
   "devDependencies": {
-    "@effect/vitest": "4.0.0",
+    "@effect/vitest": "4.2.2",
     "@storybook/react": "^10.6.3",
     "@types/bun": "^1.4.2",
     "@types/node": "catalog:",

@@ -1,5 +1,6 @@
 import { CacheService, Domain, ReadClient, ReviewClient } from "@knpkv/codecommit-core"
-import { Crypto, Effect, Stream } from "effect"
+import { Effect, Stream } from "effect"
+import * as Digest from "effect/crypto/Digest"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import {
   relayFindingCanonicalIdentity,
@@ -472,7 +473,7 @@ export const postRelayFindingAtom = runtimeAtom.fn((input: PostRelayFindingInput
       }
       const client = yield* ReviewClient.CodeCommitReviewClient
       const readClient = yield* ReadClient.CodeCommitReadClient
-      const cryptoService = yield* Crypto.Crypto
+      const digestService = yield* Digest.Digest
       if (input.finding.location.scope !== "general" && fileIndex === null) {
         return yield* new WorktreeError({
           operation: "post-finding",
@@ -531,16 +532,7 @@ export const postRelayFindingAtom = runtimeAtom.fn((input: PostRelayFindingInput
         },
         input.finding
       )
-      const digest = yield* cryptoService.digest("SHA-256", textEncoder.encode(canonicalIdentity)).pipe(
-        Effect.mapError(
-          (cause) =>
-            new WorktreeError({
-              operation: "post-finding-token",
-              message: "Unable to derive the finding idempotency token",
-              cause
-            })
-        )
-      )
+      const digest = yield* digestService.digest(Digest.sha256, textEncoder.encode(canonicalIdentity))
       const clientRequestToken = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")
       const location = input.finding.publicationTarget === "line-comment" && input.finding.location.scope === "line"
         ? new ReviewClient.CodeCommitReviewLocation({

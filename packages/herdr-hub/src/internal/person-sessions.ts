@@ -25,7 +25,8 @@
  */
 import { credentialValuesEqual, hashCredential, issueSessionToken, type SessionToken } from "@knpkv/browser-pairing"
 import { openPrivateSqlite } from "@knpkv/herdr-fleet/sqlite"
-import { Clock, Crypto, Effect, Redacted, Ref, Schema } from "effect"
+import { Clock, Effect, Redacted, Ref, Schema } from "effect"
+import { Digest, SecureRandom } from "effect/crypto"
 import { Hex } from "effect/encoding"
 
 /** At most this many open sessions; logging in past it drops the oldest. A backstop behind {@link bindingLimit}. */
@@ -61,9 +62,9 @@ const csrfDomain = new TextEncoder().encode("herdr-hub session csrf v1:")
 
 /** The CSRF token that goes with `token`: what the session's writes carry in `x-herdr-csrf`. */
 export const csrfFor = Effect.fn("PersonSessions.csrfFor")(function*(token: string) {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const bytes = new Uint8Array([...csrfDomain, ...new TextEncoder().encode(token)])
-  const digest = yield* cryptoService.digest("SHA-256", bytes)
+  const digest = yield* digestService.digest(Digest.sha256, bytes)
   return Redacted.make(Hex.encode(digest))
 })
 
@@ -120,9 +121,13 @@ export const makePersonSessions = Effect.fn("PersonSessions.make")(function*(pat
     (resource) => Effect.sync(() => resource.database.close())
   )
   const database = opened.database
-  const cryptoService = yield* Crypto.Crypto
-  const withCrypto = <A, E>(effect: Effect.Effect<A, E, Crypto.Crypto>) =>
-    Effect.provideService(effect, Crypto.Crypto, cryptoService)
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
+  const withCrypto = <A, E>(effect: Effect.Effect<A, E, Digest.Digest | SecureRandom.SecureRandom>) =>
+    effect.pipe(
+      Effect.provideService(Digest.Digest, digestService),
+      Effect.provideService(SecureRandom.SecureRandom, secureRandom)
+    )
   const lastPurge = yield* Ref.make(Number.NEGATIVE_INFINITY)
   const purgeStatement = database.prepare("DELETE FROM person_sessions WHERE expires_at <= ?")
   /** Removes expired rows, at most once a minute unless `always`. */

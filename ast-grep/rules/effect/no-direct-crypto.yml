@@ -3,7 +3,7 @@
 id: no-direct-crypto
 language: tsx
 severity: error
-message: "Use Effect Crypto or Random services instead of host crypto"
+message: "Use Effect SecureRandom, Digest or Random services instead of host crypto"
 
 rule:
   any:
@@ -22,6 +22,7 @@ ignores:
   - "scratchpad/**"
 
 note: |
-  Use `Crypto.Crypto` for security-sensitive random bytes, UUIDs, and digests.
+  Use `SecureRandom` from `effect/crypto` for security-sensitive random bytes
+  and UUIDs, and `Digest` for digests.
   Use `Random` only for non-security randomness such as local scheduling or
   ephemeral UI/request ids.

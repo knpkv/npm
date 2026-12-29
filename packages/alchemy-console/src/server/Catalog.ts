@@ -1,4 +1,5 @@
-import { Context, Crypto, Effect, Layer, Ref, Schema, Semaphore } from "effect"
+import { Context, Effect, Layer, Ref, Schema, Semaphore } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { CatalogReadError, StackNotFound, StackSummary } from "../api.js"
 import type { DiscoveryIssue, StackDetail, StackId, StackList } from "../api.js"
 import { type OutputSummary, type ResourceSummary, type StackState } from "../schema.js"
@@ -26,7 +27,7 @@ export class Catalog extends Context.Service<Catalog, {
     Catalog,
     Effect.gen(function*() {
       const source = yield* StackSource
-      const cryptoService = yield* Crypto.Crypto
+      const secureRandom = yield* SecureRandom.SecureRandom
       const entries = yield* Ref.make<ReadonlyMap<StackId, DiscoveredStack>>(new Map())
       const lock = yield* Semaphore.make(1)
       const list = Effect.fn("AlchemyConsole.catalogList")(
@@ -43,9 +44,7 @@ export class Catalog extends Context.Service<Catalog, {
           for (const entry of discovered.stacks) {
             if (keys.has(entry.key)) return yield* new CatalogReadError({ reason: "invalid-source" })
             keys.add(entry.key)
-            const id = previous.get(entry.key) ?? (yield* cryptoService.randomUUIDv4.pipe(
-              Effect.mapError(() => new CatalogReadError({ reason: "io" }))
-            ))
+            const id = previous.get(entry.key) ?? (yield* secureRandom.uuidV4())
             const summary = yield* Schema.decodeUnknownEffect(StackSummary)({
               id,
               app: entry.summary.app,

@@ -1,5 +1,5 @@
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import { Base64, Hex } from "effect/encoding"
@@ -114,14 +114,12 @@ const entityReference = ({ vendorImmutableId }: DiffScope) =>
   })
 
 const anchorFor = Effect.fn("CompleteDiffReads.anchorFor")(function*(
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   headRevision: Revision,
   entry: Pick<CompleteDiffInventoryEntry, "path" | "previousPath">
 ) {
   const material = JSON.stringify([headRevision, entry.previousPath, entry.path])
-  const digest = yield* cryptoService.digest("SHA-256", new TextEncoder().encode(material)).pipe(
-    Effect.mapError(() => new PluginOutageFailure({ operation: "complete-diff-anchor-digest" }))
-  )
+  const digest = yield* digestService.digest(Digest.sha256, new TextEncoder().encode(material))
   return DiffFileAnchor.make(`sha256:${Hex.encode(digest)}`)
 })
 
@@ -215,7 +213,7 @@ const rememberContent = Effect.fn("CompleteDiffReads.rememberContent")(function*
 /** Build complete bounded diff reads over the same lazy scoped plugin registry as synchronization. */
 export const makeCompleteDiffReads = (
   pluginConnections: PluginConnectionMapV1 | null,
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   lookupRevision: DiffRevisionLookup,
   persistence?: DiffContentCachePersistence
 ): CompleteDiffReads["Service"] => ({
@@ -245,7 +243,7 @@ export const makeCompleteDiffReads = (
                   if (entries.length >= MaximumFiles) {
                     return yield* new PluginOutageFailure({ operation: "complete-diff-file-limit" })
                   }
-                  const anchor = yield* anchorFor(cryptoService, immutable.headRevision, entry)
+                  const anchor = yield* anchorFor(digestService, immutable.headRevision, entry)
                   entries.push({ ...entry, anchor })
                 }
                 if (page.nextCursor === null) {
@@ -265,7 +263,7 @@ export const makeCompleteDiffReads = (
   content: Effect.fn("CompleteDiffReads.content")(function*(scope) {
     if (pluginConnections === null) return yield* unavailable()
     const immutable = yield* lookupRevision(scope)
-    const expectedAnchor = yield* anchorFor(cryptoService, immutable.headRevision, scope).pipe(
+    const expectedAnchor = yield* anchorFor(digestService, immutable.headRevision, scope).pipe(
       Effect.mapError(mapPluginFailure)
     )
     if (expectedAnchor !== scope.anchor) return yield* new ApplicationConflict()
@@ -313,15 +311,15 @@ export const makeCompleteDiffReads = (
 /** Complete-diff read layer for a configured scoped provider registry. */
 export const completeDiffReadsLayer = (
   pluginConnections: PluginConnectionMapV1 | null
-): Layer.Layer<CompleteDiffReads, never, Crypto.Crypto | Persistence> =>
+): Layer.Layer<CompleteDiffReads, never, Digest.Digest | Persistence> =>
   Layer.effect(
     CompleteDiffReads,
     Effect.gen(function*() {
-      const cryptoService = yield* Crypto.Crypto
+      const digestService = yield* Digest.Digest
       const persistence = yield* Persistence
       return makeCompleteDiffReads(
         pluginConnections,
-        cryptoService,
+        digestService,
         makeDiffRevisionLookup(persistence),
         persistence
       )

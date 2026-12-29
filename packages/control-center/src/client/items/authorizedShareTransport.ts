@@ -1,5 +1,4 @@
-import * as BrowserCrypto from "@effect/platform-browser/BrowserCrypto"
-import * as Crypto from "effect/Crypto"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
@@ -56,8 +55,8 @@ export interface AuthorizedShareTransport {
 }
 
 const makeShareId = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
-  const uuid = yield* cryptoService.randomUUIDv7
+  const secureRandom = yield* SecureRandom.SecureRandom
+  const uuid = yield* secureRandom.uuidV7()
   return yield* Schema.decodeUnknownEffect(ShareIdSchema)(uuid)
 })
 
@@ -88,7 +87,7 @@ export const browserAuthorizedShareTransport: AuthorizedShareTransport = {
       }).pipe(Effect.provide(FetchHttpClient.layer)),
       { signal }
     ),
-  prepareCreate: (input) => Effect.runPromise(prepareCreate(input).pipe(Effect.provide(BrowserCrypto.layer))),
+  prepareCreate: (input) => Effect.runPromise(prepareCreate(input).pipe(Effect.provide(SecureRandom.layerWebCrypto))),
   resolve: (workspaceId, shareId, signal) =>
     Effect.runPromise(
       Effect.gen(function*() {

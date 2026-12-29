@@ -1,5 +1,5 @@
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import type { Success } from "effect/Effect"
@@ -28,9 +28,9 @@ export {
 
 const makeDeliveryGraphRepository = Effect.gen(function*() {
   const database = yield* Database
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const quarantine = yield* QuarantineRepository
-  const quarantineRow = makePersistedRowQuarantine(cryptoService, quarantine)
+  const quarantineRow = makePersistedRowQuarantine(digestService, quarantine)
   const writer = yield* makeDeliveryGraphWriter
   const reader = yield* makeDeliveryGraphReader
 

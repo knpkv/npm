@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { Domain, ReadClient, ReviewClient } from "@knpkv/codecommit-core"
 import { Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Semaphore, Sink, Stream } from "effect"
@@ -150,6 +150,7 @@ const makeClaudeSpawner = (
     return Effect.succeed(ChildProcessSpawner.makeHandle({
       all: stdout,
       exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+      exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
       getInputFd: () => Sink.drain,
       getOutputFd: () => Stream.empty,
       isRunning: Effect.succeed(false),
@@ -501,7 +502,7 @@ describe("CodeCommit web review boundary", () => {
       ).pipe(
         // The test case is the resource-lifetime boundary for the Node service layer.
         // @effect-diagnostics-next-line strictEffectProvide:off
-        Effect.provide(NodeServices.layer)
+        Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))
       )
 
       expect(receipt).toMatchObject({ findingId: "F1", operationId: "comment:123" })
@@ -516,7 +517,7 @@ describe("CodeCommit web review boundary", () => {
         location: { filePath: exactPath, filePosition: 1, relativeFileVersion: "AFTER" }
       })
       expect(actions[0]?.content).toContain("Retry duplicates writes")
-      expect(actions[0]?.clientRequestToken).toMatch(/^[0-9a-f]{64}$/u)
+      expect(actions[0]?.clientRequestToken).toBe("79a8fbfffd9b83aa4ad7658d3c2cc1259d984491bb711ea22cdbf6d79f5f7a48")
     }))
 
   it.effect("derives the same publication token regardless of finding property order", () =>
@@ -562,7 +563,7 @@ describe("CodeCommit web review boundary", () => {
       ).pipe(
         // The test case is the resource-lifetime boundary for the Node service layer.
         // @effect-diagnostics-next-line strictEffectProvide:off
-        Effect.provide(NodeServices.layer)
+        Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))
       )
       yield* postPullRequestRelayFinding(
         makeReadClient(),
@@ -573,7 +574,7 @@ describe("CodeCommit web review boundary", () => {
       ).pipe(
         // The test case is the resource-lifetime boundary for the Node service layer.
         // @effect-diagnostics-next-line strictEffectProvide:off
-        Effect.provide(NodeServices.layer)
+        Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))
       )
 
       expect(tokens).toHaveLength(2)
@@ -609,7 +610,7 @@ describe("CodeCommit web review boundary", () => {
       ).pipe(
         // The test case is the resource-lifetime boundary for the Node service layer.
         // @effect-diagnostics-next-line strictEffectProvide:off
-        Effect.provide(NodeServices.layer),
+        Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         Effect.flip
       )
       expect(failure.operation).toBe("revision-changed")

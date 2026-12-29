@@ -1,8 +1,8 @@
-import * as NodeServices from "@effect/platform-node/NodeServices"
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import { assert, describe, it } from "@effect/vitest"
 import type { MarkdownConverter } from "@knpkv/confluence-to-markdown"
 import * as Cause from "effect/Cause"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -194,6 +194,8 @@ const defaultClient = (overrides: Partial<ConfluencePageClientContract> = {}): C
   ...overrides
 })
 
+const defaultDigestService = Effect.runSync(Digest.Digest.pipe(Effect.provide(NodeCrypto.layerDigest)))
+
 const makeAdapter = Effect.fn("ConfluencePageAdapterTest.make")(function*(
   client: ConfluencePageClientContract,
   markdown?: string,
@@ -201,12 +203,11 @@ const makeAdapter = Effect.fn("ConfluencePageAdapterTest.make")(function*(
   configured: ConfluencePageAdapterConfiguration = configuration
 ) {
   const descriptor = yield* negotiatePluginDescriptorV1(confluencePagePluginDescriptor)
-  const cryptoService = yield* Crypto.Crypto.pipe(Effect.provide(NodeServices.layer))
   return makeConfluencePageAdapter({
     client,
     configuration: configured,
     converter: converter(markdown, onConvert),
-    cryptoService,
+    digestService: defaultDigestService,
     descriptor
   })
 })
@@ -1542,7 +1543,10 @@ describe("Confluence page adapter", () => {
       const first = yield* adapter.connection.sync(syncRequest).pipe(Stream.runCollect)
       assert.strictEqual(first.length, 5)
       assert.strictEqual(first[4]?.hasMore, false)
-      assert.match(first[4]?.checkpointAfterPage ?? "", /^bounded:v1:[0-9a-f]{64}:c5$/u)
+      assert.strictEqual(
+        first[4]?.checkpointAfterPage,
+        "bounded:v1:94a7466edac3cf221ca9ebf177336981f23fd77becef400182fdd442148abde9:c5"
+      )
       assert.deepStrictEqual(cursors, [null, "c1", "c2", "c3", "c4"])
 
       cursors.length = 0
@@ -1553,9 +1557,9 @@ describe("Confluence page adapter", () => {
         })
       ).pipe(Stream.runCollect)
       assert.strictEqual(resumed.length, 1)
-      assert.match(
-        resumed[0]?.checkpointAfterPage ?? "",
-        /^complete:v1:[0-9a-f]{64}:[0-9a-f]{64}:c5$/u
+      assert.strictEqual(
+        resumed[0]?.checkpointAfterPage,
+        "complete:v1:a7ff1bd973f7481e1affd4c9f4fe7a9623ee13353db1dfda5a10586ae9aa61ae:94a7466edac3cf221ca9ebf177336981f23fd77becef400182fdd442148abde9:c5"
       )
       assert.deepStrictEqual(cursors, ["c5"])
     }))
@@ -1593,7 +1597,10 @@ describe("Confluence page adapter", () => {
       ).pipe(Stream.runCollect)
       assert.deepStrictEqual(cursors, ["c1", "c2"])
       assert.strictEqual(advanced[0]?.checkpointAfterPage, "next:c2")
-      assert.match(advanced[1]?.checkpointAfterPage ?? "", /^complete:[0-9a-f]{64}$/u)
+      assert.strictEqual(
+        advanced[1]?.checkpointAfterPage,
+        "complete:8a4faf5cbbc63477df53196d77da08606b4de0d3cc9fbae7bca50d39931f09af"
+      )
     }))
 
   it.effect("tracks pagination cursors independently for each wrapped sync retry", () =>

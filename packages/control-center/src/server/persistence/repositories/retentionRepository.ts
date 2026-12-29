@@ -1,6 +1,6 @@
 /** Bounded, policy-driven retention with immutable cleanup attribution. @module */
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -83,9 +83,9 @@ const decodeRows = <Row extends Schema.Top, UnparsedInput>(schema: Row, rows: Un
 const makeRetentionRepository: Effect.Effect<
   RetentionRepositoryService,
   never,
-  Crypto.Crypto | Database | WorkspaceSettingsRepository
+  SecureRandom.SecureRandom | Database | WorkspaceSettingsRepository
 > = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const database = yield* Database
   const workspaceSettings = yield* WorkspaceSettingsRepository
   const sql = database.sql
@@ -100,9 +100,7 @@ const makeRetentionRepository: Effect.Effect<
     deletedCount: number,
     completedAt: EncodedUtcTimestamp
   ) {
-    const runId = yield* cryptoService.randomUUIDv7.pipe(
-      Effect.mapError(() => new PersistenceOperationError({ operation: "retention.identity" }))
-    )
+    const runId = yield* secureRandom.uuidV7()
     yield* sql`INSERT INTO retention_cleanup_runs (
         workspace_id, run_id, retention_class, policy_revision, cutoff_at,
         batch_limit, selected_count, deleted_count, completed_at
