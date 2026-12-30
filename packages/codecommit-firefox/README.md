@@ -58,6 +58,10 @@ download the file.
      --source-dir packages/codecommit-firefox/dist/ext --artifacts-dir <out>
    ```
 
+   `background.js` is an esbuild bundle, and AMO's source code policy can ask for the sources of a
+   bundled build. To send them with the build, zip `packages/codecommit-firefox` without
+   `node_modules` and `dist`, and add `--upload-source-code <zip>` to the command.
+
    It uploads the build, waits for Mozilla's automatic review, and writes `<out>/…-<version>.xpi`.
    If it times out while waiting, download the signed file from the add-on's page in the Developer
    Hub. The add-on id stays `codecommit-review@knpkv.dev`, so Firefox treats the new file as an update.
@@ -85,7 +89,8 @@ The policy is `ExtensionSettings`
 Where it goes depends on the platform:
 
 - Linux and Windows: a `policies.json` file, in `/etc/firefox/policies/` on Linux or in a
-  `distribution` folder next to the Firefox executable on Windows:
+  `distribution` folder next to the Firefox executable on Windows. A Flatpak build of Firefox
+  doesn't read the host's `/etc/firefox/policies/`; Mozilla's policy docs give its path. The file:
 
   ```json
   {
