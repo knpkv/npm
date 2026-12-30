@@ -48,31 +48,47 @@ download the file.
 1. Bump `version` in `manifest.json`. AMO signs a version number once, so every new build needs a
    new one.
 2. Build and lint (see [Build](#build)).
-3. Create an API key at <https://addons.mozilla.org/developers/addon/api/key/>. `web-ext` reads it
-   from the environment, which keeps it out of the process list. Read the values without echoing
-   them, so they stay out of your shell history too:
+3. Archive the sources. `background.js` is an esbuild bundle, so
+   [AMO requires the sources](https://extensionworkshop.com/documentation/publish/source-code-submission/)
+   that rebuild it. From the repository root, at the commit you built:
 
    ```bash
-   read -r WEB_EXT_API_KEY && read -rs WEB_EXT_API_SECRET && export WEB_EXT_API_KEY WEB_EXT_API_SECRET
-   pnpm dlx web-ext@8 sign --channel=unlisted \
-     --source-dir packages/codecommit-firefox/dist/ext --artifacts-dir <out>
+   OUT="$HOME/codecommit-review-signed"
+   mkdir -p "$OUT"
+   git archive --format=zip -o "$OUT/source.zip" HEAD packages/codecommit-firefox browser-target.ts \
+     tsconfig.base.jsonc package.json pnpm-lock.yaml pnpm-workspace.yaml patches
    ```
 
-   `background.js` is an esbuild bundle, and AMO's source code policy can ask for the sources of a
-   bundled build. To send them with the build, zip `packages/codecommit-firefox` without
-   `node_modules` and `dist`, and add `--upload-source-code <zip>` to the command.
+   A reviewer unzips it and runs
+   `pnpm install --frozen-lockfile --ignore-scripts --filter @knpkv/codecommit-firefox` and then
+   `pnpm --filter @knpkv/codecommit-firefox build`, which writes the same
+   `packages/codecommit-firefox/dist/ext/background.js`.
 
-   It uploads the build, waits for Mozilla's automatic review, and writes `<out>/…-<version>.xpi`.
+4. Create an API key at <https://addons.mozilla.org/developers/addon/api/key/>. Sign in a subshell:
+   it reads both values without echoing them, so they stay out of your shell history and the command
+   line, and they are gone when it exits:
+
+   ```bash
+   (
+     read -rs WEB_EXT_API_KEY && read -rs WEB_EXT_API_SECRET && export WEB_EXT_API_KEY WEB_EXT_API_SECRET
+     pnpm dlx web-ext@8 sign --channel=unlisted --source-dir packages/codecommit-firefox/dist/ext \
+       --upload-source-code "$OUT/source.zip" --artifacts-dir "$OUT"
+   )
+   ```
+
+   It uploads the build and its sources, waits for Mozilla's automatic review, and writes the signed
+   `.xpi` to `$OUT`.
    If it times out while waiting, download the signed file from the add-on's page in the Developer
    Hub. The add-on id stays `codecommit-review@knpkv.dev`, so Firefox treats the new file as an update.
 
-4. Copy the file to a folder you keep, as `codecommit-review-<version>.xpi`.
+5. Copy the file to a folder you keep, as `codecommit-review-VERSION.xpi`.
 
 Check the result before installing it. Its certificate names the add-on id and Mozilla's AMO
 signing service:
 
 ```bash
-unzip -p codecommit-review-<version>.xpi META-INF/mozilla.rsa | openssl pkcs7 -inform DER -print_certs -noout
+VERSION=0.1.0
+unzip -p "codecommit-review-$VERSION.xpi" META-INF/mozilla.rsa | openssl pkcs7 -inform DER -print_certs -noout
 ```
 
 ## Install
@@ -98,7 +114,7 @@ Where it goes depends on the platform:
       "ExtensionSettings": {
         "codecommit-review@knpkv.dev": {
           "installation_mode": "force_installed",
-          "install_url": "file:///path/to/codecommit-review-<version>.xpi"
+          "install_url": "file:///path/to/codecommit-review-VERSION.xpi"
         }
       }
     }
@@ -119,6 +135,10 @@ Where it goes depends on the platform:
      </dict></dict>'
   ```
 
+  This replaces the whole `ExtensionSettings` value. If it already holds other add-ons
+  (`defaults read /Library/Preferences/org.mozilla.firefox ExtensionSettings`), write them back in
+  the same dictionary.
+
 Restart Firefox. It reads the policy only at start; `about:policies` shows what it read. A local file
 needs a `file:///` URL, and Firefox re-installs whenever the file at that path changes. A new version:
 copy the new `.xpi` next to the old one, point `install_url` at it, restart Firefox.
@@ -136,6 +156,7 @@ opens code-server, and the `codecommit-vscode` extension asks before it clones.
 - Installed by hand: `about:addons` → the add-on's menu → **Remove**.
 - Installed by policy, in this order:
   1. Set its `installation_mode` to `"blocked"` and restart Firefox. Mozilla's docs: `blocked`
-     "removes it from the device if already installed".
-  2. Check that `about:addons` no longer lists it.
+     "removes it from the device if already installed". Firefox removes it from a profile when that
+     profile starts, so keep the block until every profile that had the add-on has started once.
+  2. Check that `about:addons` no longer lists it, in each of those profiles.
   3. Then delete the entry and restart Firefox again.
