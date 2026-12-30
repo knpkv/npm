@@ -90,10 +90,20 @@ overrides:
   glob@>=9.0.0 <14.0.6: 14.0.6
   # GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75 and GHSA-cf2h-pxjq-68xw: minimatch 11.0.0-11.0.7 (via glob and eslint)
   # GHSA-3924-r96c-gp9w: minimatch 11.0.6-11.0.9 (via eslint); keep 11.x
-  minimatch@>=11.0.0 <11.0.10: 11.0.10
+  # GHSA-p9q2-3w37-w9wr: minimatch 11.0.0-11.0.24 (via eslint); keep 11.x
+  minimatch@>=11.0.0 <11.0.25: 11.0.30
   # GHSA-c859-jr93-m5j4: @vscode/vsce 4.1.1 requires minimatch ^10.2.6 and 10.x has no patched release; vsce only
-  # calls the named minimatch() export, which 11.x keeps. Drop once vsce requires >=11.0.8.
-  "@vscode/vsce>minimatch": 11.0.10
+  # calls the named minimatch() export, which 11.x keeps. Drop once vsce requires >=11.0.25.
+  "@vscode/vsce>minimatch": 11.0.30
+  # GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr, GHSA-qx47-vpjg-465w, GHSA-f3vc-4w2g-4762, GHSA-5pwf-qwq7-cwxj,
+  # GHSA-pvqx-4ghw-x6gp: domutils <=4.0.2 quadratic and stack-overflow DoS; patched in 4.1.0, 3.x has no fix.
+  # Docs-only path: astro > svgo 4.1.0 (latest) > css-select 6.0.0, which asks for ^3. domutils 4 removed isTag,
+  # which css-select's default adapter calls; svgo always passes its own adapter, so it never reaches that code.
+  # scripts/check-audit-overrides.test.mjs keeps svgo the only css-select 6 consumer. Drop once svgo moves on.
+  "css-select@6.0.0>domutils": 4.1.2
+  # GHSA-67xj-gfww-g738: postcss-selector-parser <6.1.6 (docs > @expressive-code/core > postcss-nested ^6, and
+  # codecommit-web > @tailwindcss/typography, which pins 6.0.10); keep 6.x
+  postcss-selector-parser@>=6.0.0 <6.1.6: 6.1.6
   # GHSA-6jpm-p5cq-9q44: terser <5.51.3 copies input source-map sourcesContent into output maps (via astro > vite)
   terser@>=5.0.0 <5.51.3: 5.51.3
   # GHSA-37g9-w4hg-h9qr: ws unbounded automatic pong responses exhaust memory; patched 7.5.14 (react-devtools-core) and 8.23.0
@@ -125,11 +135,6 @@ auditConfig:
     # Dev-only path: root devDependency @effect/build-utils > micromatch > braces. Build tooling never receives untrusted patterns.
     # Remove when braces >3.0.3 ships or this path goes away.
     - GHSA-vfj7-8cjw-p6xm
-    # GHSA-rj75-hqrm-r3gf (2026-10-06): postcss-selector-parser <7.1.6 quadratic flat-selector parsing; only 7.1.6 is patched.
-    # Build-time paths only, parsing CSS authored in this repo: codecommit-web > @tailwindcss/typography (pins 6.0.10, also in its
-    # latest 0.5.20) and packages/docs > @expressive-code/core > postcss-nested ^6. Forcing 7.x is not safe: 7.0.0 changed how
-    # insertions during iteration behave, which both rewriters rely on. Remove when both accept postcss-selector-parser >=7.1.6.
-    - GHSA-rj75-hqrm-r3gf
     # GHSA-238p-pmpm-9mq7 (2026-10-06, low): katex <0.18.2 trust checks can be bypassed only by an already-polluted
     # Object.prototype; only 0.18.2+ is patched. Path: packages/review > mermaid > katex; mermaid 12.1.0 (latest) still
     # requires ^0.16.47, and katex 0.x minors are breaking. Remove when mermaid accepts katex >=0.18.2.
