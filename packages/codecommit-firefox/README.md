@@ -42,53 +42,81 @@ pnpm dlx web-ext@8 lint --source-dir packages/codecommit-firefox/dist/ext
 ## Sign
 
 Release Firefox installs only add-ons Mozilla has signed. The add-on is signed on AMO's unlisted
-channel: Mozilla signs it, but it gets no public listing page, and only the AMO account that signed
-it can download the file.
+channel: Mozilla signs it, but it gets no public listing page, and only the add-on's AMO authors can
+download the file.
 
 1. Bump `version` in `manifest.json`. AMO signs a version number once, so every new build needs a
    new one.
 2. Build and lint (see [Build](#build)).
-3. Create an API key on AMO (Developer Hub → Manage API Keys). `web-ext` reads it from the
-   environment, which keeps it out of the process list:
+3. Create an API key at <https://addons.mozilla.org/developers/addon/api/key/>. `web-ext` reads it
+   from the environment, which keeps it out of the process list. Read the values without echoing
+   them, so they stay out of your shell history too:
 
    ```bash
-   export WEB_EXT_API_KEY=… WEB_EXT_API_SECRET=…
+   read -r WEB_EXT_API_KEY && read -rs WEB_EXT_API_SECRET && export WEB_EXT_API_KEY WEB_EXT_API_SECRET
    pnpm dlx web-ext@8 sign --channel=unlisted \
      --source-dir packages/codecommit-firefox/dist/ext --artifacts-dir <out>
    ```
 
    It uploads the build, waits for Mozilla's automatic review, and writes `<out>/…-<version>.xpi`.
-   The add-on id stays `codecommit-review@knpkv.dev`, so Firefox treats the new file as an update.
+   If it times out while waiting, download the signed file from the add-on's page in the Developer
+   Hub. The add-on id stays `codecommit-review@knpkv.dev`, so Firefox treats the new file as an update.
 
-Check the result before installing it: `unzip -l` lists `META-INF/mozilla.rsa`, and its certificate
-(`openssl pkcs7 -inform DER -in META-INF/mozilla.rsa -print_certs -noout`) names the add-on id and
-Mozilla's AMO signing service.
+4. Copy the file to a folder you keep, as `codecommit-review-<version>.xpi`.
+
+Check the result before installing it. Its certificate names the add-on id and Mozilla's AMO
+signing service:
+
+```bash
+unzip -p codecommit-review-<version>.xpi META-INF/mozilla.rsa | openssl pkcs7 -inform DER -print_certs -noout
+```
 
 ## Install
 
 Either install the signed `.xpi` by hand:
 
 1. Open `about:addons`, then the gear menu → **Install Add-on From File…**, and pick the `.xpi`.
-2. Firefox keeps it across restarts and updates it when you install a newer signed file the same way.
+2. Firefox keeps it across restarts. It never updates on its own: the manifest has no `update_url`,
+   and AMO serves no updates for unlisted add-ons. Install a newer signed file the same way.
 
 Or let Firefox's enterprise policy install it, which keeps it in every profile and hides **Remove**.
-Add this to the `ExtensionSettings` policy (`policies.json`, or `/Library/Preferences/org.mozilla.firefox`
-on macOS) and restart Firefox:
+The policy is `ExtensionSettings`
+([Mozilla's reference](https://firefox-admin-docs.mozilla.org/reference/policies/extensionsettings/)).
+Where it goes depends on the platform:
 
-```json
-{
-  "ExtensionSettings": {
-    "codecommit-review@knpkv.dev": {
-      "installation_mode": "force_installed",
-      "install_url": "file:///<absolute path>/codecommit-review-<version>.xpi"
+- Linux and Windows: a `policies.json` file, in `/etc/firefox/policies/` on Linux or in a
+  `distribution` folder next to the Firefox executable on Windows:
+
+  ```json
+  {
+    "policies": {
+      "ExtensionSettings": {
+        "codecommit-review@knpkv.dev": {
+          "installation_mode": "force_installed",
+          "install_url": "file:///path/to/codecommit-review-<version>.xpi"
+        }
+      }
     }
   }
-}
-```
+  ```
 
-A local file needs a `file:///` URL. Firefox reads the policy at start, and re-installs when the file
-at that path changes. A new version: put the new `.xpi` in place, point `install_url` at it, restart
-Firefox. `about:policies` shows what Firefox read.
+- macOS: the `org.mozilla.firefox` preference domain, through a configuration profile or, on an
+  unmanaged Mac, `/Library/Preferences/org.mozilla.firefox`. Do not put `policies.json` inside
+  Firefox.app: that breaks the app's code signature. Set `EnterprisePoliciesEnabled` to true and
+  `ExtensionSettings` to the same keys as a dictionary:
+
+  ```bash
+  sudo defaults write /Library/Preferences/org.mozilla.firefox EnterprisePoliciesEnabled -bool true
+  sudo defaults write /Library/Preferences/org.mozilla.firefox ExtensionSettings \
+    '<dict><key>codecommit-review@knpkv.dev</key><dict>
+       <key>installation_mode</key><string>force_installed</string>
+       <key>install_url</key><string>file:///path/to/codecommit-review-VERSION.xpi</string>
+     </dict></dict>'
+  ```
+
+Restart Firefox. It reads the policy only at start; `about:policies` shows what it read. A local file
+needs a `file:///` URL, and Firefox re-installs whenever the file at that path changes. A new version:
+copy the new `.xpi` next to the old one, point `install_url` at it, restart Firefox.
 
 For development, an unsigned build loads until Firefox restarts: `about:debugging#/runtime/this-firefox`
 → **Load Temporary Add-on…** → `packages/codecommit-firefox/dist/ext/manifest.json`.
@@ -101,6 +129,8 @@ opens code-server, and the `codecommit-vscode` extension asks before it clones.
 ## Remove
 
 - Installed by hand: `about:addons` → the add-on's menu → **Remove**.
-- Installed by policy: set its `installation_mode` to `"blocked"` and restart Firefox, which removes
-  it (Mozilla's ExtensionSettings docs: `blocked` "removes it from the device if already installed").
-  Then delete the entry.
+- Installed by policy, in this order:
+  1. Set its `installation_mode` to `"blocked"` and restart Firefox. Mozilla's docs: `blocked`
+     "removes it from the device if already installed".
+  2. Check that `about:addons` no longer lists it.
+  3. Then delete the entry and restart Firefox again.
