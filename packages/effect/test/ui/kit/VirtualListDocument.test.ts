@@ -1387,4 +1387,223 @@ describe("VirtualList in a document", { concurrent: false }, () => {
         }))
       }
     }))
+
+  it.effect("moves the visible rows only by the scroll when a row above resizes in the same frame", () =>
+    Effect.gen(function*() {
+      const { notify } = yield* browserResizeObservers
+      for (const order of ["scroll", "resize"] as const) {
+        yield* Effect.scoped(Effect.gen(function*() {
+          const tall = { index: 18, size: 20 }
+          const { item, relayout, scrollTo } = yield* Steps([{ count: 100 }], { tall })
+          const viewport = document.querySelector<HTMLElement>(".viewport")!
+          scrollTo(400)
+          yield* tick
+          yield* tick
+          assert.strictEqual(item(20).getBoundingClientRect().top, 0)
+
+          const deliver = () => {
+            if (order === "scroll") {
+              relayout()
+              notify(item(18))
+            } else {
+              notify(item(18))
+              relayout()
+            }
+          }
+
+          tall.size = 220
+          viewport.scrollTop -= 10
+          deliver()
+          yield* tick
+          assert.closeTo(item(20).getBoundingClientRect().top, 10, 0.01)
+
+          tall.size = 20
+          viewport.scrollTop += 10
+          deliver()
+          yield* tick
+          assert.closeTo(item(20).getBoundingClientRect().top, 0, 0.01)
+        }))
+      }
+    }))
+
+  it.effect("moves absolute rows only by the scroll when a row above grows in the same frame", () =>
+    Effect.gen(function*() {
+      const { notify } = yield* browserResizeObservers
+      const tall = { index: 18, size: 20 }
+      const { item, relayout, scrollTo, scrollTop } = yield* Steps([{ count: 100, layout: "absolute" }], { tall })
+      const topOf = (index: number) =>
+        Number(/translateY\((-?[\d.]+)px\)/.exec(item(index).style.transform)![1]) - scrollTop()
+      scrollTo(400)
+      yield* tick
+      yield* tick
+      assert.strictEqual(topOf(20), 0)
+
+      tall.size = 220
+      scrollTo(390)
+      notify(item(18))
+      yield* tick
+      yield* tick
+      relayout()
+      yield* tick
+      assert.closeTo(topOf(20), 10, 0.01)
+    }))
+
+  it.effect("doesn't correct growth twice when the browser anchors to content after the list", () =>
+    Effect.gen(function*() {
+      const { notify } = yield* browserResizeObservers
+      for (const order of ["scroll", "resize"] as const) {
+        yield* Effect.scoped(Effect.gen(function*() {
+          const tall = { index: 73, size: 20 }
+          const { item, relayout, scrollTo, scrollTop } = yield* Steps([{ count: 100 }], {
+            page: true,
+            trailing: 300,
+            tall
+          })
+          scrollTo(1500)
+          yield* tick
+          yield* tick
+          const before = item(80).getBoundingClientRect().top
+
+          tall.size = 220
+          document.documentElement.scrollTop = scrollTop() + 200
+          if (order === "scroll") relayout()
+          notify(item(73))
+          if (order === "resize") relayout()
+          yield* tick
+          assert.closeTo(item(80).getBoundingClientRect().top, before, 0.01)
+        }))
+      }
+    }))
+
+  it.effect("keeps the visible row in place when a row above shrinks and clamps the scroll", () =>
+    Effect.gen(function*() {
+      const { notify } = yield* browserResizeObservers
+      for (const order of ["resize", "scroll"] as const) {
+        for (const followEnd of [{ threshold: 10 }, undefined] as const) {
+          yield* Effect.scoped(Effect.gen(function*() {
+            const tall = { index: 30, size: 220 }
+            const { events, item, next, relayout, scrollTo } = yield* Steps([
+              { count: 40, followEnd },
+              { count: 45, followEnd }
+            ], { tall })
+            const viewport = document.querySelector<HTMLElement>(".viewport")!
+            const limit = () => viewport.scrollHeight - viewport.clientHeight
+            scrollTo(limit())
+            yield* tick
+            scrollTo(limit() - 40)
+            yield* tick
+            assert.strictEqual(item(34).getBoundingClientRect().top, 20)
+            assert.strictEqual(events.at(-1)?.atEnd, false)
+            events.length = 0
+
+            tall.size = 20
+            if (order === "scroll") {
+              relayout()
+              notify(item(30))
+            } else {
+              notify(item(30))
+              relayout()
+            }
+            yield* tick
+
+            assert.strictEqual(item(34).getBoundingClientRect().top, 20)
+            assert.deepStrictEqual(events.filter((event) => event.atEnd), [])
+
+            yield* next
+            assert.strictEqual(item(34).getBoundingClientRect().top, 20)
+            assert.deepStrictEqual(events.filter((event) => event.atEnd), [])
+          }))
+        }
+      }
+    }))
+
+  it.effect("keeps a small scroll up that lands near the end of content shrinking below it", () =>
+    Effect.gen(function*() {
+      const { notify } = yield* browserResizeObservers
+      const limit = (trailing: number) => 1000 * itemSize + trailing - 100
+      for (const order of ["resize", "scroll"] as const) {
+        for (const start of [limit(8), limit(48)]) {
+          yield* Effect.scoped(Effect.gen(function*() {
+            const { events, relayout, scrollTo, scrollTop, setTrailing } = yield* Steps(
+              [{ followEnd: { threshold: 0 } }],
+              { trailing: 48, footer: true }
+            )
+            const footer = document.querySelector(".footer")!
+            const viewport = document.querySelector<HTMLElement>(".viewport")!
+            scrollTo(limit(48))
+            yield* tick
+            scrollTo(start)
+            yield* tick
+
+            viewport.dispatchEvent(new Event("wheel"))
+            setTrailing(8)
+            viewport.scrollTop = limit(8) - 1.5
+            if (order === "scroll") {
+              relayout()
+              notify(footer)
+            } else {
+              notify(footer)
+              relayout()
+            }
+            yield* tick
+            assert.strictEqual(scrollTop(), limit(8) - 1.5)
+            assert.strictEqual(events.at(-1)?.atEnd, false)
+
+            setTrailing(208)
+            notify(footer)
+            yield* tick
+            assert.strictEqual(scrollTop(), limit(8) - 1.5)
+          }))
+        }
+      }
+    }))
+
+  it.effect("keeps following the end when a clamp and growth below it land during scroll input", () =>
+    Effect.gen(function*() {
+      const { notify } = yield* browserResizeObservers
+      // Fractional ends fall short of the whole-pixel scroll range.
+      for (const [before, after] of [[0, 40], [0, 40.5], [0.5, 40]] as const) {
+        yield* Effect.scoped(Effect.gen(function*() {
+          const tall = { index: 33, size: 220 }
+          const { events, item, scrollTo, scrollTop, setTrailing } = yield* Steps(
+            [{ count: 40, followEnd: { threshold: 10 } }],
+            { tall, trailing: before }
+          )
+          const viewport = document.querySelector<HTMLElement>(".viewport")!
+          scrollTo(viewport.scrollHeight)
+          yield* tick
+          viewport.dispatchEvent(new Event("wheel"))
+          tall.size = 20
+          setTrailing(after)
+          notify(item(33))
+          yield* tick
+          assert.strictEqual(scrollTop(), 40 * itemSize - 100 + after)
+          assert.strictEqual(events.at(-1)?.atEnd, true)
+        }))
+      }
+    }))
+
+  it.effect("keeps the visible row in place when a clamp rounds the end away within the threshold", () =>
+    Effect.gen(function*() {
+      const { notify } = yield* browserResizeObservers
+      const tall = { index: 30, size: 220 }
+      const { item, relayout, scrollTo, setTrailing } = yield* Steps(
+        [{ count: 40, overscan: 40, followEnd: { threshold: 48 } }],
+        { tall }
+      )
+      const viewport = document.querySelector<HTMLElement>(".viewport")!
+      scrollTo(viewport.scrollHeight)
+      yield* tick
+      scrollTo(viewport.scrollTop - 40)
+      yield* tick
+      assert.strictEqual(item(34).getBoundingClientRect().top, 20)
+
+      tall.size = 20
+      setTrailing(0.5)
+      notify(item(30))
+      yield* tick
+      relayout()
+      yield* tick
+      assert.strictEqual(item(34).getBoundingClientRect().top, 20)
+    }))
 })
