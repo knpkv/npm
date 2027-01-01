@@ -74,14 +74,14 @@
   "dependencies": {
     "@aws-sdk/credential-providers": "^3.1145.0",
     "@distilled.cloud/aws": "1.0.0-rc.24",
-    "@effect/sql-libsql": "4.2.2",
+    "@effect/sql-libsql": "4.2.3",
     "@knpkv/capability": "workspace:^",
     "@libsql/client": "^0.18.0",
     "@smithy/core": "^3.35.1",
-    "effect": "4.2.2"
+    "effect": "4.2.3"
   },
   "devDependencies": {
-    "@effect/platform-node": "4.2.2",
+    "@effect/platform-node": "4.2.3",
     "@types/node": "26.6.4"
   }
 }

@@ -71,11 +71,11 @@
     "test:browser": "pnpm --filter '@knpkv/review^...' --sort run build && pnpm build && playwright test"
   },
   "dependencies": {
-    "effect": "4.2.2"
+    "effect": "4.2.3"
   },
   "devDependencies": {
-    "@effect/platform-node": "4.2.2",
-    "@effect/vitest": "4.2.2",
+    "@effect/platform-node": "4.2.3",
+    "@effect/vitest": "4.2.3",
     "@knpkv/rly": "workspace:^",
     "@playwright/test": "1.63.0",
     "@types/react": "^19.3.0",

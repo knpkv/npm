@@ -29,11 +29,11 @@ overrides:
   semver@>=6.0.0 <6.3.2: 6.3.2
   semver@>=7.0.0 <7.8.6: 7.8.6
   vitest: "catalog:"
-  "@effect/vitest": 4.2.2
-  "@effect/platform-bun": 4.2.2
-  "@effect/platform-node": 4.2.2
+  "@effect/vitest": 4.2.3
+  "@effect/platform-bun": 4.2.3
+  "@effect/platform-node": 4.2.3
   "@atlaskit/react-ufo": 7.1.0
-  effect: 4.2.2
+  effect: 4.2.3
   # GHSA-834v-8h66-3h79: happy-dom <=21.0.3 ESM import alias reaches host code; only 21.0.4+ is patched
   happy-dom: 21.0.4
   # GHSA-253c-mchw-3w2r and GHSA-vfgh-jcmw-g37q: markdown-it <14.3.3; keep prosemirror-markdown on 14.x

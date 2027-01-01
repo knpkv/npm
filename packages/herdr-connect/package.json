@@ -61,19 +61,19 @@
     "test:browser": "pnpm --filter '@knpkv/herdr-connect^...' --sort run build && playwright test --config playwright.config.ts"
   },
   "dependencies": {
-    "@effect/atom-react": "4.2.2",
-    "@effect/platform-browser": "4.2.2",
+    "@effect/atom-react": "4.2.3",
+    "@effect/platform-browser": "4.2.3",
     "@knpkv/agent-usage": "workspace:^",
     "@knpkv/bounded-io": "workspace:^",
     "@knpkv/herdr-fleet": "workspace:^",
     "@knpkv/herdr-work": "workspace:^",
     "@knpkv/rly": "workspace:^",
-    "effect": "4.2.2",
+    "effect": "4.2.3",
     "ghostty-web": "0.4.0"
   },
   "devDependencies": {
-    "@effect/platform-node": "4.2.2",
-    "@effect/vitest": "4.2.2",
+    "@effect/platform-node": "4.2.3",
+    "@effect/vitest": "4.2.3",
     "@playwright/test": "1.63.0",
     "@types/node": "^26.6.4",
     "@types/react": "^19.3.0",

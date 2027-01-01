@@ -17,8 +17,8 @@
     "lint": "eslint \"{src,test}/**/*.ts\""
   },
   "devDependencies": {
-    "@effect/vitest": "4.2.2",
-    "effect": "4.2.2",
+    "@effect/vitest": "4.2.3",
+    "effect": "4.2.3",
     "esbuild": "0.28.2",
     "vitest": "catalog:"
   }

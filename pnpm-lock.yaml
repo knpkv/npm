@@ -16,11 +16,11 @@ overrides:
   semver@>=6.0.0 <6.3.2: 6.3.2
   semver@>=7.0.0 <7.8.6: 7.8.6
   vitest: ^5.0.5
-  '@effect/vitest': 4.2.2
-  '@effect/platform-bun': 4.2.2
-  '@effect/platform-node': 4.2.2
+  '@effect/vitest': 4.2.3
+  '@effect/platform-bun': 4.2.3
+  '@effect/platform-node': 4.2.3
   '@atlaskit/react-ufo': 7.1.0
-  effect: 4.2.2
+  effect: 4.2.3
   happy-dom: 21.0.4
   markdown-it@<14.3.3: ^14.3.3
   file-type@>=13.0.0 <21.3.1: 21.3.3
@@ -80,14 +80,14 @@ importers:
         specifier: ^0.87.5
         version: 0.87.5
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/tsgo':
         specifier: 0.81.1
         version: 0.81.1
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.16.0(jiti@2.7.0)(supports-color@7.2.0))
@@ -107,8 +107,8 @@ importers:
         specifier: ^5.0.5
         version: 5.0.5(@vitest/browser@5.0.5)(vitest@5.0.5)
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       eslint:
         specifier: ^10.16.0
         version: 10.16.0(jiti@2.7.0)(supports-color@7.2.0)
@@ -170,14 +170,14 @@ importers:
   packages/agent-skills:
     dependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -192,17 +192,17 @@ importers:
   packages/agent-usage:
     dependencies:
       '@effect/atom-react':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(react@19.3.0)(scheduler@0.28.0)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(react@19.3.0)(scheduler@0.28.0)
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@effect/sql-sqlite-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/browser-pairing':
         specifier: workspace:^
         version: link:../browser-pairing
@@ -210,8 +210,8 @@ importers:
         specifier: workspace:^
         version: link:../rly
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       react:
         specifier: ^19.3.0
         version: 19.3.0
@@ -220,8 +220,8 @@ importers:
         version: 19.3.0(react@19.3.0)
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@knpkv/storybook-config':
         specifier: workspace:*
         version: link:../storybook-config
@@ -284,17 +284,17 @@ importers:
         version: link:../bounded-io
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       rimraf:
         specifier: ^6.1.3
         version: 6.1.3
@@ -312,17 +312,17 @@ importers:
         version: link:../bounded-io
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       rimraf:
         specifier: ^6.1.3
         version: 6.1.3
@@ -340,11 +340,11 @@ importers:
         version: link:../bounded-io
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       rimraf:
         specifier: ^6.1.3
         version: 6.1.3
@@ -362,13 +362,13 @@ importers:
         version: 3.973.16
       '@distilled.cloud/aws':
         specifier: ^1.0.0-rc.24
-        version: 1.0.0-rc.24(effect@4.2.2)
+        version: 1.0.0-rc.24(effect@4.2.3)
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/bounded-io':
         specifier: workspace:^
         version: link:../bounded-io
@@ -380,8 +380,8 @@ importers:
         version: 2.9.1
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@knpkv/rly':
         specifier: workspace:^
         version: link:../rly
@@ -401,8 +401,8 @@ importers:
         specifier: ^6.1.1
         version: 6.1.1(vite@8.4.1(@types/node@26.6.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -425,11 +425,11 @@ importers:
   packages/atlassian-common:
     dependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1(supports-color@7.2.0)
@@ -444,14 +444,14 @@ importers:
         version: 11.0.5
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       typescript:
         specifier: npm:@typescript/typescript6@^6.0.2
         version: '@typescript/typescript6@6.0.2'
@@ -462,17 +462,17 @@ importers:
   packages/bounded-io:
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       rimraf:
         specifier: ^6.1.3
         version: 6.1.3
@@ -486,14 +486,14 @@ importers:
   packages/browser-pairing:
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       rimraf:
         specifier: ^6.1.3
         version: 6.1.3
@@ -507,17 +507,17 @@ importers:
   packages/capability:
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       rimraf:
         specifier: ^6.1.3
         version: 6.1.3
@@ -531,20 +531,20 @@ importers:
   packages/clockify-api-client:
     devDependencies:
       '@effect/openapi-generator':
-        specifier: 4.2.2
-        version: 4.2.2(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1)))(effect@4.2.3)
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       prettier:
         specifier: ^3.9.9
         version: 3.9.9
@@ -561,17 +561,17 @@ importers:
   packages/codecommit:
     dependencies:
       '@effect/atom-react':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(react@19.3.0)(scheduler@0.28.0)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(react@19.3.0)(scheduler@0.28.0)
       '@effect/platform-bun':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/agent-skills':
         specifier: workspace:^
         version: link:../agent-skills
@@ -600,15 +600,15 @@ importers:
         specifier: 9.0.0
         version: 9.0.0
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       react:
         specifier: ^19.3.0
         version: 19.3.0
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@storybook/react':
         specifier: ^10.6.3
         version: 10.6.3(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(@typescript/typescript6@6.0.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(storybook@10.6.3(@types/react@19.3.0)(prettier@3.9.9)(react@19.3.0))(supports-color@7.2.0)
@@ -635,10 +635,10 @@ importers:
         version: 3.1145.0
       '@distilled.cloud/aws':
         specifier: 1.0.0-rc.24
-        version: 1.0.0-rc.24(effect@4.2.2)
+        version: 1.0.0-rc.24(effect@4.2.3)
       '@effect/sql-libsql':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/capability':
         specifier: workspace:^
         version: link:../capability
@@ -649,12 +649,12 @@ importers:
         specifier: ^3.35.1
         version: 3.35.1
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@types/node':
         specifier: 26.6.4
         version: 26.6.4
@@ -662,11 +662,11 @@ importers:
   packages/codecommit-firefox:
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -677,24 +677,24 @@ importers:
   packages/codecommit-mock:
     dependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/codecommit-core':
         specifier: workspace:^
         version: link:../codecommit-core
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
     devDependencies:
       '@distilled.cloud/aws':
         specifier: 1.0.0-rc.24
-        version: 1.0.0-rc.24(effect@4.2.2)
+        version: 1.0.0-rc.24(effect@4.2.3)
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.4
@@ -708,21 +708,21 @@ importers:
   packages/codecommit-vscode:
     dependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/codecommit-core':
         specifier: workspace:^
         version: link:../codecommit-core
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.4
@@ -742,14 +742,14 @@ importers:
   packages/codecommit-web:
     dependencies:
       '@effect/platform-bun':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/ai-claude':
         specifier: workspace:^
         version: link:../ai-claude
@@ -775,15 +775,15 @@ importers:
         specifier: 9.0.0
         version: 9.0.0
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
     devDependencies:
       '@effect/atom-react':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(react@19.3.0)(scheduler@0.28.0)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(react@19.3.0)(scheduler@0.28.0)
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@fontsource-variable/geist':
         specifier: ^5.3.0
         version: 5.3.0
@@ -878,20 +878,20 @@ importers:
   packages/confluence-api-client:
     devDependencies:
       '@effect/openapi-generator':
-        specifier: 4.2.2
-        version: 4.2.2(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1)))(effect@4.2.3)
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       prettier:
         specifier: ^3.9.9
         version: 3.9.9
@@ -917,11 +917,11 @@ importers:
         specifier: ^6.3.1
         version: 6.3.1(react@18.3.1)
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/agent-skills':
         specifier: workspace:^
         version: link:../agent-skills
@@ -942,8 +942,8 @@ importers:
         version: 5.4.2
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/js-yaml':
         specifier: ^4.0.9
         version: 4.0.9
@@ -951,8 +951,8 @@ importers:
         specifier: ^26.6.4
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       typescript:
         specifier: npm:@typescript/typescript6@^6.0.2
         version: '@typescript/typescript6@6.0.2'
@@ -970,22 +970,22 @@ importers:
         version: 3.1145.0
       '@distilled.cloud/aws':
         specifier: 1.0.0-rc.24
-        version: 1.0.0-rc.24(effect@4.2.2)
+        version: 1.0.0-rc.24(effect@4.2.3)
       '@effect/ai-openai-compat':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@effect/platform-browser':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@effect/sql-libsql':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/ai-claude':
         specifier: workspace:^
         version: link:../ai-claude
@@ -1032,8 +1032,8 @@ importers:
         specifier: workspace:^
         version: link:../rly
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       react:
         specifier: ^19.3.0
         version: 19.3.0
@@ -1051,8 +1051,8 @@ importers:
         version: 4.0.1(supports-color@7.2.0)
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@knpkv/design-conformance':
         specifier: workspace:*
         version: link:../design-conformance
@@ -1097,14 +1097,14 @@ importers:
     dependencies:
       effect-qb:
         specifier: 0.26.1
-        version: 0.26.1(effect@4.2.2)
+        version: 0.26.1(effect@4.2.3)
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       rimraf:
         specifier: ^6.1.3
         version: 6.1.3
@@ -1118,17 +1118,17 @@ importers:
   packages/design-conformance:
     dependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@playwright/test':
         specifier: 1.63.0
         version: 1.63.0
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       pixelmatch:
         specifier: ^7.2.0
         version: 7.2.0
@@ -1137,8 +1137,8 @@ importers:
         version: 7.0.0
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.4
@@ -1177,11 +1177,11 @@ importers:
   packages/herdr-connect:
     dependencies:
       '@effect/atom-react':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(react@19.3.0)(scheduler@0.28.0)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(react@19.3.0)(scheduler@0.28.0)
       '@effect/platform-browser':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/agent-usage':
         specifier: workspace:^
         version: link:../agent-usage
@@ -1198,18 +1198,18 @@ importers:
         specifier: workspace:^
         version: link:../rly
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       ghostty-web:
         specifier: 0.4.0
         version: 0.4.0
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@playwright/test':
         specifier: 1.63.0
         version: 1.63.0
@@ -1253,14 +1253,14 @@ importers:
   packages/herdr-coordinator:
     dependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@effect/sql-sqlite-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/herdr-fleet':
         specifier: workspace:^
         version: link:../herdr-fleet
@@ -1268,12 +1268,12 @@ importers:
         specifier: workspace:^
         version: link:../herdr-work
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.4
@@ -1293,15 +1293,15 @@ importers:
         specifier: workspace:^
         version: link:../bounded-io
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.4
@@ -1319,19 +1319,19 @@ importers:
     dependencies:
       '@distilled.cloud/aws':
         specifier: 1.0.0-rc.24
-        version: 1.0.0-rc.24(effect@4.2.2)
+        version: 1.0.0-rc.24(effect@4.2.3)
       '@effect/atom-react':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(react@19.3.0)(scheduler@0.28.0)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(react@19.3.0)(scheduler@0.28.0)
       '@effect/platform-browser':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/agent-usage':
         specifier: workspace:^
         version: link:../agent-usage
@@ -1387,8 +1387,8 @@ importers:
         specifier: workspace:^
         version: link:../sandbox-pool
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       web-push:
         specifier: 3.6.7
         version: 3.6.7(supports-color@7.2.0)
@@ -1397,8 +1397,8 @@ importers:
         version: 8.23.0
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@knpkv/ai-runtime':
         specifier: workspace:^
         version: link:../ai-runtime
@@ -1448,18 +1448,18 @@ importers:
   packages/herdr-monitor:
     dependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@knpkv/rly':
         specifier: workspace:^
         version: link:../rly
@@ -1491,15 +1491,15 @@ importers:
         specifier: workspace:^
         version: link:../bounded-io
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.4
@@ -1516,11 +1516,11 @@ importers:
   packages/herdr-usage:
     dependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/agent-usage':
         specifier: workspace:^
         version: link:../agent-usage
@@ -1538,8 +1538,8 @@ importers:
         version: link:../hub-app
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@knpkv/browser-pairing':
         specifier: workspace:^
         version: link:../browser-pairing
@@ -1556,8 +1556,8 @@ importers:
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.0)
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -1586,15 +1586,15 @@ importers:
         specifier: workspace:^
         version: link:../rly
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@playwright/test':
         specifier: 1.63.0
         version: 1.63.0
@@ -1632,18 +1632,18 @@ importers:
   packages/hub-app:
     dependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/browser-pairing':
         specifier: workspace:^
         version: link:../browser-pairing
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@knpkv/rly':
         specifier: workspace:^
         version: link:../rly
@@ -1651,8 +1651,8 @@ importers:
         specifier: ^26.6.4
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -1672,8 +1672,8 @@ importers:
         specifier: workspace:^
         version: link:../hub-app
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
     devDependencies:
       '@types/node':
         specifier: ^26.6.4
@@ -1685,14 +1685,14 @@ importers:
   packages/jcf-web:
     dependencies:
       '@effect/atom-react':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(react@19.3.0)(scheduler@0.28.0)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(react@19.3.0)(scheduler@0.28.0)
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/browser-pairing':
         specifier: workspace:^
         version: link:../browser-pairing
@@ -1703,8 +1703,8 @@ importers:
         specifier: workspace:^
         version: link:../rly
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       react:
         specifier: ^19.3.0
         version: 19.3.0
@@ -1713,8 +1713,8 @@ importers:
         version: 19.3.0(react@19.3.0)
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@playwright/test':
         specifier: 1.63.0
         version: 1.63.0
@@ -1743,20 +1743,20 @@ importers:
   packages/jira-api-client:
     devDependencies:
       '@effect/openapi-generator':
-        specifier: 4.2.2
-        version: 4.2.2(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1)))(effect@4.2.3)
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       prettier:
         specifier: ^3.9.9
         version: 3.9.9
@@ -1773,11 +1773,11 @@ importers:
   packages/jira-cli:
     dependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/agent-skills':
         specifier: workspace:^
         version: link:../agent-skills
@@ -1795,8 +1795,8 @@ importers:
         version: 5.4.2
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/js-yaml':
         specifier: ^4.0.9
         version: 4.0.9
@@ -1804,8 +1804,8 @@ importers:
         specifier: 'catalog:'
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       typescript:
         specifier: npm:@typescript/typescript6@^6.0.2
         version: '@typescript/typescript6@6.0.2'
@@ -1816,14 +1816,14 @@ importers:
   packages/jira-clockify:
     dependencies:
       '@effect/atom-react':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(react@19.3.0)(scheduler@0.28.0)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(react@19.3.0)(scheduler@0.28.0)
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/agent-skills':
         specifier: workspace:^
         version: link:../agent-skills
@@ -1855,15 +1855,15 @@ importers:
         specifier: 0.5.14
         version: 0.5.14(@typescript/typescript6@6.0.2)(react-devtools-core@7.0.1)(react@19.3.0)(web-tree-sitter@0.25.10)(ws@8.23.0)
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       react:
         specifier: ^19.3.0
         version: 19.3.0
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.4
@@ -1880,11 +1880,11 @@ importers:
   packages/notify:
     dependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       '@knpkv/codecommit-core':
         specifier: workspace:^
         version: link:../codecommit-core
@@ -1901,12 +1901,12 @@ importers:
         specifier: workspace:^
         version: link:../notify-macos
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.4
@@ -1930,17 +1930,17 @@ importers:
         version: link:../notify-core
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       rimraf:
         specifier: ^6.1.3
         version: 6.1.3
@@ -1954,17 +1954,17 @@ importers:
   packages/notify-core:
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       rimraf:
         specifier: ^6.1.3
         version: 6.1.3
@@ -1985,17 +1985,17 @@ importers:
         version: link:../notify-core
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       rimraf:
         specifier: ^6.1.3
         version: 6.1.3
@@ -2013,17 +2013,17 @@ importers:
         version: link:../notify-core
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       rimraf:
         specifier: ^6.1.3
         version: 6.1.3
@@ -2065,14 +2065,14 @@ importers:
         specifier: 1.0.4
         version: 1.0.4(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.4)(supports-color@7.2.0)(undici@8.12.2)(ws@8.23.0)(zod@4.6.6)
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -2093,8 +2093,8 @@ importers:
         version: link:../rly
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@knpkv/relay':
         specifier: workspace:^
         version: link:../relay
@@ -2105,8 +2105,8 @@ importers:
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.0)
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       happy-dom:
         specifier: 21.0.4
         version: 21.0.4
@@ -2129,15 +2129,15 @@ importers:
   packages/review:
     dependencies:
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@knpkv/rly':
         specifier: workspace:^
         version: link:../rly
@@ -2197,11 +2197,11 @@ importers:
         version: 1.6.7(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@knpkv/storybook-config':
         specifier: workspace:*
         version: link:../storybook-config
@@ -2242,8 +2242,8 @@ importers:
         specifier: 8.20.0
         version: 8.20.0
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       happy-dom:
         specifier: 21.0.4
         version: 21.0.4
@@ -2282,17 +2282,17 @@ importers:
     dependencies:
       '@distilled.cloud/aws':
         specifier: 1.0.0-rc.24
-        version: 1.0.0-rc.24(effect@4.2.2)
+        version: 1.0.0-rc.24(effect@4.2.3)
     devDependencies:
       '@effect/vitest':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(vitest@5.0.5)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(vitest@5.0.5)
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.4
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       typescript:
         specifier: npm:@typescript/typescript6@^6.0.2
         version: '@typescript/typescript6@6.0.2'
@@ -2309,8 +2309,8 @@ importers:
         specifier: ^19.3.0
         version: 19.3.0
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
       react:
         specifier: ^19.2.7
         version: 19.3.0
@@ -2326,14 +2326,14 @@ importers:
   scripts:
     dependencies:
       '@effect/platform-node':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
       '@effect/platform-node-shared':
-        specifier: 4.2.2
-        version: 4.2.2(effect@4.2.2)
+        specifier: 4.2.3
+        version: 4.2.3(effect@4.2.3)
       effect:
-        specifier: 4.2.2
-        version: 4.2.2
+        specifier: 4.2.3
+        version: 4.2.3
 
 packages:
 
@@ -3050,27 +3050,27 @@ packages:
   '@distilled.cloud/aws4signer@1.0.0-rc.24':
     resolution: {integrity: sha512-SHb1qzMDpo1633Zl0sfMTY70PEhok4eny7E1O+vwbegjGkqdow9EWFezXiEvZf6CWoGdRjx7VmW+TvrScu14qg==}
     peerDependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
   '@distilled.cloud/aws@1.0.0-rc.24':
     resolution: {integrity: sha512-l/yybuhE3VRtV0BcbNuwuP+kKmeUXdrbBP8fEs5O8G+I9usbp92Gj3FfjVio3Wia5gmzcokrodR5vYUnSm8p/g==}
     peerDependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
   '@distilled.cloud/core@1.0.0-rc.24':
     resolution: {integrity: sha512-ysb3aRgsY6k3gcBghyg76njm/Qw6mzrwvbDfAfw6w0x56n5dw2sOxIuYHoNyIZGH2EsGrn/l8JaSKwhd5vozQg==}
     peerDependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
   '@distilled.cloud/s3@1.0.0-rc.24':
     resolution: {integrity: sha512-qqn7g5suKj8Q7vGeJ0pqOlfov9Hxo7rvowsKd864a4cnbUCTFJkK2/bxpC6wMPfvkczXoZP6YABDuW9gutOuoQ==}
     peerDependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
   '@distilled.cloud/upload@1.0.0-rc.24':
     resolution: {integrity: sha512-PgYiYlAsi4l6dfTuZNKsmsoI73MLeaExdpNBCIzKmMOXJESYXsREzxkNxnW0krYP31LCv5WdQYlWAZQQWhTkIQ==}
     peerDependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
   '@dprint/formatter@0.4.1':
     resolution: {integrity: sha512-IB/GXdlMOvi0UhQQ9mcY15Fxcrc2JPadmo6tqefCNV0bptFq7YBpggzpqYXldBXDa04CbKJ+rDwO2eNRPE2+/g==}
@@ -3103,15 +3103,15 @@ packages:
     resolution: {integrity: sha512-NKBGBSIKUG584qrS1tyxVpX/AKJKQw5HgjYEnPLC0QsTw79JrGn+qUr8CXFb955Iy7GUdiiUv1rJ6JBGvaKb6w==}
     engines: {node: '>=18'}
 
-  '@effect/ai-openai-compat@4.2.2':
-    resolution: {integrity: sha512-/FU0JoUAQVbclAMrGLK0PePF1fFb8DYTv+UlkC2XWgHT2EXo07DTfp9xpe1HdhheMXLELGxzC9dKZr/d6q3Tig==}
+  '@effect/ai-openai-compat@4.2.3':
+    resolution: {integrity: sha512-a16mFoc6ynKr7vPsJtt0S2ZnZTA24Bj9QXtLkpBhDVde0YiC5p7awyCZQ5xRTxeElL1nCFbLWgrpPcTDkflrOA==}
     peerDependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
-  '@effect/atom-react@4.2.2':
-    resolution: {integrity: sha512-wTTvbS6QjkRV0GJcg2uqU5J6/9Sv6srnqJ+x60xe6pNDg5QaB8aV+OxyhhcZqsmVdEHk55F4kI8mWI6S6cb2zg==}
+  '@effect/atom-react@4.2.3':
+    resolution: {integrity: sha512-7P0q2egEX5eZsGC89dHIXpHt72e6OHPYVUOVyKYxSj65mn+ISTo2mJkIbIIVMbpuzaSLHZUvdCzP+IrZr0Pg+A==}
     peerDependencies:
-      effect: 4.2.2
+      effect: 4.2.3
       react: '>=19.0.0 <20.0.0'
       scheduler: '>=0.25.0 <0.29.0'
 
@@ -3127,45 +3127,45 @@ packages:
     resolution: {integrity: sha512-np/zJgk71/PyHxtoqyUKLYcpQhoRBI+L6+1Z0ILk35JSQ/lvXzwlwOwddYZLDkeC4bdF2ukKekqKlla/F88R5w==}
     hasBin: true
 
-  '@effect/openapi-generator@4.2.2':
-    resolution: {integrity: sha512-bM39HpSXqwJ6vwpGUWlu9gTSTXLupVeQvPKzpELx01Ccek/aFz/1/r1RsocwsJAkABA/BOabMh8AGe41hWp/Pw==}
+  '@effect/openapi-generator@4.2.3':
+    resolution: {integrity: sha512-aOBnlrs/qPSElMscdZeDNnMw8tWL4Y7jV/w9EYSp2jR6sVF69MFblUFYkwILwrq/A9rmah3nRUglk0vvlC3/Tw==}
     hasBin: true
     peerDependencies:
-      '@effect/platform-node': 4.2.2
-      effect: 4.2.2
+      '@effect/platform-node': 4.2.3
+      effect: 4.2.3
 
-  '@effect/platform-browser@4.2.2':
-    resolution: {integrity: sha512-VUphrjxRR9C2ESbuaslo7bn1GGRaLgym3taVwerTxN++OHKsxBvXZRBcBNIaHHJyXVFIvG9qhqPaoEsio+rARA==}
+  '@effect/platform-browser@4.2.3':
+    resolution: {integrity: sha512-oW4dDJ8B1Sv6vPv07vcLDZpp3sRriuNnDETJYWfggETOr9nt3BJeOzoCbiD3pXlW9GIBIoU0EDYavdLG36ML7g==}
     peerDependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
-  '@effect/platform-bun@4.2.2':
-    resolution: {integrity: sha512-J04zPWXD/M5PnWtPervc2QJx+tNgp8Du/atRtqZoudlAi+wsmhK9NKFXfl6gUn+dZnX0bC7m3paOweBJ6Esx6g==}
+  '@effect/platform-bun@4.2.3':
+    resolution: {integrity: sha512-gWCSOzTlmqm/tXJAf0tNbxxjHsHHE6ZjlzAXl3oAKoGdjsuLKTmJ/Bqya0UvmPMsmcvkqpNpP9cs+f80u6nq9A==}
     peerDependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
-  '@effect/platform-node-shared@4.2.2':
-    resolution: {integrity: sha512-Q61yhwkWlxfDVQnkl32talb9ZXkeE+Y9TL3l/3iOrpeaSyAz+s2m3HBKlcj9dREdtcaXc4C2IXmWpWkXw3HC5A==}
+  '@effect/platform-node-shared@4.2.3':
+    resolution: {integrity: sha512-fjg+9pUEB6X5c7LkWFNfah+g538nZa7t5dYcVCI4e/DGUn+MhARSEjx49lTtRDKzYn1RtvPZg0PG0vHxF86c+g==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
-  '@effect/platform-node@4.2.2':
-    resolution: {integrity: sha512-oZq3tVjlIdZrpBq7ZJs1t/HJwCXRqEWb9p3RI1rfNMiWCmiaohq2hSmXmTo3YxmvfFPfBWteCaJccdRuFJ86mQ==}
+  '@effect/platform-node@4.2.3':
+    resolution: {integrity: sha512-mxcz+0JjZeK0NMuyRHO8LYeqAhq+F9OnoBxEWgNaDNIYPa3SxJPGFXIZXR9vQBtoVRkQj39zse/S89hPXxFafg==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
-      effect: 4.2.2
+      effect: 4.2.3
       redis: '>=5.1.0 <7.0.0'
 
-  '@effect/sql-libsql@4.2.2':
-    resolution: {integrity: sha512-NTnCcgLOQz2znfY9hyyZyX3pDnMqgGeZrP466XiXePJ3suHA0iaRscNTtJNiuu8tgBqTcTBnQaobn25NKsYEtg==}
+  '@effect/sql-libsql@4.2.3':
+    resolution: {integrity: sha512-UVx3S4ksN6nWEF1AvFFEb6ccU6ff9KnShSCbP6a3r5R1CcKg9wN7/ZtwwG5WwwKTmZUjS6z5KAfFVomLbrpXdQ==}
     peerDependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
-  '@effect/sql-sqlite-node@4.2.2':
-    resolution: {integrity: sha512-lsYytaC/NWWtFsWT1qH6eFfMb4mqt9fpJJpdYRkhoX8+jz4vNKQHWYketAZyWoqt28E0gLB6owPuZvif5FklnA==}
+  '@effect/sql-sqlite-node@4.2.3':
+    resolution: {integrity: sha512-BQQ59X8XMFA15JVlrf7whiIuPs+3Wb4ry6mVTMoS3zKcKEGWOPP/CZijO9zHeqK4eAboBoz1wDJcfkIGnlZPSw==}
     peerDependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
   '@effect/tsgo-darwin-arm64@0.81.1':
     resolution: {integrity: sha512-3//AmvDIvOy7wTF3/j2b7X+yTKbynkiZ/FT0CJ+YMtqRFbKtTzg0/y+yEeoy7xiho57+3j/U6ILJUCmf7wd/gw==}
@@ -3206,10 +3206,10 @@ packages:
     resolution: {integrity: sha512-liAZwhn4FL0bZhk1okjYGDxD37Wl1iZwdH+z/7F1PMwqOTW+CkRP1My5/5sDs5OwNLYJa2oSPemOQJSxVIgH4Q==}
     hasBin: true
 
-  '@effect/vitest@4.2.2':
-    resolution: {integrity: sha512-AGtOutaOrjsVsRKEcx+1cn8Q+uySJNGrXS30QlHWEs0RpphJ7oWw6Z8KC0oB2frQk/Te0zwwSBBcr307nvYpzw==}
+  '@effect/vitest@4.2.3':
+    resolution: {integrity: sha512-+CUFXhWGzpPxSqjBW+crPtbHO8DhjcjJJQY98I7wySjGnd/utzj02K2NkyD6aEmjitvtPejDdv0FYTXkFLZ5pw==}
     peerDependencies:
-      effect: 4.2.2
+      effect: 4.2.3
       vitest: ^5.0.5
 
   '@emmetio/abbreviation@2.3.3':
@@ -7154,10 +7154,10 @@ packages:
     resolution: {integrity: sha512-0AOga3sbgXQ2reudOpRQG98CTk26h7RbYpRuoe4yVBSRaRacqyQ24EGb36OSSXgt3tBco9gLppROPhS08YbsNg==}
     engines: {node: '>=22'}
     peerDependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
-  effect@4.2.2:
-    resolution: {integrity: sha512-iYBilUlMJY+NaRfUTB9XmljxG4Dm/q7NDTo6CP5qocYvB91+3XzcFtJnVxKHqU09HZ509TxPtQegXad6Uqnrpg==}
+  effect@4.2.3:
+    resolution: {integrity: sha512-2PnV/2Esh4NoB315HaDO9XCQDoSOkIXjfcUXbdLfM+or8GG0qfKZD34Kk15t10nbotUvYfj1dbz2RgvWFs/XiA==}
 
   electron-to-chromium@1.5.405:
     resolution: {integrity: sha512-bNglH7lPH5l+yHOes7Zr4VqxhOy4BQ9ZBUX4VdoFgxMpzJk7W1ZoO3Vgd9Pxa9PyjQ76sfm2aKH/nzEcCNRlew==}
@@ -11151,31 +11151,31 @@ snapshots:
 
   '@date-fns/tz@1.5.0': {}
 
-  '@distilled.cloud/aws4signer@1.0.0-rc.24(effect@4.2.2)':
+  '@distilled.cloud/aws4signer@1.0.0-rc.24(effect@4.2.3)':
     dependencies:
-      '@distilled.cloud/core': 1.0.0-rc.24(effect@4.2.2)
-      effect: 4.2.2
+      '@distilled.cloud/core': 1.0.0-rc.24(effect@4.2.3)
+      effect: 4.2.3
 
-  '@distilled.cloud/aws@1.0.0-rc.24(effect@4.2.2)':
+  '@distilled.cloud/aws@1.0.0-rc.24(effect@4.2.3)':
     dependencies:
-      '@distilled.cloud/core': 1.0.0-rc.24(effect@4.2.2)
-      '@distilled.cloud/s3': 1.0.0-rc.24(effect@4.2.2)
-      effect: 4.2.2
+      '@distilled.cloud/core': 1.0.0-rc.24(effect@4.2.3)
+      '@distilled.cloud/s3': 1.0.0-rc.24(effect@4.2.3)
+      effect: 4.2.3
 
-  '@distilled.cloud/core@1.0.0-rc.24(effect@4.2.2)':
+  '@distilled.cloud/core@1.0.0-rc.24(effect@4.2.3)':
     dependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
-  '@distilled.cloud/s3@1.0.0-rc.24(effect@4.2.2)':
+  '@distilled.cloud/s3@1.0.0-rc.24(effect@4.2.3)':
     dependencies:
-      '@distilled.cloud/aws4signer': 1.0.0-rc.24(effect@4.2.2)
-      '@distilled.cloud/core': 1.0.0-rc.24(effect@4.2.2)
-      '@distilled.cloud/upload': 1.0.0-rc.24(effect@4.2.2)
-      effect: 4.2.2
+      '@distilled.cloud/aws4signer': 1.0.0-rc.24(effect@4.2.3)
+      '@distilled.cloud/core': 1.0.0-rc.24(effect@4.2.3)
+      '@distilled.cloud/upload': 1.0.0-rc.24(effect@4.2.3)
+      effect: 4.2.3
 
-  '@distilled.cloud/upload@1.0.0-rc.24(effect@4.2.2)':
+  '@distilled.cloud/upload@1.0.0-rc.24(effect@4.2.3)':
     dependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
   '@dprint/formatter@0.4.1': {}
 
@@ -11239,13 +11239,13 @@ snapshots:
       '@edge-runtime/primitives': 6.0.0
     optional: true
 
-  '@effect/ai-openai-compat@4.2.2(effect@4.2.2)':
+  '@effect/ai-openai-compat@4.2.3(effect@4.2.3)':
     dependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
-  '@effect/atom-react@4.2.2(effect@4.2.2)(react@19.3.0)(scheduler@0.28.0)':
+  '@effect/atom-react@4.2.3(effect@4.2.3)(react@19.3.0)(scheduler@0.28.0)':
     dependencies:
-      effect: 4.2.2
+      effect: 4.2.3
       react: 19.3.0
       scheduler: 0.28.0
 
@@ -11262,56 +11262,56 @@ snapshots:
 
   '@effect/language-service@0.87.5': {}
 
-  '@effect/openapi-generator@4.2.2(@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1)))(effect@4.2.2)':
+  '@effect/openapi-generator@4.2.3(@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1)))(effect@4.2.3)':
     dependencies:
-      '@effect/platform-node': 4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))
-      effect: 4.2.2
+      '@effect/platform-node': 4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))
+      effect: 4.2.3
       swagger2openapi: 7.0.8
     transitivePeerDependencies:
       - encoding
 
-  '@effect/platform-browser@4.2.2(effect@4.2.2)':
+  '@effect/platform-browser@4.2.3(effect@4.2.3)':
     dependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
-  '@effect/platform-bun@4.2.2(effect@4.2.2)':
+  '@effect/platform-bun@4.2.3(effect@4.2.3)':
     dependencies:
-      '@effect/platform-node-shared': 4.2.2(effect@4.2.2)
-      effect: 4.2.2
+      '@effect/platform-node-shared': 4.2.3(effect@4.2.3)
+      effect: 4.2.3
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/platform-node-shared@4.2.2(effect@4.2.2)':
+  '@effect/platform-node-shared@4.2.3(effect@4.2.3)':
     dependencies:
       '@types/ws': 8.18.2
-      effect: 4.2.2
+      effect: 4.2.3
       ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/platform-node@4.2.2(effect@4.2.2)(redis@6.2.1(@opentelemetry/api@1.9.1))':
+  '@effect/platform-node@4.2.3(effect@4.2.3)(redis@6.2.1(@opentelemetry/api@1.9.1))':
     dependencies:
-      '@effect/platform-node-shared': 4.2.2(effect@4.2.2)
-      effect: 4.2.2
+      '@effect/platform-node-shared': 4.2.3(effect@4.2.3)
+      effect: 4.2.3
       redis: 6.2.1(@opentelemetry/api@1.9.1)
       undici: 8.14.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/sql-libsql@4.2.2(effect@4.2.2)':
+  '@effect/sql-libsql@4.2.3(effect@4.2.3)':
     dependencies:
       '@libsql/client': 0.18.0
-      effect: 4.2.2
+      effect: 4.2.3
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/sql-sqlite-node@4.2.2(effect@4.2.2)':
+  '@effect/sql-sqlite-node@4.2.3(effect@4.2.3)':
     dependencies:
-      effect: 4.2.2
+      effect: 4.2.3
 
   '@effect/tsgo-darwin-arm64@0.81.1':
     optional: true
@@ -11344,9 +11344,9 @@ snapshots:
       '@effect/tsgo-win32-arm64': 0.81.1
       '@effect/tsgo-win32-x64': 0.81.1
 
-  '@effect/vitest@4.2.2(effect@4.2.2)(vitest@5.0.5)':
+  '@effect/vitest@4.2.3(effect@4.2.3)(vitest@5.0.5)':
     dependencies:
-      effect: 4.2.2
+      effect: 4.2.3
       vitest: 5.0.5(@edge-runtime/vm@5.0.0)(@opentelemetry/api@1.9.1)(@types/node@26.6.4)(@vitest/browser-playwright@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   '@emmetio/abbreviation@2.3.3':
@@ -15059,12 +15059,12 @@ snapshots:
     dependencies:
       version-range: 4.15.0
 
-  effect-qb@0.26.1(effect@4.2.2):
+  effect-qb@0.26.1(effect@4.2.3):
     dependencies:
-      effect: 4.2.2
+      effect: 4.2.3
       pgsql-ast-parser: 12.0.2
 
-  effect@4.2.2: {}
+  effect@4.2.3: {}
 
   electron-to-chromium@1.5.405: {}
 
