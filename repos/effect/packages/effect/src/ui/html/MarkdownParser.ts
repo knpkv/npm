@@ -4,11 +4,17 @@
  * The parser follows CommonMark and adds GFM tables, strikethrough,
  * autolinks and task lists, `::Name` and `:::Name` block islands, and
  * `:Name[label]{key="value"}` inline islands. Strict parsing reports the
- * construct and line for unsupported syntax: raw HTML, reference links and
- * images, footnotes, leaf directive labels, a block island written inside
- * a line, nesting more than 100 levels deep, and URLs that fail
- * `Markdown.isAllowedUrl`. A bare `:name` in prose, such as `10:30`, is text.
- * HTML comments are omitted outside code.
+ * construct and line for unsupported syntax: raw HTML, footnotes, leaf
+ * directive labels, a block island written inside a line, nesting more than
+ * 100 levels deep, and URLs that fail `Markdown.isAllowedUrl`. A bare
+ * `:name` in prose, such as `10:30`, is text. HTML comments are omitted
+ * outside code.
+ *
+ * Reference links and images, such as `[text][label]`, become ordinary
+ * `Link` and `Image` nodes, and their definitions are dropped. A reference
+ * without a definition is text. The URLs and titles that references add to a
+ * document are limited to 65,536 characters, or to the length of the source if
+ * that is longer.
  *
  * Block quotes, list items, container islands, emphasis, strong,
  * strikethrough, links and labelled inline islands share the 100-level
@@ -83,6 +89,39 @@ export type FrontmatterDefinition = Markdown.IslandDefinition
  * frontmatter block is a problem. Strict parsing fails with the first problem;
  * lenient parsing returns diagnostics and recovers the document.
  *
+ * The flat format is not YAML: values are strings, lists, comments and
+ * multi-line values are not supported, and a trailing `# comment` is part of
+ * the value. To read another format, set `parseFrontmatter`, for example to
+ * `Yaml.parse` from `effect/encoding`. It receives the text between the fences
+ * after a blank line, so line numbers in its errors match the source. It must
+ * succeed with an object of fields, or with `null` or `undefined` for an empty
+ * block.
+ *
+ * With `positions`, every block and list item has a `position`: the lines and
+ * offsets it covers in the source. Use it for edit links, comments anchored to
+ * a block, or scroll sync between an editor and a preview. Inline nodes, table
+ * rows and table cells have none.
+ *
+ * **Gotchas**
+ *
+ * The schema decodes whatever `parseFrontmatter` returns. YAML reads
+ * `order: 3` as a number, so use `Schema.Number` instead of
+ * `Schema.NumberFromString`, and `title: 2026` fails `Schema.String` unless
+ * the value is quoted.
+ *
+ * **Example** (Linking a block to its source)
+ *
+ * ```ts import.meta.vitest
+ * import { MarkdownParser } from "effect/ui/html"
+ *
+ * const source = "# Notes\n\n- one\n- two\n"
+ * const { document } = MarkdownParser.parseMarkdownLenient(source, { positions: true })
+ *
+ * document.blocks[1].position // => { start: { line: 3, offset: 9 }, end: { line: 4, offset: 20 } }
+ * source.slice(9, 20) // => "- one\n- two"
+ * ```
+ *
+ * @see {@link Markdown.Position} for what a position covers.
  * @stability experimental
  * @category models
  * @since 4.2.0
@@ -93,6 +132,8 @@ export interface Options<
   readonly islands?: Markdown.IslandDefinitions | undefined
   readonly inlineIslands?: Markdown.IslandDefinitions | undefined
   readonly frontmatter?: F | undefined
+  readonly positions?: boolean | undefined
+  readonly parseFrontmatter?: ((block: string) => Result.Result<unknown, { readonly message: string }>) | undefined
 }
 
 /**
@@ -135,9 +176,10 @@ export interface LenientParsed<A = unknown> extends Parsed<A> {
  * Recovery preserves surrounding structure. For example, `<br>` becomes
  * text inside its table cell. Recovery depends on the construct:
  *
- * - Raw HTML, invalid inline islands and reference definitions become literal text.
- * - Reference links, reference images and footnote references retain their
- *   source delimiters as text. Markdown inside their labels still parses.
+ * - Raw HTML, invalid inline islands and footnote definitions become literal text.
+ * - Footnote references, and reference links and images past the document's
+ *   limit, retain their source delimiters as text. Markdown inside their labels
+ *   still parses.
  * - A link whose URL fails `Markdown.isAllowedUrl` is replaced by its parsed
  *   label, an image by its alt text, and an autolink by its URL as text. The
  *   diagnostic names the URL.
@@ -230,6 +272,23 @@ export const parseMarkdownLenient = <
  *
  * order("---\ntitle: Hello\norder: 3\n---\n\n# Hello") // => Option.some(3)
  * order("---\ntitle: Hello\nordr: 3\n---\n\n# Hello") // => "line 3"
+ * ```
+ *
+ * **Example** (Reading YAML frontmatter)
+ *
+ * ```ts import.meta.vitest
+ * import { Option, Result, Schema } from "effect"
+ * import { Yaml } from "effect/encoding"
+ * import { MarkdownParser } from "effect/ui/html"
+ *
+ * const { frontmatter } = Result.getOrThrow(
+ *   MarkdownParser.parseMarkdownWithFrontmatter("---\ntags: [a, b]\norder: 3 # third\n---\n\n# Hello", {
+ *     frontmatter: Schema.Struct({ tags: Schema.Array(Schema.String), order: Schema.Number }),
+ *     parseFrontmatter: Yaml.parse
+ *   })
+ * )
+ *
+ * frontmatter // => Option.some({ tags: ["a", "b"], order: 3 })
  * ```
  *
  * @see {@link parseMarkdownLenient} to recover unsupported syntax and collect diagnostics.

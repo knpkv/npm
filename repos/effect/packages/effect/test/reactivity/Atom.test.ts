@@ -5,6 +5,7 @@ import {
   Context,
   Deferred,
   Effect,
+  Equivalence,
   Fiber,
   Hash,
   Latch,
@@ -1461,6 +1462,92 @@ describe("Atom", { concurrent: false }, () => {
     assert.strictEqual(count, 2)
   })
 
+  it.each([false, true])(
+    "does not rebuild a remounted atom in a batch when its withEquality dependency is unchanged (mountFirst: %s)",
+    (mountFirst) => {
+      const registry = AtomRegistry.make()
+      const source = Atom.make(["a"])
+      const ids = Atom.make((get) => [...get(source)]).pipe(
+        Atom.withEquality(Equivalence.Array(Equivalence.String))
+      )
+      let rebuilds = 0
+      const inner = Atom.make((get) => {
+        rebuilds += 1
+        return get(ids)
+      })
+      const outer = Atom.make((get) => {
+        if (mountFirst) {
+          get.mount(inner)
+          get(source)
+        } else {
+          get(source)
+          get.mount(inner)
+        }
+        return {}
+      })
+
+      try {
+        registry.mount(outer)
+        assert.strictEqual(rebuilds, 1)
+
+        Atom.batch(() => registry.set(source, ["a"]))
+        assert.strictEqual(rebuilds, 1)
+
+        Atom.batch(() => registry.set(source, ["b"]))
+        assert.strictEqual(rebuilds, 2)
+        assert.deepStrictEqual(registry.get(inner), ["b"])
+      } finally {
+        registry.dispose()
+      }
+    }
+  )
+
+  it("releases an atom that stops being observed before a batch commits", () => {
+    const registry = AtomRegistry.make()
+    const source = Atom.make(1)
+    let finalized = 0
+    const derived = Atom.make((get) => {
+      get.addFinalizer(() => {
+        finalized += 1
+      })
+      return get(source)
+    }).pipe(Atom.keepAlive)
+
+    try {
+      const unmount = registry.mount(derived)
+      Atom.batch(() => {
+        registry.set(source, 2)
+        unmount()
+      })
+      assert.strictEqual(finalized, 1)
+    } finally {
+      registry.dispose()
+    }
+  })
+
+  it("does not let a stale build replace a value written in the same batch", () => {
+    const registry = AtomRegistry.make()
+    const source = Atom.make(1)
+    let settle = () => {}
+    const derived = Atom.writable((get) => {
+      const value = get(source)
+      settle = () => get.setSelf(value)
+      return value
+    }, (ctx, value: number) => ctx.setSelf(value))
+
+    try {
+      registry.mount(derived)
+      Atom.batch(() => {
+        registry.set(source, 2)
+        registry.set(derived, 10)
+      })
+      settle()
+      assert.strictEqual(registry.get(derived), 10)
+    } finally {
+      registry.dispose()
+    }
+  })
+
   it.effect("retains method-form dependencies added during a batch rebuild", () =>
     Effect.gen(function*() {
       const registry = AtomRegistry.make()
@@ -1561,6 +1648,57 @@ describe("Atom", { concurrent: false }, () => {
     expect(count).toEqual(3)
     expect(r.get(derived)).toEqual("2b")
     expect(count).toEqual(3)
+  })
+
+  it("reads and updates see earlier writes through observed derived atoms in a batch", () => {
+    const registry = AtomRegistry.make()
+    const count = Atom.make(1)
+    const doubled = Atom.map(count, (n) => n * 2)
+    const total = Atom.writable((get) => get(doubled), (ctx, value: number) => ctx.setSelf(value))
+    registry.mount(total)
+
+    Atom.batch(() => {
+      registry.set(count, 2)
+      assert.strictEqual(registry.get(total), 4)
+      registry.set(count, 3)
+      registry.update(total, (n) => n + 10)
+    })
+    assert.strictEqual(registry.get(total), 16)
+  })
+
+  it("reads in a batch do not rebuild an atom when its withEquality dependency is unchanged", () => {
+    const registry = AtomRegistry.make()
+    const source = Atom.make(1)
+    const parity = Atom.make((get) => ({ odd: get(source) % 2 === 1 })).pipe(
+      Atom.withEquality<{ odd: boolean }>((a, b) => a.odd === b.odd)
+    )
+    let builds = 0
+    const label = Atom.make((get) => {
+      builds++
+      return get(parity).odd ? "odd" : "even"
+    })
+    registry.mount(label)
+
+    Atom.batch(() => {
+      registry.set(source, 3)
+      assert.strictEqual(registry.get(label), "odd")
+    })
+    assert.strictEqual(builds, 1)
+  })
+
+  it("runs a function atom once when its dependent is written between two calls in a batch", () => {
+    const registry = AtomRegistry.make()
+    const calls: Array<number> = []
+    const save = Atom.fn((n: number) => Effect.sync(() => calls.push(n)))
+    const status = Atom.writable((get) => get(save)._tag as string, (ctx, value: string) => ctx.setSelf(value))
+    registry.mount(status)
+
+    Atom.batch(() => {
+      registry.set(save, 1)
+      registry.set(status, "edited")
+      registry.set(save, 2)
+    })
+    assert.deepStrictEqual(calls, [2])
   })
 
   it("notifies listeners after batch commit", async () => {
