@@ -3198,6 +3198,10 @@ esac
             return page.agents.find((agent) => agent.id === id)?.hue
           }, { timeout: 2_000 }).toBe(hue)
         )
+      // The hub's startup push pass also reads the peer directory. Its first optional hue
+      // allocation may still be in flight, so wait for the owned reservation before the
+      // canonical read; the later read then sees the assigned hues, not the busy response.
+      yield* expectPeerHue("agent-sec-cc", "rose")
       const initial = yield* get("/v1/connect/agents")
       expect(initial.status).toBe(200)
       const initialPage = Schema.decodeUnknownSync(Schema.fromJsonString(FleetConnectAgentPage))(initial.body)
