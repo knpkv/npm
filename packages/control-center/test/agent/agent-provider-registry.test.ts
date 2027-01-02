@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import {
@@ -65,6 +66,7 @@ const versionProcessLayer = (
         ChildProcessSpawner.makeHandle({
           all: output,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(options.exitCode ?? 0)),
+          exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(options.exitCode ?? 0) }),
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
           isRunning: Effect.succeed(false),
@@ -137,7 +139,7 @@ describe("agent provider registry", () => {
         HttpClient.HttpClient,
         HttpClient.make(() => Effect.die("catalog test must not call the provider"))
       ),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -179,7 +181,7 @@ describe("agent provider registry", () => {
         HttpClient.HttpClient,
         HttpClient.make(() => Effect.die("catalog test must not call the provider"))
       ),
-      Effect.provide(NodeServices.layer),
+      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -200,9 +202,9 @@ describe("agent provider registry", () => {
 
       assert.deepStrictEqual(codex?.capabilities, ["release-chat", "pr-review"])
       assert.strictEqual(codex?.reviewProfile?.networkAccess, "provider-enabled")
-      assert.match(
-        codex?.reviewProfile?.profileId ?? "",
-        /^codex:encoded-[0-9a-f]{64}:sbx$/u
+      assert.strictEqual(
+        codex?.reviewProfile?.profileId,
+        "codex:encoded-de276c82e75c9443310650098f00e14ce7dc87b80a6a0d498e1986f8a745b5ea:sbx"
       )
       assert.isAtMost(codex?.reviewProfile?.label.length ?? Number.POSITIVE_INFINITY, 200)
       assert.strictEqual(selected.reviewExecution, "native-codex")
@@ -227,7 +229,7 @@ describe("agent provider registry", () => {
       ),
       Effect.provide(
         versionProcessLayer([], { output: `${CLI_VERSION_OUTPUT}\n` }).pipe(
-          Layer.provideMerge(NodeServices.layer)
+          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
         )
       ),
       Effect.scoped
@@ -250,7 +252,10 @@ describe("agent provider registry", () => {
       })
 
       assert.deepStrictEqual(claude?.capabilities, ["release-chat", "pr-review"])
-      assert.match(claude?.reviewProfile?.profileId ?? "", /^claude:encoded-[0-9a-f]{64}:sbx$/u)
+      assert.strictEqual(
+        claude?.reviewProfile?.profileId,
+        "claude:encoded-de276c82e75c9443310650098f00e14ce7dc87b80a6a0d498e1986f8a745b5ea:sbx"
+      )
       assert.isFalse(
         [...(claude?.reviewProfile?.label ?? "")].some((character) => {
           const codeUnit = character.charCodeAt(0)
@@ -282,7 +287,7 @@ describe("agent provider registry", () => {
       ),
       Effect.provide(
         versionProcessLayer(processCalls, { output: "2.1.195 (Claude Code)\n" }).pipe(
-          Layer.provideMerge(NodeServices.layer)
+          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
         )
       ),
       Effect.scoped
@@ -497,7 +502,7 @@ describe("agent provider registry", () => {
       Effect.provide(
         versionProcessLayer(processCalls, {
           outputs: [`${CLI_VERSION_OUTPUT}\n`, "codex-cli 1.2.4\n"]
-        }).pipe(Layer.provideMerge(NodeServices.layer))
+        }).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)))
       ),
       Effect.scoped
     )
@@ -545,7 +550,7 @@ describe("agent provider registry", () => {
           assert.notInclude(result.failure.message, API_URL_CANARY)
         }
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("classifies unavailable CLI metadata as retryable and invalid output as configuration", () =>
     Effect.gen(function*() {
@@ -574,7 +579,7 @@ describe("agent provider registry", () => {
             HttpClient.make(() => Effect.die("CLI metadata selection must not call HTTP"))
           ),
           Effect.provide(
-            versionProcessLayer([], options).pipe(Layer.provideMerge(NodeServices.layer))
+            versionProcessLayer([], options).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)))
           ),
           Effect.scoped
         )

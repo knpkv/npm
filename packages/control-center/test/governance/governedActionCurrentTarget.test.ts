@@ -1,6 +1,8 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
-import type * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Result from "effect/Result"
@@ -22,7 +24,7 @@ const OTHER_WORKSPACE_ID = Schema.decodeUnknownSync(WorkspaceId)(
 const RECORDED_AT = "2026-07-15T10:00:00.000Z"
 
 const withReader = <Success, Failure>(
-  use: Effect.Effect<Success, Failure, Crypto.Crypto | Database | DeliveryGraphRepository>
+  use: Effect.Effect<Success, Failure, Digest.Digest | SecureRandom.SecureRandom | Database | DeliveryGraphRepository>
 ) =>
   Effect.gen(function*() {
     const config = yield* makePersistenceTestConfig("control-center-current-target-")
@@ -30,7 +32,7 @@ const withReader = <Success, Failure>(
     const foundation = QuarantineRepository.layer.pipe(Layer.provideMerge(database))
     const repository = DeliveryGraphRepository.layer.pipe(Layer.provideMerge(foundation))
     return yield* use.pipe(Effect.provide(repository))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const seedEntity = Effect.fn("GovernedActionCurrentTargetTest.seedEntity")(function*() {
   const { sql } = yield* Database

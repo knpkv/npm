@@ -1,5 +1,6 @@
 import * as Clock from "effect/Clock"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
@@ -52,7 +53,8 @@ const storeFailure = <UnparsedInput>(failure: UnparsedInput): GovernedActionExec
 export const makeGovernedActionExecutionInspect = Effect.gen(function*() {
   const { sql } = yield* Database
   const clock = yield* Clock.Clock
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const transaction = yield* makeGovernedActionTransaction
   const pendingOutcome = yield* makeGovernedActionExecutionProviderOutcomeFolder
   const recovery = yield* makeGovernedActionExecutionRecoveryClaim
@@ -102,7 +104,8 @@ export const makeGovernedActionExecutionInspect = Effect.gen(function*() {
           expiresAt: record.authorization.expiresAt
         })
         const issued = yield* issueGovernedActionPreparationToken().pipe(
-          Effect.provideService(Crypto.Crypto, cryptoService)
+          Effect.provideService(Digest.Digest, digestService),
+          Effect.provideService(SecureRandom.SecureRandom, secureRandom)
         )
 
         yield* sql`INSERT INTO governed_action_execution_preparations (

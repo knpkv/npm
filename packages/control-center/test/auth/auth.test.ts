@@ -1,7 +1,9 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { CsrfToken } from "@knpkv/browser-pairing/schema"
 import { Effect, FileSystem, Layer, Option, Redacted, Result, Schema, Stdio, Stream } from "effect"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import { Base64 } from "effect/encoding"
 import * as TestClock from "effect/testing/TestClock"
 
@@ -46,6 +48,20 @@ const authTestLayer = (config: {
   const auth = Auth.layer.pipe(Layer.provide(repository))
   return Layer.mergeAll(database, quarantine, auth)
 }
+
+/** Auth whose random bytes are a counting pattern, so every credential and stored digest is known. */
+const countedAuthLayer = Layer.unwrap(
+  Effect.map(makePersistenceTestConfig("control-center-auth-digest-pins-"), authTestLayer)
+).pipe(
+  Layer.provideMerge(Layer.mergeAll(
+    NodeServices.layer,
+    NodeCrypto.layerDigest,
+    Layer.sync(SecureRandom.SecureRandom, () => {
+      let draws = 0
+      return SecureRandom.make((size) => new Uint8Array(size).fill(draws += 1))
+    })
+  ))
+)
 
 const recoveryTestLayer = (config: Parameters<typeof authTestLayer>[0]) =>
   Layer.merge(authTestLayer(config), terminalRecoveryLayer(config))
@@ -108,9 +124,53 @@ describe("Auth", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
+
+  it.layer(countedAuthLayer)((it) => {
+    it.effect("stores and recovers the same values for known credentials", () =>
+      Effect.gen(function*() {
+        const auth = yield* Auth
+        yield* createWorkspace(fixtureWorkspaceIds.alpha, "Alpha")
+        const issued = yield* auth.bootstrapOwnerPairing({
+          workspaceId: fixtureWorkspaceIds.alpha,
+          actor: ownerActor
+        })
+        const opened = yield* auth.consumePairingCode(issued.pairingCode)
+        const recovered = yield* auth.recoverCsrfToken(opened.sessionToken)
+        const { sql } = yield* Database
+
+        assert.deepStrictEqual({
+          csrfToken: Redacted.value(opened.csrfToken),
+          pairingCode: Redacted.value(issued.pairingCode),
+          recoveredCsrfToken: Redacted.value(recovered.csrfToken),
+          sessionToken: Redacted.value(opened.sessionToken),
+          stored: {
+            pairing: yield* sql`SELECT code_hash AS codeHash FROM pairing_codes`,
+            session: yield* sql`SELECT token_hash AS tokenHash, csrf_hash AS csrfHash FROM sessions`
+          }
+        }, {
+          "csrfToken": "0505050505050505050505050505050505050505050505050505050505050505",
+          "pairingCode": "0202020202020202020202020202020202020202020202020202020202020202",
+          "recoveredCsrfToken": "d3fff9c3338bcd130424f964b4ba44185ef9722db025fa246c64fbf739311a0e",
+          "sessionToken": "0404040404040404040404040404040404040404040404040404040404040404",
+          "stored": {
+            "pairing": [
+              {
+                "codeHash": "75877bb41d393b5fb8455ce60ecd8dda001d06316496b14dfa7f895656eeca4a"
+              }
+            ],
+            "session": [
+              {
+                "csrfHash": "f849d67325facf04177bc663b2dc544051831c589ef581d412f2eba44834e77c",
+                "tokenHash": "9f4fb68f3e1dac82202f9aa581ce0bbf1f765df0e9ac3c8c57e20f685abab8ed"
+              }
+            ]
+          }
+        })
+      }))
+  })
 
   it.effect("allows exactly one concurrent consumer for a pairing code", () =>
     Effect.gen(function*() {
@@ -141,7 +201,7 @@ describe("Auth", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 
@@ -242,7 +302,7 @@ describe("Auth", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 
@@ -291,7 +351,7 @@ describe("Auth", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 
@@ -346,7 +406,7 @@ describe("Auth", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 
@@ -433,7 +493,7 @@ describe("Auth", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 
@@ -487,7 +547,7 @@ describe("Auth", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 
@@ -519,7 +579,7 @@ describe("Auth", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 
@@ -578,7 +638,7 @@ describe("Auth", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 
@@ -613,7 +673,7 @@ describe("Auth", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer)
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))
     ))
 
   it.effect("quarantines malformed auth rows without leaking payloads or poisoning admin lists", () =>
@@ -682,7 +742,7 @@ describe("Auth", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 
@@ -750,7 +810,7 @@ describe("Auth", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 
@@ -808,7 +868,7 @@ describe("Auth", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 
@@ -844,7 +904,7 @@ describe("Auth", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 
@@ -873,7 +933,7 @@ describe("Auth", () => {
     }).pipe(
       // The test runner owns the Node service lifetime.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 })

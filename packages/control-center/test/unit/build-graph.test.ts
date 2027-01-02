@@ -3,11 +3,13 @@ import {
   CONTROL_CENTER_BUILD_GRAPH_VERSION,
   type ControlCenterBuildGraph,
   decodeBuildGraph,
-  inspectBuildGraph
+  inspectBuildGraph,
+  isProcessModule
 } from "../../scripts/build-graph.js"
 
 const graph = (target: "client" | "server", ids: ReadonlyArray<string>): ControlCenterBuildGraph => ({
   modules: ids.map((id) => ({ dynamicImports: [], id, imports: [], isEntry: true })),
+  processModules: [],
   target,
   version: CONTROL_CENTER_BUILD_GRAPH_VERSION
 })
@@ -34,6 +36,7 @@ const serverGraph = (
       isEntry: true
     }
   ],
+  processModules: ["npm:effect/dist/process/ChildProcess.js"],
   target: "server",
   version: CONTROL_CENTER_BUILD_GRAPH_VERSION
 })
@@ -45,6 +48,7 @@ describe("resolved build graph contract", () => {
         { dynamicImports: [], id: "index.html", imports: ["src/client/main.tsx"], isEntry: true },
         { dynamicImports: [], id: "src/client/main.tsx", imports: [], isEntry: false }
       ],
+      processModules: [],
       target: "client",
       version: CONTROL_CENTER_BUILD_GRAPH_VERSION
     }
@@ -103,14 +107,46 @@ describe("resolved build graph contract", () => {
     ]))).toEqual([])
   })
 
+  it("keeps process code out of every client chunk", () => {
+    for (
+      const id of [
+        "workspace:ai-runtime/dist/cliMetadata.js",
+        "npm:@knpkv/ai-runtime/dist/cliMetadata.js",
+        "npm:effect/dist/process/ChildProcess.js",
+        "npm:effect/dist/process/CommandLine.js",
+        "npm:@effect/platform-node/dist/NodeServices.js",
+        "node:child_process",
+        "__vite-browser-external:node:child_process"
+      ]
+    ) {
+      expect(isProcessModule(id)).toBe(true)
+      expect(inspectBuildGraph({
+        ...graph("client", ["index.html", "src/client/main.tsx"]),
+        processModules: [id]
+      })).toEqual([`client bundle contains process code: ${id}`])
+    }
+    for (
+      const id of [
+        "workspace:ai-runtime/dist/runtimeMetadata.js",
+        "npm:effect/dist/Stream.js",
+        "npm:@effect/platform-browser/dist/BrowserHttpClient.js",
+        "src/domain/process.ts"
+      ]
+    ) {
+      expect(isProcessModule(id)).toBe(false)
+    }
+  })
+
   it("rejects malformed or version-skewed graph data", () => {
-    expect(decodeBuildGraph({ modules: [], target: "client", version: 999 })).toBeUndefined()
-    expect(decodeBuildGraph({ modules: "not-an-array", target: "server", version: 1 })).toBeUndefined()
+    expect(decodeBuildGraph({ modules: [], processModules: [], target: "client", version: 999 })).toBeUndefined()
+    expect(decodeBuildGraph({ modules: "not-an-array", processModules: [], target: "server", version: 2 }))
+      .toBeUndefined()
     expect(
       decodeBuildGraph({
         modules: [{ dynamicImports: [], id: 42, imports: [], isEntry: true }],
+        processModules: [],
         target: "client",
-        version: 1
+        version: 2
       })
     ).toBeUndefined()
   })
@@ -126,6 +162,7 @@ describe("resolved build graph contract", () => {
         },
         { dynamicImports: [], id: "src/client/main.tsx", imports: [], isEntry: false }
       ],
+      processModules: [],
       target: "client",
       version: CONTROL_CENTER_BUILD_GRAPH_VERSION
     }

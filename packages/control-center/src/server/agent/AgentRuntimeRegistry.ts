@@ -17,7 +17,7 @@ import {
 } from "@knpkv/ai-runtime"
 import * as LanguageModel from "effect/ai/LanguageModel"
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import { Hex } from "effect/encoding"
@@ -162,7 +162,7 @@ const truncateAtCodePointBoundary = (value: string, maximumLength: number): stri
 }
 
 const reviewProfileIdentity = Effect.fn("AgentRuntimeRegistry.reviewProfileIdentity")(function*(
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   providerId: FixedProviderId,
   model: AgentModelId
 ) {
@@ -179,7 +179,7 @@ const reviewProfileIdentity = Effect.fn("AgentRuntimeRegistry.reviewProfileIdent
       profileId: ReviewAgentProfileId.make(`${providerId}:${model}:sbx`)
     }
   }
-  const digestBytes = yield* cryptoService.digest("SHA-256", new TextEncoder().encode(model)).pipe(Effect.orDie)
+  const digestBytes = yield* digestService.digest(Digest.sha256, new TextEncoder().encode(model))
   const digest = Hex.encode(digestBytes)
   const component = `${ENCODED_REVIEW_PROFILE_COMPONENT_PREFIX}${digest}`
   const labelSuffix = ` · sha256:${digest.slice(0, 12)}`
@@ -197,7 +197,7 @@ const reviewProfileIdentity = Effect.fn("AgentRuntimeRegistry.reviewProfileIdent
 })
 
 const availableCatalogEntry = Effect.fn("AgentRuntimeRegistry.availableCatalogEntry")(function*(
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   providerId: FixedProviderId,
   model: AgentModelId,
   capabilities: AgentProviderCatalogEntry["capabilities"] = ["release-chat"],
@@ -206,7 +206,7 @@ const availableCatalogEntry = Effect.fn("AgentRuntimeRegistry.availableCatalogEn
 ) {
   const reviewIdentity = reviewBudgetMillis === undefined
     ? undefined
-    : yield* reviewProfileIdentity(cryptoService, providerId, model)
+    : yield* reviewProfileIdentity(digestService, providerId, model)
   return {
     providerId: DurableAgentProviderId.make(providerId),
     displayName: PROVIDER_DISPLAY_NAMES[providerId],
@@ -385,7 +385,7 @@ const makeLiveRegistry = Effect.fn("AgentRuntimeRegistry.makeLive")(function*(op
   const fileSystem = yield* FileSystem.FileSystem
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const httpClient = yield* HttpClient.HttpClient
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const prReviewBudgetMillis = options.prReviewBudgetMillis ?? DEFAULT_PR_REVIEW_BUDGET_MILLIS
 
   const codexConfigured = options.codex
@@ -399,7 +399,7 @@ const makeLiveRegistry = Effect.fn("AgentRuntimeRegistry.makeLive")(function*(op
     : {
       providerId: CODEX_PROVIDER_ID,
       catalog: yield* availableCatalogEntry(
-        cryptoService,
+        digestService,
         "codex",
         codexModelId,
         options.prReviewEnabled === true ? ["release-chat", "pr-review"] : ["release-chat"],
@@ -447,7 +447,7 @@ const makeLiveRegistry = Effect.fn("AgentRuntimeRegistry.makeLive")(function*(op
     : {
       providerId: CLAUDE_PROVIDER_ID,
       catalog: yield* availableCatalogEntry(
-        cryptoService,
+        digestService,
         "claude",
         claudeModelId,
         options.prReviewEnabled === true ? ["release-chat", "pr-review"] : ["release-chat"],
@@ -511,7 +511,7 @@ const makeLiveRegistry = Effect.fn("AgentRuntimeRegistry.makeLive")(function*(op
     : {
       providerId: OPENAI_COMPATIBLE_PROVIDER_ID,
       catalog: yield* availableCatalogEntry(
-        cryptoService,
+        digestService,
         "openai-compatible",
         openAiConfigured.model,
         options.prReviewEnabled === true ? ["release-chat", "pr-review"] : ["release-chat"],
@@ -556,5 +556,5 @@ export const agentProviderRuntimeRegistryLayer = (
 ): Layer.Layer<
   AgentRuntimeRegistry,
   never,
-  Crypto.Crypto | FileSystem.FileSystem | HttpClient.HttpClient | ChildProcessSpawner.ChildProcessSpawner
+  Digest.Digest | FileSystem.FileSystem | HttpClient.HttpClient | ChildProcessSpawner.ChildProcessSpawner
 > => Layer.effect(AgentRuntimeRegistry, makeLiveRegistry(options))

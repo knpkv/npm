@@ -1,5 +1,6 @@
 import * as Clock from "effect/Clock"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
@@ -181,7 +182,8 @@ const usesAuthorizationObservation = (decoded: DecodedProviderOutcome): boolean 
 export const makeGovernedActionExecutionProviderOutcomeFolder = Effect.gen(function*() {
   const { sql } = yield* Database
   const clock = yield* Clock.Clock
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const transaction = yield* makeGovernedActionTransaction
   const writer = yield* makeGovernedActionTransactionWrite
 
@@ -207,7 +209,7 @@ export const makeGovernedActionExecutionProviderOutcomeFolder = Effect.gen(funct
         Schema.fromJsonString(DispatchInboxOutcome)
       )(row.outcomeJson).pipe(Effect.mapError(() => storeError(operation, "invalid-record")))
       const encoded = yield* encodeDispatchInboxOutcome(outcome).pipe(
-        Effect.provideService(Crypto.Crypto, cryptoService),
+        Effect.provideService(Digest.Digest, digestService),
         Effect.mapError(mapFailure)
       )
       if (
@@ -223,7 +225,7 @@ export const makeGovernedActionExecutionProviderOutcomeFolder = Effect.gen(funct
       Schema.fromJsonString(ReconciliationInboxOutcome)
     )(row.outcomeJson).pipe(Effect.mapError(() => storeError(operation, "invalid-record")))
     const encoded = yield* encodeReconciliationInboxOutcome(outcome).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError(mapFailure)
     )
     if (
@@ -266,7 +268,7 @@ export const makeGovernedActionExecutionProviderOutcomeFolder = Effect.gen(funct
     return yield* digestGovernedActionTransitionCommand(
       outcomeCommand(decoded, record, observedAt)
     ).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError((failure) => mapStoreFailure(operation, failure))
     )
   })
@@ -318,7 +320,7 @@ export const makeGovernedActionExecutionProviderOutcomeFolder = Effect.gen(funct
     const commit = yield* Schema.decodeUnknownEffect(Schema.toType(GovernedActionCommitInput))({
       envelope: record.envelope,
       expectedHeadTransitionId: record.headTransition.transitionId,
-      transitionId: yield* cryptoService.randomUUIDv7,
+      transitionId: yield* secureRandom.uuidV7(),
       commandId: `execution:${row.sourceKind}:${row.sourceTokenDigest}`,
       command,
       cause: { _tag: "system", component: "governed-action-execution" },
@@ -326,7 +328,7 @@ export const makeGovernedActionExecutionProviderOutcomeFolder = Effect.gen(funct
       causationId: record.envelope.causationId,
       correlationId: record.envelope.correlationId,
       companion: { _tag: "none" },
-      auditEventId: yield* cryptoService.randomUUIDv7
+      auditEventId: yield* secureRandom.uuidV7()
     })
     const committed = yield* writer.commit(commit)
     yield* sql`INSERT INTO governed_action_provider_outcome_folds (

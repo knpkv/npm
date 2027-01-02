@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import {
   type FleetService,
@@ -8,7 +8,8 @@ import {
   makeFleetService
 } from "@knpkv/herdr-fleet"
 import type { WorkGoal, WorkSnapshots } from "@knpkv/herdr-work"
-import { Crypto, Effect, PlatformError, Redacted, Schema } from "effect"
+import { Effect, Exit, Redacted, Schema } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -22,7 +23,7 @@ import {
   makeLanWorkPairing
 } from "../src/lan-work.js"
 
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 
 const config = (stateDirectory: string): HostConfiguration => ({
   allowedUsers: ["owner@example.com"],
@@ -141,33 +142,22 @@ const expectLanConfigurationFailure = (
 describe("LAN Work pairing boundary", () => {
   it.effect("keeps the pairing code usable after transient session-token entropy failure", () =>
     Effect.gen(function*() {
-      const cryptoService = yield* Crypto.Crypto
+      const secureRandom = yield* SecureRandom.SecureRandom
       let randomBytesCalls = 0
-      const transientCrypto = Crypto.Crypto.of({
-        ...cryptoService,
+      const transientRandom = SecureRandom.SecureRandom.of({
+        ...secureRandom,
         randomBytes: (size) => {
           randomBytesCalls += 1
           return randomBytesCalls === 2
-            ? Effect.fail(
-              new PlatformError.PlatformError(
-                new PlatformError.SystemError({
-                  _tag: "Unknown",
-                  description: "entropy temporarily unavailable",
-                  method: "randomBytes",
-                  module: "Crypto"
-                })
-              )
-            )
-            : cryptoService.randomBytes(size)
+            ? Effect.die("entropy temporarily unavailable")
+            : secureRandom.randomBytes(size)
         }
       })
       const pairing = yield* makeLanWorkPairing(() => 0).pipe(
-        Effect.provideService(Crypto.Crypto, transientCrypto)
+        Effect.provideService(SecureRandom.SecureRandom, transientRandom)
       )
       const code = LanWorkPairingCode.make(Redacted.value(pairing.pairingCode))
-      expect(yield* Effect.result(pairing.consume(code))).toMatchObject({
-        failure: { _tag: "LanWorkCryptoError", operation: "lan_work.random_token" }
-      })
+      expect(Exit.hasDies(yield* Effect.exit(pairing.consume(code)))).toBe(true)
       const session = yield* pairing.consume(code)
       yield* pairing.authorizeSession(Redacted.value(session))
       expect(randomBytesCalls).toBe(3)

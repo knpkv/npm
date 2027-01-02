@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -246,7 +247,7 @@ describe("governed action dispatch authority", () => {
       assert.deepStrictEqual(authority.envelope.envelope, fixture.envelope)
       assert.deepStrictEqual(authority.authorization, fixture.authorization)
       assert.deepStrictEqual(authority.attempt, fixture.attempt)
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("rejects a structurally decoded envelope with a forged outer digest", () =>
     Effect.gen(function*() {
@@ -263,7 +264,7 @@ describe("governed action dispatch authority", () => {
       }))
 
       assert.isTrue(Result.isFailure(result))
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("fails closed when evidence or the current human session changed", () =>
     Effect.gen(function*() {
@@ -290,7 +291,7 @@ describe("governed action dispatch authority", () => {
           assert.include(rejected.failure.mismatches, "authorization-session-expired")
         }
       }
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("rejects a disabled or renegotiated plugin and a changed or denied policy", () =>
     Effect.gen(function*() {
@@ -347,7 +348,7 @@ describe("governed action dispatch authority", () => {
           assert.include(rejected.failure.mismatches, "attempt-policy-evaluation-mismatch")
         }
       }
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("binds the live connection scope, authority generation, and capability version", () =>
     Effect.gen(function*() {
@@ -390,7 +391,7 @@ describe("governed action dispatch authority", () => {
           assert.include(rejected.failure.mismatches, "current-capability-version-mismatch")
         }
       }
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("binds dispatch intent to the latest canonical target and policy evaluation", () =>
     Effect.gen(function*() {
@@ -432,7 +433,7 @@ describe("governed action dispatch authority", () => {
           assert.include(rejected.failure.mismatches, "attempt-policy-evaluation-mismatch")
         }
       }
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("rejects cross-workspace evidence and authorization that predates its session", () =>
     Effect.gen(function*() {
@@ -460,5 +461,5 @@ describe("governed action dispatch authority", () => {
           assert.include(rejected.failure.mismatches, "authorization-session-chronology")
         }
       }
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 })

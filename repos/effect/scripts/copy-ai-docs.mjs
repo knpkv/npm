@@ -5,6 +5,9 @@ import * as Path from "node:path"
 const source = "LLMS.md"
 const aiDocsSource = "ai-docs"
 const packageFiles = ["AGENTS.md", "CLAUDE.md", "ai-docs/**/*"]
+// Packages with no Effect API to document: the dprint plugin ships Wasm, and
+// the projects create-effect-ui makes install effect, which ships the docs.
+const undocumented = new Set(["@effect/dprint", "create-effect-ui"])
 
 const includeAiDocs = (source) => {
   const [root] = Path.relative(aiDocsSource, source).split(Path.sep)
@@ -13,7 +16,7 @@ const includeAiDocs = (source) => {
 
 for (const packageJsonPath of Glob.globSync("packages/{*,*/*}/package.json")) {
   const packageJson = JSON.parse(Fs.readFileSync(packageJsonPath, "utf8"))
-  if (packageJson.private) {
+  if (packageJson.private || undocumented.has(packageJson.name)) {
     continue
   }
 

@@ -2,9 +2,9 @@
  * The standalone page: the shell's own stylesheet (rly's tokens and base) comes before the app's scoped CSS, and
  * every element the shell lends the app carries `data-app`, so that CSS reaches portaled content too.
  */
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Schema } from "effect"
+import { Effect, Layer, Schema } from "effect"
 import { AppManifest } from "../src/manifest.js"
 import { shellCssVersion, standaloneShellHtml } from "../src/standalone-page.js"
 
@@ -35,7 +35,7 @@ describe("standaloneShellHtml", () => {
     expect(links).toEqual(["/app/shell.css?v=2.3.4", "/app/assets/client.css"])
   })
 
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     it.effect("versions the shell stylesheet by its text, so a changed stylesheet gets a new URL", () =>
       Effect.gen(function*() {
         const link = (css: string) =>

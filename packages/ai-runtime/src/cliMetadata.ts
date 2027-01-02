@@ -6,37 +6,11 @@ import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import { AgentRuntimeMetadata, RuntimeImplementation, RuntimeVersion } from "./runtimeMetadata.js"
 
 const DEFAULT_DISCOVERY_TIMEOUT = "5 seconds"
 const MAXIMUM_VERSION_OUTPUT_BYTES = 4 * 1_024
 
-const RuntimeImplementation = Schema.String.check(
-  Schema.isTrimmed(),
-  Schema.isNonEmpty(),
-  Schema.isMaxLength(100),
-  Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/u)
-)
-
-const RuntimeVersion = Schema.String.check(
-  Schema.isTrimmed(),
-  Schema.isNonEmpty(),
-  Schema.isMaxLength(200),
-  Schema.makeFilter(
-    (value) =>
-      Array.from(value).every((character) => {
-        const codePoint = character.codePointAt(0)
-        return codePoint !== undefined &&
-          codePoint >= 0x20 &&
-          !(codePoint >= 0x7f && codePoint <= 0x9f) &&
-          codePoint !== 0x061c &&
-          codePoint !== 0x200e &&
-          codePoint !== 0x200f &&
-          !(codePoint >= 0x2028 && codePoint <= 0x202e) &&
-          !(codePoint >= 0x2066 && codePoint <= 0x2069)
-      }),
-    { expected: "a printable one-line CLI version" }
-  )
-)
 const Executable = Schema.String.check(
   Schema.isTrimmed(),
   Schema.isNonEmpty(),
@@ -59,19 +33,6 @@ const WorkingDirectory = Schema.String.check(
     expected: "a working directory without NUL bytes"
   })
 )
-
-/** Safe implementation metadata persisted with an agent run. */
-export const AgentRuntimeMetadata = Schema.Union([
-  Schema.TaggedStruct("local-cli", {
-    implementation: RuntimeImplementation,
-    version: RuntimeVersion
-  }),
-  Schema.TaggedStruct("remote-api", {
-    implementation: RuntimeImplementation,
-    version: Schema.NullOr(RuntimeVersion)
-  })
-]).pipe(Schema.toTaggedUnion("_tag"))
-export type AgentRuntimeMetadata = typeof AgentRuntimeMetadata.Type
 
 /** Redacted local CLI discovery failure. */
 export class AgentRuntimeMetadataError extends Schema.TaggedError<AgentRuntimeMetadataError>()(

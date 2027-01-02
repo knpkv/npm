@@ -1,7 +1,8 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
-import type { Crypto, Scope } from "effect"
+import type { Scope } from "effect"
 import { Deferred, Effect, Fiber, FileSystem, Logger, Option, Path, PlatformError, Ref, Result, Schema } from "effect"
+import type { SecureRandom } from "effect/crypto"
 
 import { preserveNodeFileDescriptor } from "../../src/server/persistence/NodeFileDescriptor.js"
 import { SecretRef } from "../../src/server/secrets/SecretRef.js"
@@ -50,7 +51,7 @@ const withSecretStore = <A, E>(
   use: (
     store: SecretStore["Service"],
     root: SecretRoot
-  ) => Effect.Effect<A, E, Crypto.Crypto | FileSystem.FileSystem | Path.Path | Scope.Scope>
+  ) => Effect.Effect<A, E, SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path | Scope.Scope>
 ) =>
   Effect.gen(function*() {
     const fs = yield* FileSystem.FileSystem
@@ -58,7 +59,7 @@ const withSecretStore = <A, E>(
     const root = Schema.decodeSync(SecretRoot)(directory)
     const store = yield* makeSecretStore({ secretRoot: root, maximumSecretBytes: 64 })
     return yield* use(store, root)
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+  }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
 
 const resolveString = (store: SecretStore["Service"], ref: SecretRef) =>
   Effect.scoped(
@@ -107,7 +108,7 @@ describe("SecretStore", () => {
       const ref = yield* store.create(encoder.encode("portable-secret"))
 
       assert.strictEqual(yield* resolveString(store, ref), "portable-secret")
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("creates and durably secures a missing root beneath a canonical parent", () =>
     Effect.gen(function*() {
@@ -123,7 +124,7 @@ describe("SecretStore", () => {
       assert.strictEqual(rootInfo.type, "Directory")
       assert.strictEqual(rootInfo.mode & 0o777, 0o700)
       assert.strictEqual(yield* resolveString(store, ref), "new-root-secret")
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("creates owner-only values and exposes only opaque references", () =>
     withSecretStore((store, root) =>
@@ -173,7 +174,7 @@ describe("SecretStore", () => {
 
       const ref = yield* Fiber.join(createFiber)
       assert.strictEqual(yield* resolveString(store, ref), "owner-controlled-value")
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("removes a partial generation after an ordinary write failure", () =>
     Effect.gen(function*() {
@@ -210,7 +211,7 @@ describe("SecretStore", () => {
 
       assert.isTrue(Result.isFailure(result))
       assert.deepEqual((yield* fs.readDirectory(directory)).filter((entry) => entry.startsWith("secret_")), [])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("removes an unpublished generation after file sync fails", () =>
     Effect.gen(function*() {
@@ -244,7 +245,7 @@ describe("SecretStore", () => {
 
       assert.isTrue(Result.isFailure(result))
       assert.deepEqual((yield* fs.readDirectory(directory)).filter((entry) => entry.startsWith("secret_")), [])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("removes a partial generation after publication is interrupted", () =>
     Effect.gen(function*() {
@@ -281,7 +282,7 @@ describe("SecretStore", () => {
       yield* Fiber.await(fiber)
 
       assert.deepEqual((yield* fs.readDirectory(directory)).filter((entry) => entry.startsWith("secret_")), [])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("copies rotation bytes before validating the previous generation", () =>
     Effect.gen(function*() {
@@ -322,7 +323,7 @@ describe("SecretStore", () => {
       const replacement = yield* Fiber.join(rotateFiber)
       assert.strictEqual(yield* resolveString(store, ref), "previous-value")
       assert.strictEqual(yield* resolveString(store, replacement), "owner-controlled-replacement")
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("rotates by publishing a new reference while retaining the old generation", () =>
     withSecretStore((store) =>
@@ -424,7 +425,7 @@ describe("SecretStore", () => {
         assert.instanceOf(result.failure, SecretStoreInputError)
         assert.notInclude(JSON.stringify(result.failure), directory)
       }
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("fails closed on insecure root modes", () =>
     Effect.gen(function*() {
@@ -436,7 +437,7 @@ describe("SecretStore", () => {
 
       assert.isTrue(Result.isFailure(result))
       if (Result.isFailure(result)) assert.instanceOf(result.failure, SecretProtectionError)
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("proves the running process owns the root with a pinned creation probe", () =>
     Effect.gen(function*() {
@@ -467,7 +468,7 @@ describe("SecretStore", () => {
       assert.isTrue(Result.isFailure(result))
       if (Result.isFailure(result)) assert.instanceOf(result.failure, SecretProtectionError)
       assert.deepEqual(yield* fs.readDirectory(root), [])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("rechecks root protection on every operation", () =>
     withSecretStore((store, root) =>
@@ -496,7 +497,7 @@ describe("SecretStore", () => {
       assert.isTrue(Result.isFailure(result))
       if (Result.isFailure(result)) assert.instanceOf(result.failure, SecretProtectionError)
       assert.deepEqual(yield* fs.readDirectory(outside), [])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("rejects secret-file mode and ownership mismatches", () =>
     withSecretStore((store, root) =>
@@ -601,7 +602,7 @@ describe("SecretStore", () => {
       assert.strictEqual(outsideEntries.length, 1)
       assert.deepEqual(yield* fs.readFile(path.join(outside, outsideEntries[0] ?? "missing")), new Uint8Array())
       assert.deepEqual(yield* fs.readDirectory(displaced), [])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("keeps the previous generation when replacement publication fails", () =>
     Effect.gen(function*() {
@@ -635,7 +636,7 @@ describe("SecretStore", () => {
       assert.isTrue(Result.isFailure(result))
       if (Result.isFailure(result)) assert.instanceOf(result.failure, SecretStoreIoError)
       assert.strictEqual(yield* resolveString(store, ref), "durable-old")
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("closes every handle so the root can be removed after use", () =>
     Effect.gen(function*() {
@@ -648,5 +649,5 @@ describe("SecretStore", () => {
       yield* fs.remove(root, { recursive: true })
 
       assert.isFalse(yield* fs.exists(root))
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 })

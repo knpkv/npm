@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { TestClock } from "effect/testing"
@@ -29,7 +29,7 @@ const target: WorkAdmissionTarget = {
   branch: "feat/observed"
 }
 
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 
 const fixture = Effect.gen(function*() {
   yield* TestClock.setTime(1_000)

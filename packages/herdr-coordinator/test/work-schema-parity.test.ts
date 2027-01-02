@@ -7,7 +7,7 @@
  * ones, that both migrate legacy files to the same schema and rows, and that
  * opening a file in either order, or both at once, produces the same schema.
  */
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { SqliteClient } from "@effect/sql-sqlite-node"
 import { describe, expect, it } from "@effect/vitest"
 import { WorkStore } from "@knpkv/herdr-work"
@@ -21,7 +21,7 @@ import { DatabaseSync } from "node:sqlite"
 import { isDeepStrictEqual } from "node:util"
 import { addOversizedLegacyHandoffs, advanceLegacyClaim, writePreV2WorkFile } from "./fixtures/legacy-work.js"
 
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 
 const openWithStore = (path: string) =>
   Effect.acquireUseRelease(

@@ -1,6 +1,6 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
-import { Deferred, Effect, Fiber } from "effect"
+import { Deferred, Effect, Fiber, Layer } from "effect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -51,7 +51,7 @@ const fixture = Effect.gen(function*() {
 })
 
 describe("atomic pull request attachment", () => {
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     it.effect("attaches on the expected event and preserves every unrelated field", () =>
       Effect.gen(function*() {
         const { store, work } = yield* fixture

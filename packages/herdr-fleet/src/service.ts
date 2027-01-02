@@ -1,4 +1,5 @@
-import { Clock, Crypto, Effect, Predicate, Ref, Result, Schema, Semaphore } from "effect"
+import { Clock, Effect, Predicate, Ref, Result, Schema, Semaphore } from "effect"
+import { Digest, SecureRandom } from "effect/crypto"
 import { Base64Url } from "effect/encoding"
 import {
   FleetApprovalError,
@@ -275,16 +276,16 @@ export const notSetUpDetail = (kind: StandaloneRefusedKind): string =>
     : "nix jobs are not set up on this computer"
 
 export const makeFleetService = Effect.fn("FleetService.make")(function*(options: Options) {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const now = options.now ?? Clock.currentTimeMillis
   const randomError = (operation: string) => (cause: unknown) =>
     new FleetOperationError({ cause, detail: String(cause), operation })
   const id = options.id ??
-    cryptoService.randomUUIDv4.pipe(Effect.mapError(randomError("fleet.job_id")))
+    secureRandom.uuidV4()
   const nonce = options.nonce ??
-    cryptoService.randomBytes(24).pipe(
-      Effect.map(Base64Url.encode),
-      Effect.mapError(randomError("fleet.approval_nonce"))
+    secureRandom.randomBytes(24).pipe(
+      Effect.map(Base64Url.encode)
     )
   const approvalTtlMs = options.approvalTtlMs ?? 15 * 60 * 1000
 
@@ -376,7 +377,7 @@ export const makeFleetService = Effect.fn("FleetService.make")(function*(options
       updatedAt: timestamp,
       actor: validatedActor,
       hash: yield* jobHash(options.host, validatedActor, payload).pipe(
-        Effect.provideService(Crypto.Crypto, cryptoService)
+        Effect.provideService(Digest.Digest, digestService)
       ),
       approvalNonce: approval ? yield* nonce : null,
       approvalExpiresAt: approval ? timestamp + approvalTtlMs : null,
@@ -706,7 +707,7 @@ export const makeFleetService = Effect.fn("FleetService.make")(function*(options
         record.approvedAt === null || record.approvedAt === undefined ||
         record.hash !==
           (yield* jobHash(options.host, record.actor, record.payload).pipe(
-            Effect.provideService(Crypto.Crypto, cryptoService)
+            Effect.provideService(Digest.Digest, digestService)
           )))
     ) {
       return yield* new FleetApprovalError({

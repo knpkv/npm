@@ -1,11 +1,11 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Redacted } from "effect"
+import { Effect, Layer, Redacted } from "effect"
 import { TestClock } from "effect/testing"
 import { makeLocalLogin } from "../src/internal/local-login.js"
 
 describe("local login code", () => {
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     // `herdr-hub login` gets one code; the page spends it once.
     it.effect("spends a code once", () =>
       Effect.gen(function*() {

@@ -11,6 +11,7 @@ import { Effect, Option, Predicate, Schema, Stream } from "effect"
 import type { HttpClient } from "effect/http"
 
 import { isThrottlingError, makeApiError, withAwsContext } from "../AwsClient/internal.js"
+import { READ_RETRIES, retryReads } from "../AwsClient/readRetry.js"
 import { isCredentialInvalidCause } from "../AwsCredentialErrors.js"
 import { type AwsClientError, AwsCredentialError, AwsThrottleError } from "../Errors.js"
 import {
@@ -23,7 +24,7 @@ import { CODECOMMIT_BLOB_MAXIMUM_BYTES, type CodeCommitReadAccount } from "./mod
 
 /**
  * Runs one raw provider call with the account's credentials, mapping failures to `AwsApiError`.
- * Throttle retry is left to @distilled.cloud/aws's own default policy.
+ * Retries follow the read policy in `AwsClient/readRetry.ts`.
  */
 export const callProvider = <A, E>(
   operation: string,
@@ -38,6 +39,7 @@ export const callProvider = <A, E>(
     operation,
     account,
     effect.pipe(
+      retryReads,
       Effect.mapError((cause) => makeApiError(operation, account.profile, account.region, cause))
     ),
     { retry: false }
@@ -59,12 +61,6 @@ const isNotFoundCause = (cause: unknown): boolean =>
   Predicate.isTagged(cause, "CommitDoesNotExistException") ||
   Predicate.isTagged(cause, "CommitIdDoesNotExistException")
 
-/**
- * Attempts @distilled.cloud/aws makes before a throttled call surfaces: its default retry policy
- * retries throttling with backoff up to 8 times, so a throttle reaching the read client is exhausted.
- */
-const DISTILLED_DEFAULT_RETRIES = 8
-
 export const mapProviderError = (operation: string) => (error: AwsClientError): CodeCommitReadError => {
   if (error._tag !== "AwsApiError") return error
   if (isNotFoundCause(error.cause)) return new CodeCommitReadNotFoundError({ operation })
@@ -72,8 +68,9 @@ export const mapProviderError = (operation: string) => (error: AwsClientError): 
   if (isCredentialInvalidCause(error.cause)) {
     return new AwsCredentialError({ profile: error.profile, region: error.region, cause: error.cause })
   }
+  // The read policy has retried already, so a throttle reaching this point is exhausted.
   if (Predicate.isTagged(error.cause, "ThrottlingException") || isThrottlingError(error.cause)) {
-    return new AwsThrottleError({ operation, retryCount: DISTILLED_DEFAULT_RETRIES, cause: error.cause })
+    return new AwsThrottleError({ operation, retryCount: READ_RETRIES, cause: error.cause })
   }
   return operation === "get-blob" && Predicate.isTagged(error.cause, "FileTooLargeException")
     ? new CodeCommitBlobTooLargeError({

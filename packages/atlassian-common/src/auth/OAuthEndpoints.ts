@@ -12,7 +12,8 @@
  *
  * @module
  */
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import { Base64Url } from "effect/encoding"
 import type * as PlatformError from "effect/PlatformError"
@@ -164,28 +165,28 @@ export const buildAuthUrl = (options: BuildAuthUrlOptions): string => {
 
 /**
  * Generate a cryptographically random PKCE code verifier (RFC 7636).
- * Uses Effect's platform Crypto service.
+ * Uses Effect's SecureRandom service.
  *
  * @category PKCE
  */
-export const generateCodeVerifier = (): Effect.Effect<string, PlatformError.PlatformError, Crypto.Crypto> =>
+export const generateCodeVerifier = (): Effect.Effect<string, PlatformError.PlatformError, SecureRandom.SecureRandom> =>
   Effect.gen(function*() {
-    const cryptoService = yield* Crypto.Crypto
-    const bytes = yield* cryptoService.randomBytes(32)
+    const secureRandom = yield* SecureRandom.SecureRandom
+    const bytes = yield* secureRandom.randomBytes(32)
     return Base64Url.encode(bytes)
   })
 
 /**
  * Compute S256 code challenge from a code verifier (RFC 7636).
- * Uses Effect's platform Crypto service.
+ * Uses Effect's Digest service.
  *
  * @category PKCE
  */
 export const computeCodeChallenge = (
   verifier: string
-): Effect.Effect<string, PlatformError.PlatformError, Crypto.Crypto> =>
+): Effect.Effect<string, PlatformError.PlatformError, Digest.Digest> =>
   Effect.gen(function*() {
-    const cryptoService = yield* Crypto.Crypto
-    const hash = yield* cryptoService.digest("SHA-256", new TextEncoder().encode(verifier))
+    const digestService = yield* Digest.Digest
+    const hash = yield* digestService.digest(Digest.sha256, new TextEncoder().encode(verifier))
     return Base64Url.encode(hash)
   })

@@ -3,7 +3,8 @@ import { discoverAwsProfiles } from "@knpkv/codecommit-core/ConfigService/detect
 import * as Clock from "effect/Clock"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
@@ -112,7 +113,8 @@ type AtlassianConfigurationValue =
   | PluginConfigurationPatchValue
   | StoredPluginConfigurationValue
 type PluginAdministrationOAuthRequirements =
-  | Crypto.Crypto
+  | Digest.Digest
+  | SecureRandom.SecureRandom
   | DomainEventWakeups
   | FileSystem.FileSystem
   | HttpClient.HttpClient
@@ -436,7 +438,7 @@ const setBoundResourceEnabled = Effect.fn("PluginAdministration.setBoundResource
 
 const setConnectionEnabled = Effect.fn("PluginAdministration.setConnectionEnabled")(function*(
   persistence: Persistence["Service"],
-  cryptoService: Crypto.Crypto,
+  secureRandom: SecureRandom.SecureRandom["Service"],
   wakeups: DomainEventWakeups["Service"],
   pluginConnections: PluginConnectionMapV1 | null,
   workspaceId: WorkspaceId,
@@ -464,7 +466,7 @@ const setConnectionEnabled = Effect.fn("PluginAdministration.setConnectionEnable
         reason: "plugin-health",
         ...(!isEnabled && { health: { _tag: "disabled", checkedAt: updatedAt } satisfies PluginHealth })
       }).pipe(
-        Effect.provideService(Crypto.Crypto, cryptoService),
+        Effect.provideService(SecureRandom.SecureRandom, secureRandom),
         Effect.provideService(Persistence, persistence)
       )
       return changed
@@ -1189,7 +1191,7 @@ const disableAfterSetupFailure = (
 
 const persistSetupTestHealth = Effect.fn("PluginAdministration.persistSetupTestHealth")(function*(
   persistence: Persistence["Service"],
-  cryptoService: Crypto.Crypto,
+  secureRandom: SecureRandom.SecureRandom["Service"],
   wakeups: DomainEventWakeups["Service"],
   workspaceId: WorkspaceId,
   pluginConnectionId: PluginConnectionId,
@@ -1221,7 +1223,7 @@ const persistSetupTestHealth = Effect.fn("PluginAdministration.persistSetupTestH
       reason: "plugin-health",
       health
     }).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(SecureRandom.SecureRandom, secureRandom),
       Effect.provideService(Persistence, persistence)
     )
   })).pipe(Effect.mapError(mapPersistenceWriteError))
@@ -1230,7 +1232,7 @@ const persistSetupTestHealth = Effect.fn("PluginAdministration.persistSetupTestH
 
 const connectAndTest = Effect.fn("PluginAdministration.connectAndTest")(function*(
   persistence: Persistence["Service"],
-  cryptoService: Crypto.Crypto,
+  secureRandom: SecureRandom.SecureRandom["Service"],
   wakeups: DomainEventWakeups["Service"],
   secrets: SecretStore["Service"],
   pluginConnections: PluginConnectionMapV1 | null,
@@ -1304,7 +1306,7 @@ const connectAndTest = Effect.fn("PluginAdministration.connectAndTest")(function
       const bound = tested.test._tag === "healthy"
         ? yield* materializeConnectionOwnership(
           persistence,
-          cryptoService,
+          secureRandom,
           enabled,
           tested.discovery,
           setupConfiguration.revision
@@ -1313,7 +1315,7 @@ const connectAndTest = Effect.fn("PluginAdministration.connectAndTest")(function
       cleanupConnection = bound
       yield* persistSetupTestHealth(
         persistence,
-        cryptoService,
+        secureRandom,
         wakeups,
         workspaceId,
         request.pluginConnectionId,
@@ -1367,7 +1369,7 @@ export const makePluginAdministrationWithConnections = Effect.fn("PluginAdminist
   atlassianOAuthGrants?: AtlassianOAuthGrantOperations
 ) {
   const persistence = yield* Persistence
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const wakeups = yield* DomainEventWakeups
   const secrets = yield* SecretStore
   const fileSystem = yield* FileSystem.FileSystem
@@ -1560,7 +1562,7 @@ export const makePluginAdministrationWithConnections = Effect.fn("PluginAdminist
     )
     yield* persistSetupTestHealth(
       persistence,
-      cryptoService,
+      secureRandom,
       wakeups,
       workspaceId,
       pluginConnectionId,
@@ -1640,7 +1642,7 @@ export const makePluginAdministrationWithConnections = Effect.fn("PluginAdminist
         reason: "plugin-health",
         health: { _tag: "disabled", checkedAt: updatedAt }
       }).pipe(
-        Effect.provideService(Crypto.Crypto, cryptoService),
+        Effect.provideService(SecureRandom.SecureRandom, secureRandom),
         Effect.provideService(Persistence, persistence)
       )
       return disabled
@@ -1720,7 +1722,7 @@ export const makePluginAdministrationWithConnections = Effect.fn("PluginAdminist
     connectAndTest: ({ request, workspaceId }) =>
       connectAndTest(
         persistence,
-        cryptoService,
+        secureRandom,
         wakeups,
         secrets,
         pluginConnections,
@@ -1735,7 +1737,7 @@ export const makePluginAdministrationWithConnections = Effect.fn("PluginAdminist
         (request) =>
           connectAndTest(
             persistence,
-            cryptoService,
+            secureRandom,
             wakeups,
             secrets,
             pluginConnections,
@@ -1760,7 +1762,7 @@ export const makePluginAdministrationWithConnections = Effect.fn("PluginAdminist
     setConnectionEnabled: ({ isEnabled, pluginConnectionId, workspaceId }) =>
       setConnectionEnabled(
         persistence,
-        cryptoService,
+        secureRandom,
         wakeups,
         pluginConnections,
         workspaceId,
@@ -1796,7 +1798,7 @@ export const makePluginAdministrationWithConnections = Effect.fn("PluginAdminist
         if (requiresInitialOwnershipBinding) {
           yield* materializeConnectionOwnership(
             persistence,
-            cryptoService,
+            secureRandom,
             connection,
             tested.discovery,
             unboundConfigurationRevision ?? 0
@@ -1810,7 +1812,7 @@ export const makePluginAdministrationWithConnections = Effect.fn("PluginAdminist
       if (connection.isEnabled) {
         yield* persistSetupTestHealth(
           persistence,
-          cryptoService,
+          secureRandom,
           wakeups,
           workspaceId,
           pluginConnectionId,

@@ -1,6 +1,6 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, layer } from "@effect/vitest"
-import { Effect, Schema } from "effect"
+import { Effect, Layer, Schema } from "effect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -41,7 +41,7 @@ const withStore = <A, E, R>(use: (store: JobStore) => Effect.Effect<A, E, R>) =>
   )
 }
 
-layer(NodeServices.layer)("jobs a standalone computer has not set up", (it) => {
+layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("jobs a standalone computer has not set up", (it) => {
   // A standalone computer has no Nix setup and no coordinator: refuse before a job or approval exists.
   it.effect("refuses nix and delegation jobs on a computer where they are not set up, before any job exists", () =>
     withStore((store) =>

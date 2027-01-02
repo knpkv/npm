@@ -39,11 +39,11 @@
   },
   "dependencies": {
     "@knpkv/bounded-io": "workspace:^",
-    "effect": "4.0.0"
+    "effect": "4.2.3"
   },
   "devDependencies": {
-    "@effect/platform-node": "4.0.0",
-    "@effect/vitest": "4.0.0",
+    "@effect/platform-node": "4.2.3",
+    "@effect/vitest": "4.2.3",
     "@types/node": "^26.6.4",
     "rimraf": "^6.1.3",
     "typescript": "npm:@typescript/typescript6@^6.0.2",

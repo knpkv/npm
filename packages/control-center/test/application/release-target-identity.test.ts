@@ -34,12 +34,13 @@ describe("release target identity", () => {
       Effect.gen(function*() {
         const production = yield* releaseEnvironmentId(workspaceId, "production")
         assert.isTrue(Schema.is(EnvironmentId)(production))
+        assert.strictEqual(production, "1e74761c-2989-7721-8a54-96d39b2b95f6")
         assert.equal(yield* releaseEnvironmentId(workspaceId, "production"), production)
         assert.notEqual(yield* releaseEnvironmentId(workspaceId, "staging"), production)
         assert.notEqual(yield* releaseEnvironmentId(otherWorkspaceId, "production"), production)
       }))
   })
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     it.effect("reconciles a configured delivering pipeline into a persisted schema-valid target", () =>
       Effect.gen(function*() {
         const committedAt = Schema.decodeUnknownSync(UtcTimestamp)("2026-10-11T10:00:00.000Z")

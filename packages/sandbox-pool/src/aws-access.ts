@@ -114,10 +114,14 @@ const policyVersions = Effect.fn("PoolAccess.policyVersions")(function*(arn: str
 })
 
 /** Read the account's alias and boundary policy with its own session. No writes. */
-export const observeBaseline = Effect.fn("PoolAccess.observeBaseline")(function*(
+export const observeBaseline: (
   contract: PoolContract,
   accountId: string
-) {
+) => Effect.Effect<
+  ObservedBaseline,
+  ResetBlocked | iam.GetPolicyVersionError,
+  Credentials.Credentials | HttpClient.HttpClient
+> = Effect.fn("PoolAccess.observeBaseline")(function*(contract, accountId) {
   const listed = yield* iam.listAccountAliases({}).pipe(Retry.none)
   const arn = boundaryArn(contract, accountId)
   const found = yield* iam.getPolicy({ PolicyArn: arn }).pipe(

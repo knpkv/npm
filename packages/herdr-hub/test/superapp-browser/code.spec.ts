@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import {
   CodeCommitSummaryResult,
@@ -7,7 +8,8 @@ import {
   CodeReviewResult
 } from "@knpkv/codecommit-web/host"
 import { expect, type Page, test } from "@playwright/test"
-import { Crypto, Effect, Schema } from "effect"
+import { Effect, Schema } from "effect"
+import { Digest } from "effect/crypto"
 import { Hex } from "effect/encoding"
 import { ok } from "node:assert/strict"
 import { readFile } from "node:fs/promises"
@@ -31,11 +33,13 @@ test.beforeEach(async ({ request }, testInfo) => {
     const served = await request.get(`/assets/${name}`)
     expect(served.status(), `required built asset ${name}`).toBe(200)
     const digest = Effect.fn("CodeBrowser.assetDigest")(function*(bytes: Uint8Array) {
-      const cryptoService = yield* Crypto.Crypto
-      return Hex.encode(yield* cryptoService.digest("SHA-256", bytes))
+      const digestService = yield* Digest.Digest
+      return Hex.encode(yield* digestService.digest(Digest.sha256, bytes))
     })
-    const diskHash = await Effect.runPromise(digest(disk).pipe(Effect.provide(NodeServices.layer)))
-    const servedHash = await Effect.runPromise(digest(await served.body()).pipe(Effect.provide(NodeServices.layer)))
+    const diskHash = await Effect.runPromise(digest(disk).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
+    const servedHash = await Effect.runPromise(
+      digest(await served.body()).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]))
+    )
     expect(servedHash, `fixture must serve current complete ${name}`).toBe(diskHash)
     hashes[name] = diskHash
   }

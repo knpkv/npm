@@ -194,11 +194,14 @@ describe("actual HTTP authority boundary", () => {
         }
       })
       const client = yield* HttpClient.HttpClient
-      yield* client.put("/control").pipe(Effect.withTracer(tracer))
+      // Effect records no headers on spans by default. Record them all, so that this proves what `publish` does.
+      const recordHeaders = Effect.provideService(HttpClient.TracerHeaderFilter, () => true)
+      yield* client.put("/control").pipe(Effect.withTracer(tracer), recordHeaders)
       expect(spans.some((span) => Array.from(span.attributes.values()).includes(publishToken))).toBe(true)
       spans.length = 0
       yield* publish(origin, Redacted.make(publishToken), snapshot(yield* Clock.currentTimeMillis)).pipe(
-        Effect.withTracer(tracer)
+        Effect.withTracer(tracer),
+        recordHeaders
       )
       expect(spans.some((span) => Array.from(span.attributes.values()).includes(publishToken))).toBe(false)
     }).pipe(withServer))

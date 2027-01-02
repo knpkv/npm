@@ -131,7 +131,7 @@ vendored source from that release tag. Do not pull `main`: it can contain APIs
 that have not reached the installed release yet.
 
 ```bash
-effect_version=4.0.0
+effect_version=4.2.3
 effect_tag="effect@${effect_version}"
 git fetch effect-upstream "refs/tags/${effect_tag}"
 git subtree pull --prefix=repos/effect effect-upstream "${effect_tag}" --squash

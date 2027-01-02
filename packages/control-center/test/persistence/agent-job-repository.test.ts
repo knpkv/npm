@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import {
@@ -30,7 +31,7 @@ import {
   MAXIMUM_AGENT_ATTEMPT_OUTPUT_BYTES
 } from "../../src/server/persistence/repositories/agentJobModels.js"
 import { AgentJobRepository } from "../../src/server/persistence/repositories/agentJobRepository.js"
-import { makePersistenceTestConfig } from "./fixtures.js"
+import { makePersistenceTestConfig, readStoredDigests } from "./fixtures.js"
 
 const WORKSPACE_ID = Schema.decodeSync(WorkspaceId)("01890f6f-6d6a-7cc0-98d2-000000000021")
 const RELEASE_ID = Schema.decodeSync(ReleaseId)("01890f6f-6d6a-7cc0-98d2-000000000031")
@@ -123,7 +124,7 @@ const withRepository = <Success, Failure>(
   Effect.gen(function*() {
     const config = yield* makePersistenceTestConfig("control-center-agent-job-")
     return yield* withRepositoryConfig(config, use)
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const replay = Effect.gen(function*() {
   const repository = yield* AgentJobRepository
@@ -234,6 +235,20 @@ describe("agent job repository", () => {
       })
       assert.deepStrictEqual(firstPage.events.map(({ eventSequence }) => eventSequence), [1, 2])
       assert.deepStrictEqual(secondPage.events.map(({ eventSequence }) => eventSequence), [3, 4])
+      assert.deepStrictEqual(yield* readStoredDigests, {
+        "agent_jobs.context_fingerprint": [
+          "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        "agent_jobs.task_context_digest": [
+          "sha256:49af737be3782f0f80a95e4ca88a700f13066644023ae985cc63531f2b342924"
+        ],
+        "agent_thread_events.payload_digest": [
+          "sha256:1786ed1f200e9548061ce16b1e3919d932a39737d4474d23eb6861470b7421d0",
+          "sha256:301f61ea54aebc4c728acdac2092db893e2d99154b2c83da2211d696deaf3c5d",
+          "sha256:d56000f3f9449d899879e7fc638e50bacae579b35240ac799b1e49668a59f50a",
+          "sha256:f5aaeef0e3e2282ac9dce745ecd65402e0b81b3f9ebd2a6bdc207082d4ea3503"
+        ]
+      })
     })))
 
   it.effect("cancels queued work terminally before any worker can claim it", () =>
@@ -684,7 +699,7 @@ describe("agent job repository", () => {
           )
         })
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("prevents updates and deletes of immutable thread events", () =>
     withRepository(Effect.gen(function*() {

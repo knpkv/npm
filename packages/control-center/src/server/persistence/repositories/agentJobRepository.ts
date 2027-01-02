@@ -12,7 +12,8 @@ import {
   renderLatestAgentReviewQuery
 } from "@knpkv/control-center-sql"
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import type { Success } from "effect/Effect"
@@ -321,7 +322,8 @@ const persistedRecordError = (
 ) => new PersistedRecordError({ workspaceId, recordKind, recordKey, diagnosticCode })
 
 const makeAgentJobRepository = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const database = yield* Database
   const sql = database.sql
 
@@ -332,9 +334,8 @@ const makeAgentJobRepository = Effect.gen(function*() {
   })
 
   const digestBytes = Effect.fn("AgentJobRepository.digestBytes")(function*(bytes: Uint8Array) {
-    const digest = yield* cryptoService
-      .digest("SHA-256", bytes)
-      .pipe(Effect.mapError(() => new PersistenceOperationError({ operation: "agent-job.digest" })))
+    const digest = yield* digestService
+      .digest(Digest.sha256, bytes)
     return `${SHA_256_PREFIX}${Hex.encode(digest)}`
   })
 
@@ -1697,7 +1698,7 @@ const makeAgentJobRepository = Effect.gen(function*() {
           reason: "task-mismatch"
         })
       }
-      const candidateThreadId = yield* cryptoService.randomUUIDv7.pipe(
+      const candidateThreadId = yield* secureRandom.uuidV7().pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(AgentThreadId)),
         Effect.mapError(() => new PersistenceOperationError({ operation: "agent-job.thread-id" }))
       )
@@ -2885,9 +2886,7 @@ const makeAgentJobRepository = Effect.gen(function*() {
         const job = yield* getJob(workspaceId, jobId)
         if (job.task._tag !== "pr-review") continue
         const attemptBytes = yield* bytesFromText(`${providerId}:${jobId}:${String(attemptSequence)}`)
-        const digest = yield* cryptoService.digest("SHA-256", attemptBytes).pipe(
-          Effect.mapError(() => new PersistenceOperationError({ operation: "agent-job.running-review-attempt-id" }))
-        )
+        const digest = yield* digestService.digest(Digest.sha256, attemptBytes)
         const attempt = Schema.decodeUnknownResult(RunningPrReviewAttempt)({
           jobId,
           attemptSequence,

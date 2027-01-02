@@ -16,7 +16,7 @@ import type { ReviewRunReading } from "@knpkv/review"
 import { type CanvasLastLook, CanvasReading } from "@knpkv/review/canvas"
 import { Clock, Config, Context, Duration, Effect, Exit, Layer, Result, Schema, ScopedCache, Semaphore } from "effect"
 import type { Scope } from "effect"
-import type * as Crypto from "effect/Crypto"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
 import {
@@ -351,7 +351,7 @@ export const makeCodeHostReads = Effect.fn("CodeHostReads.make")(function*(
   referenceStore: Effect.Effect<
     CodeReferenceStore,
     CodeHostReadError,
-    Scope.Scope | Crypto.Crypto | FileSystem.FileSystem | Path.Path
+    Scope.Scope | SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path
   >
 ) {
   const home = yield* Config.String("HOME").pipe(Config.orElse(() => Config.String("USERPROFILE")))

@@ -1,4 +1,4 @@
-import { NodeHttpClient, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { FleetHostName } from "@knpkv/herdr-fleet/model"
 import { ConfigProvider, Effect, FileSystem, Layer, Logger, Result, Schema } from "effect"
@@ -63,7 +63,7 @@ const withModule = <A, E, R>(codeHost: FleetHostName | null, run: Effect.Effect<
         codeHost,
         isHub: true,
         stateDirectory: "/fixture/never-opened"
-      })]).pipe(Layer.provide(Layer.merge(NodeServices.layer, NodeHttpClient.layerNodeHttp)))
+      })]).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp)))
     )
     return yield* run.pipe(Effect.provideContext(context))
   })
@@ -121,7 +121,7 @@ describe("host-local Code module", () => {
       })
     ))
 
-  it.layer(NodeServices.layer)((it) =>
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) =>
     it.effect("includes only the current private owner origin even when the credential host cache is unavailable", () =>
       Effect.gen(function*() {
         const fs = yield* FileSystem.FileSystem

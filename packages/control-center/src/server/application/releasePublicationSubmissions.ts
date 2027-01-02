@@ -1,6 +1,7 @@
 /** Human-confirmed, append-only release publication boundary for Relay. @module */
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -286,7 +287,8 @@ const mapFailure = Effect.catch((cause) =>
 )
 
 const makeService = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const connections = yield* PluginConnectionMap
   const persistence = yield* Persistence
   const proposalAuthority = yield* GovernedActionProposalAuthority
@@ -562,7 +564,7 @@ const makeService = Effect.gen(function*() {
       )
     )
     const sourceRevisionDigest = yield* digestReleaseSourceRevisions(release.release.sourceRevisions).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService)
+      Effect.provideService(Digest.Digest, digestService)
     )
     const digest = yield* digestCanonicalGovernedActionJson({
       schemaVersion: 1,
@@ -580,7 +582,7 @@ const makeService = Effect.gen(function*() {
       sourceRevisionDigest,
       destination: destination.value,
       targetEntityId: publicationTargetEntityId
-    }).pipe(Effect.provideService(Crypto.Crypto, cryptoService))
+    }).pipe(Effect.provideService(Digest.Digest, digestService))
     const idempotencyKey = GovernedActionIdempotencyKey.make("release-publication:v1:" + digest)
     const existing = yield* persistence.governedActions.readByIdempotencyKey({
       workspaceId: input.workspaceId,
@@ -617,10 +619,10 @@ const makeService = Effect.gen(function*() {
 
     const actor = input.session.actor
     if (actor._tag !== "human") return yield* failure("conflict")
-    const actionId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(GovernedActionId.make))
+    const actionId = yield* secureRandom.uuidV7().pipe(Effect.map(GovernedActionId.make))
     const evidence: GovernedActionEvidenceSet = []
     const evidenceSetDigest = yield* digestGovernedActionEvidenceSet(evidence).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService)
+      Effect.provideService(Digest.Digest, digestService)
     )
     const policy = yield* policies.forPermission("workspace-owner").pipe(mapFailure)
     const material = GovernedActionEnvelopeMaterialV1.make({
@@ -657,15 +659,15 @@ const makeService = Effect.gen(function*() {
       }
     })
     const envelope = (yield* makeGovernedActionEnvelope(material).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService)
+      Effect.provideService(Digest.Digest, digestService)
     )).envelope
     const cause: GovernedActionTransitionCause = {
       _tag: "human",
       actor,
       sessionId: input.session.sessionId
     }
-    const proposalTransitionId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(GovernedActionTransitionId.make))
-    const proposalAuditId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(DomainEventId.make))
+    const proposalTransitionId = yield* secureRandom.uuidV7().pipe(Effect.map(GovernedActionTransitionId.make))
+    const proposalAuditId = yield* secureRandom.uuidV7().pipe(Effect.map(DomainEventId.make))
     const proposal = GovernedActionCommitInput.make({
       envelope,
       expectedHeadTransitionId: null,
@@ -688,7 +690,7 @@ const makeService = Effect.gen(function*() {
       )
     )
     if (DateTime.Order(authorizedAt, expiresAt) >= 0) return yield* failure("conflict")
-    const authorizationId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(GovernedActionAuthorizationId.make))
+    const authorizationId = yield* secureRandom.uuidV7().pipe(Effect.map(GovernedActionAuthorizationId.make))
     const authorization = GovernedActionAuthorizationV1.make({
       schemaVersion: 1,
       authorizationId,
@@ -712,10 +714,10 @@ const makeService = Effect.gen(function*() {
       authorizedAt,
       expiresAt
     })
-    const authorizationTransitionId = yield* cryptoService.randomUUIDv7.pipe(
+    const authorizationTransitionId = yield* secureRandom.uuidV7().pipe(
       Effect.map(GovernedActionTransitionId.make)
     )
-    const authorizationAuditId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(DomainEventId.make))
+    const authorizationAuditId = yield* secureRandom.uuidV7().pipe(Effect.map(DomainEventId.make))
     const authorizationCommit = GovernedActionCommitInput.make({
       envelope,
       expectedHeadTransitionId: proposal.transitionId,

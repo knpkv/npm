@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import * as Config from "effect/Config"
@@ -71,4 +72,4 @@ const program = Effect.gen(function*() {
   yield* captureBaseProduct(repository, checkout, product, output)
 }).pipe(Effect.scoped)
 
-NodeRuntime.runMain(program.pipe(Effect.provide(NodeServices.layer)))
+NodeRuntime.runMain(program.pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))

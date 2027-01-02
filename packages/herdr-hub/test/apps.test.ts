@@ -4,7 +4,7 @@
  * fixture runs in this process, attached through a handshake on a test stdin; a stub supervisor reports where it
  * listens. The supervisor itself, with real child processes, is `supervisor.test.ts`.
  */
-import { NodeHttpClient, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import type { FleetLimits, UsageQuery } from "@knpkv/herdr-connect"
 import { AppId, type AppId as AppIdType, AppManifest, AppStates, hubHeaders, type ModuleCaller } from "@knpkv/hub-app"
@@ -184,7 +184,9 @@ const makeHub = (directory: string) =>
   })
 
 describe("hub apps", () => {
-  it.layer(Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerNodeHttp), { excludeTestServices: true })((it) => {
+  it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp), {
+    excludeTestServices: true
+  })((it) => {
     it.effect("no apps.json means no apps: today's navigation", () =>
       Effect.gen(function*() {
         const directory = yield* tempDirectory
@@ -329,7 +331,9 @@ describe("hub apps", () => {
       }).pipe(Effect.scoped))
   })
 
-  it.layer(Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerNodeHttp), { excludeTestServices: true })((it) => {
+  it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp), {
+    excludeTestServices: true
+  })((it) => {
     /**
      * The hub's app routes on a loopback port: app services first, then the proxy, admitting every browser
      * request as `viewer`. Jobs the app submits are recorded with the caller the hub resolved.
@@ -727,7 +731,7 @@ describe("hub apps", () => {
   })
 
   // Crypto from Node; the test clock stays, so expiry is exact.
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     it.effect("grants: one use for jobs, bound to their app, gone after 60 s", () =>
       Effect.gen(function*() {
         const grants = yield* makeGrants

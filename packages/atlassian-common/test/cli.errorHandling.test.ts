@@ -70,11 +70,18 @@ describe("verbose", () => {
           seen.push(yield* Verbose)
         }))
       const root = Command.make("tool").pipe(Command.withSubcommands([probe]), Command.withGlobalFlags([Verbose]))
+      const printed: Array<string> = []
+      const capture: Console.Console = Object.assign(Object.create(console), {
+        error: (...parts: ReadonlyArray<unknown>) =>
+          printed.push(parts.join(" ")),
+        log: () => {}
+      })
       const exit = yield* Command.runWith(root, { version: "0" })(args).pipe(
+        Effect.provideService(Console.Console, capture),
         Effect.provide(NodeServices.layer),
         Effect.exit
       )
-      return { exit, verbose: seen[0] }
+      return { exit, printed: printed.join("\n"), verbose: seen[0] }
     })
 
   it.effect("reads --verbose and routes the command words exactly as the parser does", () =>
@@ -87,8 +94,6 @@ describe("verbose", () => {
         ["--verbose=false", "probe", "x"],
         ["--verbose=yes", "probe", "x"],
         ["probe", "x", "--verbose"],
-        ["--verbose", "--no-verbose", "probe", "x"],
-        ["--no-verbose", "--verbose", "probe", "x"],
         ["probe", "--", "--verbose"],
         ["probe", "x", "--verbose", "FALSE"],
         ["probe", "x", "--verbose", "True"]
@@ -105,17 +110,24 @@ describe("verbose", () => {
       }
     }))
 
-  it.effect("does not report verbose for a value the parser rejects, and the rejection is printed", () =>
+  it.effect("the parser refuses the flag given twice", () =>
+    Effect.gen(function*() {
+      for (const flags of [["--verbose", "--no-verbose"], ["--no-verbose", "--verbose"]]) {
+        const { exit, printed, verbose } = yield* parsed([...flags, "probe", "x"])
+        expect(Exit.isFailure(exit)).toBe(true)
+        expect(printed).toContain("verbose")
+        expect(verbose).toBeUndefined()
+      }
+    }))
+
+  it.effect("does not report verbose for a value the parser rejects, and the rejection is printed once", () =>
     Effect.gen(function*() {
       expect(verboseFlagIn(["--verbose=bogus", "probe"])).toBe(false)
       expect(verboseFlagIn(["--verbose=FALSE", "probe"])).toBe(false)
-      const { exit } = yield* parsed(["--verbose=bogus", "probe", "x"])
+      const { exit, printed } = yield* parsed(["--verbose=bogus", "probe", "x"])
+      expect(printed).toContain("bogus")
       expect(Exit.isFailure(exit)).toBe(true)
-      if (Exit.isFailure(exit)) {
-        const lines = yield* stderrOf(exit.cause, false)
-        expect(lines).toHaveLength(1)
-        expect(lines[0]).toContain("bogus")
-      }
+      if (Exit.isFailure(exit)) expect(yield* stderrOf(exit.cause, false)).toEqual([])
     }))
 
   it.effect("turns on for DEBUG=1 only", () =>

@@ -87,16 +87,16 @@ export const makeAwsRegionDiscovery = Effect.fn("AwsRegionDiscovery.make")(funct
 
 const AwsCredentialIdentity = Schema.Struct({
   accessKeyId: Schema.String.check(Schema.isNonEmpty()),
-  secretAccessKey: Schema.String.check(Schema.isNonEmpty()),
-  sessionToken: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty()))
+  secretAccessKey: Schema.RedactedFromValue(Schema.String.check(Schema.isNonEmpty())),
+  sessionToken: Schema.optionalKey(Schema.RedactedFromValue(Schema.String.check(Schema.isNonEmpty())))
 })
 
-/** Matches a provider error by `_tag`, `name`, or the `errorTag` of an undeclared (`UnknownAwsError`) one. */
+/** Matches a provider error by `_tag`, `name`, or the wire `code` of an undeclared (`UnknownAwsError`) one. */
 const hasTag = (cause: unknown, tags: ReadonlyArray<string>): boolean =>
   tags.some((tag) =>
     Predicate.isTagged(cause, tag) ||
     (Predicate.hasProperty(cause, "name") && Predicate.isString(cause.name) && cause.name === tag) ||
-    (Predicate.hasProperty(cause, "errorTag") && Predicate.isString(cause.errorTag) && cause.errorTag === tag)
+    (Predicate.isTagged(cause, "UnknownAwsError") && Predicate.hasProperty(cause, "code") && cause.code === tag)
   )
 
 /** Map a provider cause to a read failure, dropping the cause itself. @internal */

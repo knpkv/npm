@@ -1,7 +1,8 @@
 /** Authenticated product boundary for governed Clockify corrections and approvals. @module */
 import * as Cache from "effect/Cache"
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -167,7 +168,8 @@ export const clockifyActionProposalMatches = (
 }
 
 const makeService = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const connections = yield* PluginConnectionMap
   const persistence = yield* Persistence
   const proposalAuthority = yield* GovernedActionProposalAuthority
@@ -237,7 +239,7 @@ const makeService = Effect.gen(function*() {
       request: input.request,
       workspaceId: input.workspaceId
     }).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       mapFailure
     )
     const runtime = yield* Effect.scoped(Effect.gen(function*() {
@@ -301,7 +303,7 @@ const makeService = Effect.gen(function*() {
         )
       )
       if (DateTime.Order(authorizedAt, expiresAt) >= 0) return yield* failure("conflict")
-      const authorizationId = yield* cryptoService.randomUUIDv7.pipe(
+      const authorizationId = yield* secureRandom.uuidV7().pipe(
         Effect.map(GovernedActionAuthorizationId.make)
       )
       const authorization = GovernedActionAuthorizationV1.make({
@@ -327,8 +329,8 @@ const makeService = Effect.gen(function*() {
         authorizedAt,
         expiresAt
       })
-      const transitionId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(GovernedActionTransitionId.make))
-      const auditEventId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(DomainEventId.make))
+      const transitionId = yield* secureRandom.uuidV7().pipe(Effect.map(GovernedActionTransitionId.make))
+      const auditEventId = yield* secureRandom.uuidV7().pipe(Effect.map(DomainEventId.make))
       const commit = GovernedActionCommitInput.make({
         envelope,
         expectedHeadTransitionId,
@@ -418,7 +420,7 @@ const makeService = Effect.gen(function*() {
           previousActionId: existing.value.envelope.actionId,
           previousIdempotencyKey: idempotencyKey
         }).pipe(
-          Effect.provideService(Crypto.Crypto, cryptoService),
+          Effect.provideService(Digest.Digest, digestService),
           mapFailure
         )
       }
@@ -442,11 +444,11 @@ const makeService = Effect.gen(function*() {
       }
       return yield* Context.get(lease.context, PluginConnection).proposeAction(request).pipe(mapFailure)
     }))
-    const actionId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(GovernedActionId.make))
-    const proposalTransitionId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(GovernedActionTransitionId.make))
+    const actionId = yield* secureRandom.uuidV7().pipe(Effect.map(GovernedActionId.make))
+    const proposalTransitionId = yield* secureRandom.uuidV7().pipe(Effect.map(GovernedActionTransitionId.make))
     const evidence: GovernedActionEvidenceSet = []
     const evidenceSetDigest = yield* digestGovernedActionEvidenceSet(evidence).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService)
+      Effect.provideService(Digest.Digest, digestService)
     )
     const policy = yield* policies.forPermission(
       input.request._tag === "correct-association"
@@ -484,9 +486,9 @@ const makeService = Effect.gen(function*() {
       correlationId: null
     })
     const envelope = (yield* makeGovernedActionEnvelope(material).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService)
+      Effect.provideService(Digest.Digest, digestService)
     )).envelope
-    const proposalAuditId = yield* cryptoService.randomUUIDv7.pipe(Effect.map(DomainEventId.make))
+    const proposalAuditId = yield* secureRandom.uuidV7().pipe(Effect.map(DomainEventId.make))
     const proposal = GovernedActionCommitInput.make({
       envelope,
       expectedHeadTransitionId: null,

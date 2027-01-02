@@ -1,6 +1,6 @@
 {
   "name": "@effect/atom-solid",
-  "version": "4.0.0",
+  "version": "4.2.3",
   "type": "module",
   "license": "MIT",
   "description": "SolidJS bindings for the Effect Atom modules",
@@ -24,6 +24,15 @@
     "database"
   ],
   "sideEffects": [],
+  "imports": {
+    "#isServer": {
+      "worker": "./src/internal/isServerOn.ts",
+      "browser": "./src/internal/isServerOff.ts",
+      "deno": "./src/internal/isServerOn.ts",
+      "node": "./src/internal/isServerOn.ts",
+      "default": "./src/internal/isServerOff.ts"
+    }
+  },
   "exports": {
     "./package.json": "./package.json",
     ".": "./src/index.ts",
@@ -45,6 +54,15 @@
   "publishConfig": {
     "access": "public",
     "provenance": true,
+    "imports": {
+      "#isServer": {
+        "worker": "./dist/internal/isServerOn.js",
+        "browser": "./dist/internal/isServerOff.js",
+        "deno": "./dist/internal/isServerOn.js",
+        "node": "./dist/internal/isServerOn.js",
+        "default": "./dist/internal/isServerOff.js"
+      }
+    },
     "exports": {
       "./package.json": "./package.json",
       ".": "./dist/index.js",
@@ -61,14 +79,11 @@
   },
   "peerDependencies": {
     "effect": "workspace:^",
-    "solid-js": ">=1.9.14 <2.0.0"
+    "solid-js": "^2.0.0"
   },
   "devDependencies": {
-    "@solidjs/testing-library": "^0.8.10",
-    "@testing-library/dom": "^10.4.2",
-    "@testing-library/jest-dom": "^7.0.1",
     "effect": "workspace:^",
     "jsdom": "~30.0.1",
-    "solid-js": "^1.9.15"
+    "solid-js": "^2.0.4"
   }
 }

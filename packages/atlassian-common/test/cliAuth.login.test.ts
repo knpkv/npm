@@ -8,7 +8,7 @@
  * before any URL is advertised, and the server must stop whenever the login's
  * scope closes.
  */
-import { NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node"
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient"
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer"
 import { describe, expect, it } from "@effect/vitest"
@@ -108,11 +108,12 @@ const failingLaunchers = (launched: Deferred.Deferred<string>, attempts: Ref.Ref
       Effect.gen(function*() {
         if (command._tag === "StandardCommand") {
           yield* Ref.update(attempts, (all) => [...all, command.command])
-          yield* Deferred.succeed(launched, command.args[command.args.length - 1] ?? "")
+          yield* Deferred.succeed(launched, String(command.args[command.args.length - 1] ?? ""))
         }
         return ChildProcessSpawner.makeHandle({
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
+          exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(1) }),
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
           isRunning: Effect.succeed(false),
@@ -178,6 +179,7 @@ describe("Atlassian CLI login", () => {
         Effect.flatMap((auth) => auth.login()),
         Effect.provide(Layer.mergeAll(
           NodeServices.layer,
+          NodeCrypto.layer,
           HomeDirectoryLive,
           atlassianClient,
           failingLaunchers(launched, attempts),
@@ -220,6 +222,7 @@ describe("Atlassian CLI login", () => {
         Effect.provide(
           Layer.mergeAll(
             NodeServices.layer,
+            NodeCrypto.layer,
             HomeDirectoryLive,
             atlassianClient,
             failingLaunchers(launched, attempts),
@@ -248,6 +251,7 @@ describe("Atlassian CLI login", () => {
         Effect.flatMap((auth) => auth.login()),
         Effect.provide(Layer.mergeAll(
           NodeServices.layer,
+          NodeCrypto.layer,
           HomeDirectoryLive,
           atlassianClient,
           failingLaunchers(launched, attempts),
@@ -280,6 +284,7 @@ describe("Atlassian CLI login", () => {
         Effect.flatMap((auth) => auth.login(siteUrl === undefined ? undefined : { siteUrl })),
         Effect.provide(Layer.mergeAll(
           NodeServices.layer,
+          NodeCrypto.layer,
           HomeDirectoryLive,
           atlassianClientWith([firstSite, secondSite]),
           failingLaunchers(launched, attempts),

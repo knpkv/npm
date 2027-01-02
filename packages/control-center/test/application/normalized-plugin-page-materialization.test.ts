@@ -1,7 +1,9 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { DateTime, Effect, Layer, Option, Ref, Result, Schema } from "effect"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 
 import { WorkspaceEntityInspection } from "../../src/api/deliveryGraph.js"
 import { DeliveryRelationship, LedgerRevision } from "../../src/domain/deliveryGraph.js"
@@ -740,14 +742,14 @@ const invalidRelationshipPage = Schema.decodeSync(PluginSyncPageV1)({
 })
 
 const withMaterializer = <Success, Failure>(
-  use: Effect.Effect<Success, Failure, Crypto.Crypto | Database | Persistence>
+  use: Effect.Effect<Success, Failure, Digest.Digest | SecureRandom.SecureRandom | Database | Persistence>
 ) =>
   Effect.gen(function*() {
     const config = yield* makePersistenceTestConfig("control-center-normalized-materialization-")
     const database = databaseLayer(config)
     const persistence = persistenceLayerFromDatabase(config).pipe(Layer.provideMerge(database))
     return yield* use.pipe(Effect.provide(persistence))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const setup = Effect.gen(function*() {
   const persistence = yield* Persistence
@@ -1043,7 +1045,7 @@ describe("normalized plugin page materialization", () => {
   it.effect("keeps legacy PR 1 placeholders unchanged beside a second account and reuses nodes on changed sync", () =>
     withMaterializer(Effect.gen(function*() {
       const persistence = yield* Persistence
-      const cryptoService = yield* Crypto.Crypto
+      const digestService = yield* Digest.Digest
       yield* setup
       const disabled = persistenceWithWorkspaceSettings(persistence, {
         ...DEFAULT_WORKSPACE_SETTINGS,
@@ -1081,19 +1083,19 @@ describe("normalized plugin page materialization", () => {
         .pipe(Effect.provideService(Persistence, disabled))
       const pullRequestNodeId = GraphNodeId.make(
         yield* stableRelationshipInferenceIdentity(
-          cryptoService,
+          digestService,
           `${WORKSPACE_ID}\u0000${CODECOMMIT_PLUGIN_ID}\u0000codecommit\u0000entity-node\u00001`
         )
       )
       const oldNodeId = GraphNodeId.make(
         yield* stableRelationshipInferenceIdentity(
-          cryptoService,
+          digestService,
           `${WORKSPACE_ID}\u0000relationship-inference\u0000missing-node\u0000pipeline-execution\u0000${pullRequestNodeId}`
         )
       )
       const relationshipId = RelationshipId.make(
         yield* stableRelationshipInferenceIdentity(
-          cryptoService,
+          digestService,
           `${WORKSPACE_ID}\u0000relationship-inference\u0000relationship\u0000gap:delivered-by:${release.id}:${pullRequestNodeId}`
         )
       )
@@ -3510,11 +3512,11 @@ describe("normalized plugin page materialization", () => {
       const reconcilePolicy = Effect.fn(
         "NormalizedPluginPageMaterializationTest.reconcilePolicy"
       )(function*(settings: WorkspaceSettingsV1, committedAt: UtcTimestamp) {
-        const cryptoService = yield* Crypto.Crypto
+        const digestService = yield* Digest.Digest
         return yield* persistence.transact(
           reconcileRelationshipInferencePolicy(
             persistence,
-            cryptoService,
+            digestService,
             WORKSPACE_ID,
             committedAt,
             settings
@@ -4908,7 +4910,7 @@ describe("normalized plugin page materialization", () => {
     Effect.forEach([49, 50, 51, 120, 201], (releaseCount) =>
       withMaterializer(Effect.gen(function*() {
         const persistence = yield* Persistence
-        const cryptoService = yield* Crypto.Crypto
+        const digestService = yield* Digest.Digest
         yield* setup
         yield* materializeNormalizedPluginPage({
           workspaceId: WORKSPACE_ID,
@@ -4925,7 +4927,7 @@ describe("normalized plugin page materialization", () => {
         if (freshness._tag !== "current") return yield* Effect.die("expected current fixture release")
         for (let index = 1; index < releaseCount; index++) {
           const version = ReleaseVersion.make(`fixture-cost-${index}`)
-          const id = ReleaseId.make(yield* stableRelationshipInferenceIdentity(cryptoService, version))
+          const id = ReleaseId.make(yield* stableRelationshipInferenceIdentity(digestService, version))
           yield* persistence.releases.create(
             WORKSPACE_ID,
             Release.make({
@@ -4965,7 +4967,7 @@ describe("normalized plugin page materialization", () => {
         })
         yield* materializeRelationshipInference(
           measured,
-          (identity) => stableRelationshipInferenceIdentity(cryptoService, identity),
+          (identity) => stableRelationshipInferenceIdentity(digestService, identity),
           {
             workspaceId: WORKSPACE_ID,
             committedAt: T3,

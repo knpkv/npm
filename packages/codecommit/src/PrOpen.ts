@@ -300,7 +300,7 @@ export const resolvePrOpenPresentation = Effect.fn("PrOpen.resolvePresentation")
 /** @category Command */
 export const prOpenCommand = Command.make("open", {
   cwd: Options.String("cwd").pipe(
-    Options.withDescription("Directory inside the repository (default: current directory)"),
+    Options.withDescription("Directory inside the repository"),
     Options.withDefault(".")
   ),
   remote: Options.String("remote").pipe(

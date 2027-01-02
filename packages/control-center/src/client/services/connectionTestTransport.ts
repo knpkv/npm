@@ -1,5 +1,4 @@
-import * as BrowserCrypto from "@effect/platform-browser/BrowserCrypto"
-import * as Crypto from "effect/Crypto"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as Layer from "effect/Layer"
@@ -226,10 +225,10 @@ export const browserConnectionTestTransport: ConnectionTestTransport = {
   makeConnectionId: () =>
     Effect.runPromise(
       Effect.gen(function*() {
-        const cryptoService = yield* Crypto.Crypto
-        const uuid = yield* cryptoService.randomUUIDv7
+        const secureRandom = yield* SecureRandom.SecureRandom
+        const uuid = yield* secureRandom.uuidV7()
         return yield* Schema.decodeUnknownEffect(PluginConnectionId)(uuid)
-      }).pipe(Effect.provide(BrowserCrypto.layer))
+      }).pipe(Effect.provide(SecureRandom.layerWebCrypto))
     ),
   setEnabled: (pluginConnectionId, isEnabled, signal) =>
     Effect.runPromise(

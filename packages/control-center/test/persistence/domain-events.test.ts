@@ -1,6 +1,7 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
-import type * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Result from "effect/Result"
@@ -22,7 +23,7 @@ import { PluginConnectionRepository } from "../../src/server/persistence/reposit
 import { QuarantineRepository } from "../../src/server/persistence/repositories/quarantineRepository.js"
 import { ReleaseRepository } from "../../src/server/persistence/repositories/releaseRepository.js"
 import { WorkspaceRepository } from "../../src/server/persistence/repositories/workspaceRepository.js"
-import { fixtureTimestamps, fixtureWorkspaceIds, makePersistenceTestConfig } from "./fixtures.js"
+import { fixtureTimestamps, fixtureWorkspaceIds, makePersistenceTestConfig, readStoredDigests } from "./fixtures.js"
 
 const WORKSPACE_A = fixtureWorkspaceIds.alpha
 const WORKSPACE_B = fixtureWorkspaceIds.beta
@@ -62,7 +63,7 @@ const withEventRepositories = <Success, Failure>(
   use: Effect.Effect<
     Success,
     Failure,
-    | Crypto.Crypto
+    | Digest.Digest
     | Database
     | DomainEventRepository
     | PluginConnectionRepository
@@ -81,7 +82,7 @@ const withEventRepositories = <Success, Failure>(
     const releases = ReleaseRepository.layer.pipe(Layer.provide(foundation))
     const services = yield* Layer.build(Layer.mergeAll(foundation, events, workspaces, connections, releases))
     return yield* use.pipe(Effect.provide(services))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 describe("DomainEventRepository", () => {
   it.effect("reads a bounded newest-first health history without crossing connections", () =>
@@ -255,6 +256,12 @@ describe("DomainEventRepository", () => {
           assert.strictEqual(betaPage.nextCursor, 1)
           assert.strictEqual(betaPage.prunedThroughCursor, 0)
         }
+        assert.deepStrictEqual(yield* readStoredDigests, {
+          "domain_events.payload_digest": [
+            "253a14fd1dc5e1bf80825e1c56ee6335eeba687084ca264b7558ae3f6247f118",
+            "28eff2b5f186c337b91313e6016867761e42c158f689535c9e9b6251f537439a"
+          ]
+        })
       })
     ))
 
@@ -281,7 +288,7 @@ describe("DomainEventRepository", () => {
         assert.strictEqual(page._tag, "page")
         if (page._tag === "page") assert.deepStrictEqual(page.events, [])
       }).pipe(Effect.provide(persistenceLayer(config)))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("deduplicates semantic retries and rejects conflicting or split identities", () =>
     withEventRepositories(

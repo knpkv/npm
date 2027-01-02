@@ -41,6 +41,7 @@ const fakeSpawner = (calls: Array<ChildProcess.StandardCommand>, inventory: stri
         stderr: Stream.empty,
         stdin: Sink.drain,
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+        exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
         isRunning: Effect.succeed(false),
@@ -79,7 +80,7 @@ describe("SessionAttributor provider selection", () => {
       }).pipe(Effect.provide(testRuntime(settings, calls)))
       expect(calls).toHaveLength(1)
       const input = calls[0]?.options.stdin
-      if (input === undefined || Predicate.isString(input) || !("stream" in input) || !Stream.isStream(input.stream)) {
+      if (!Predicate.hasProperty(input, "stream") || !Stream.isStream(input.stream)) {
         return yield* Effect.die("Expected a prompt on stdin")
       }
       const prompt = yield* input.stream.pipe(Stream.decodeText(), Stream.mkString)
@@ -106,7 +107,7 @@ describe("SessionAttributor provider selection", () => {
         }])
       }).pipe(Effect.provide(testRuntime(settings, calls)))
       const input = calls[0]?.options.stdin
-      if (input === undefined || Predicate.isString(input) || !("stream" in input) || !Stream.isStream(input.stream)) {
+      if (!Predicate.hasProperty(input, "stream") || !Stream.isStream(input.stream)) {
         return yield* Effect.die("Expected a prompt on stdin")
       }
       const prompt = yield* input.stream.pipe(Stream.decodeText(), Stream.mkString)

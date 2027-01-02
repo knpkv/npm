@@ -21,7 +21,7 @@
  */
 import { defineContract, implement, type ObjectRef } from "@knpkv/capability"
 import { Context, Effect, Layer, Option, Schema } from "effect"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import { PullRequestRepo } from "../CacheService/index.js"
 import type { CachedPullRequest } from "../CacheService/index.js"
 import {
@@ -295,9 +295,9 @@ const decodeAccount = Schema.decodeUnknownEffect(CodeCommitReadAccount)
 // The same text on the same revision is one comment: a retried post reconciles instead of posting twice.
 const commentToken = (revisionId: string, content: string) =>
   Effect.gen(function*() {
-    const cryptoService = yield* Crypto.Crypto
-    const digest = yield* cryptoService.digest(
-      "SHA-256",
+    const digestService = yield* Digest.Digest
+    const digest = yield* digestService.digest(
+      Digest.sha256,
       textEncoder.encode(`relay-comment\n${revisionId}\n${content}`)
     )
     return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")

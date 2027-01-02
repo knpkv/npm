@@ -1,6 +1,6 @@
 import * as Cache from "effect/Cache"
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Data from "effect/Data"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -281,7 +281,7 @@ export const makeWorkspaceGovernedActionPolicyCatalogSource = Effect.fn(
     workspaceId: WorkspaceId
   ) => Effect.Effect<WorkspaceSettingsRecord, unknown>
 ) {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const cache = yield* Cache.makeWith(
     (key: WorkspacePolicyRevisionKey) =>
       read(key.workspaceId).pipe(
@@ -294,7 +294,7 @@ export const makeWorkspaceGovernedActionPolicyCatalogSource = Effect.fn(
               const evaluator = yield* makeGovernedActionPolicyEvaluator(definitions)
               return { definitions, evaluator } satisfies WorkspaceGovernedActionPolicyCatalog
             }).pipe(
-              Effect.provideService(Crypto.Crypto, cryptoService),
+              Effect.provideService(Digest.Digest, digestService),
               Effect.mapError(() => new GovernedActionPolicyBindingUnavailable())
             )
         )
@@ -324,7 +324,7 @@ export const makeWorkspaceGovernedActionPolicyCatalogSource = Effect.fn(
 export const makeGovernedActionPolicyEvaluator = Effect.fn(
   "GovernedActionPolicyEvaluator.make"
 )(function*(definitions: ReadonlyArray<GovernedActionPolicyDefinition>) {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   if (new Set(definitions.map(({ binding }) => binding.policyId)).size !== definitions.length) {
     return yield* new GovernedActionPolicyCatalogInvalid()
   }
@@ -352,7 +352,7 @@ export const makeGovernedActionPolicyEvaluator = Effect.fn(
       input.session.actor._tag === "human" &&
       definition.material.rules.every((rule) => ruleAllows(rule, input, definition)) &&
       workspacePolicyAllows(input, definition) &&
-      (yield* evidenceAllows(input).pipe(Effect.provideService(Crypto.Crypto, cryptoService)))
+      (yield* evidenceAllows(input).pipe(Effect.provideService(Digest.Digest, digestService)))
 
     return GovernedActionPolicyEvaluationV1.make({
       schemaVersion: 1,
@@ -396,7 +396,7 @@ export class GovernedActionPolicyEvaluator extends Context.Service<
   static readonly layer: Layer.Layer<
     GovernedActionPolicyEvaluator,
     GovernedActionPolicyCatalogInvalid,
-    Crypto.Crypto
+    Digest.Digest
   > = Layer.effect(
     GovernedActionPolicyEvaluator,
     makeLiveEvaluator
@@ -406,7 +406,7 @@ export class GovernedActionPolicyEvaluator extends Context.Service<
   static readonly workspaceSettingsLayer: Layer.Layer<
     GovernedActionPolicyEvaluator,
     never,
-    Crypto.Crypto | WorkspaceSettingsRepository
+    Digest.Digest | WorkspaceSettingsRepository
   > = Layer.effect(
     GovernedActionPolicyEvaluator,
     makeWorkspaceSettingsEvaluator

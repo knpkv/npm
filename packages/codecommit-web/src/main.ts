@@ -1,9 +1,7 @@
-import { BunRuntime, BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunRuntime, BunServices } from "@effect/platform-bun"
 import { ChildEnv } from "@knpkv/codecommit-core"
-import { Context, Effect, Layer } from "effect"
+import { Effect, Layer } from "effect"
 import { CodeCommitServerLive } from "./server/Server.js"
-
-const RuntimeContextMarker = Context.Service<unknown, unknown>("@knpkv/codecommit-web/RuntimeContextMarker")
 
 BunRuntime.runMain(
   Effect.scoped(CodeCommitServerLive).pipe(
@@ -12,9 +10,9 @@ BunRuntime.runMain(
     // ambient AWS variables can be tombstoned under whatever casing they carry.
     Effect.provide(
       Layer.mergeAll(
-        Layer.succeed(RuntimeContextMarker, undefined),
         ChildEnv.layerHostEnvironment(process.env),
-        BunServices.layer
+        BunServices.layer,
+        BunCrypto.layer
       )
     )
   )

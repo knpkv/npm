@@ -44,16 +44,18 @@ const fakeProcessLayer = (
       const output = isFeatureInventory ? (options.featureInventory ?? completeFeatureInventory) : options.stdout
       const stdout = (Predicate.isString(output) ? Stream.make(output) : output).pipe(Stream.encodeText)
       const stderr = Stream.make(options.stderr ?? "").pipe(Stream.encodeText)
+      const exitCode = Effect.sleep((isFeatureInventory ? options.featureDuration : options.turnDuration) ?? 0).pipe(
+        Effect.as(
+          ChildProcessSpawner.ExitCode(
+            isFeatureInventory ? (options.featureExitCode ?? 0) : (options.exitCode ?? 0)
+          )
+        )
+      )
       return (
         ChildProcessSpawner.makeHandle({
           all: Stream.concat(stdout, stderr),
-          exitCode: Effect.sleep((isFeatureInventory ? options.featureDuration : options.turnDuration) ?? 0).pipe(
-            Effect.as(
-              ChildProcessSpawner.ExitCode(
-                isFeatureInventory ? (options.featureExitCode ?? 0) : (options.exitCode ?? 0)
-              )
-            )
-          ),
+          exitCode,
+          exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
           isRunning: Effect.succeed(false),
@@ -348,7 +350,7 @@ describe("model", () => {
         expect(command.args).toContain("--ephemeral")
         expect(command.args).not.toContain("--ignore-user-config")
         expect(command.args).not.toContain("--disable")
-        expect(command.args.some((arg) => arg.startsWith("model_reasoning_effort="))).toBe(false)
+        expect(command.args.some((arg) => String(arg).startsWith("model_reasoning_effort="))).toBe(false)
         expect(command.args).toContain("read-only")
         expect(command.args).not.toContain("--cd")
         expect(command.options.cwd).toBe("/workspace")
@@ -612,8 +614,8 @@ describe("model", () => {
         })
         const inventoryHome = inventory.options.env?.CODEX_HOME
         expect(inventoryHome).not.toBe("/home/reviewer/.codex")
-        expect(inventoryHome).toBeDefined()
-        if (inventoryHome !== undefined) expect(yield* fileSystem.exists(inventoryHome)).toBe(false)
+        expect(inventoryHome).toBeTypeOf("string")
+        if (Predicate.isString(inventoryHome)) expect(yield* fileSystem.exists(inventoryHome)).toBe(false)
         expect(turn.options.env).toEqual({
           CODEX_ACCESS_TOKEN: "codex-access-token",
           CODEX_API_KEY: "codex-api-key",

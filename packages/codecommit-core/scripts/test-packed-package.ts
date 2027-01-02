@@ -12,7 +12,7 @@ const PackageJson = Schema.fromJsonString(Schema.Struct({
   name: Schema.String,
   version: Schema.String,
   dependencies: Schema.Struct({
-    "@distilled.cloud/aws": Schema.Literal("1.0.0-rc.13"),
+    "@distilled.cloud/aws": Schema.Literal("1.0.0-rc.24"),
     "@smithy/core": Schema.String
   })
 }))
@@ -67,15 +67,13 @@ const program = Effect.scoped(
       `import "@knpkv/codecommit-core/ReadClient.js"
 import * as ReviewClient from "@knpkv/codecommit-core/ReviewClient.js"
 import * as AwsRetry from "@distilled.cloud/aws/Retry"
-import * as Effect from "effect/Effect"
-import * as Ref from "effect/Ref"
 
 if (ReviewClient.CodeCommitReviewClient === undefined) {
   throw new Error("CodeCommit review client public export is missing")
 }
-const lastError = await Effect.runPromise(Ref.make(undefined))
-const policy = AwsRetry.makeDefault(lastError)
-if (policy.schedule === undefined) throw new Error("Distilled AWS retry policy was not constructed")
+// Calls that write run under this default, so a lost reply is sent at most 3 times.
+const retries = AwsRetry.makeDefault().backoff?.maxRetries
+if (retries !== 2) throw new Error("Distilled AWS default retries changed from 2 to " + retries)
 `
     )
 

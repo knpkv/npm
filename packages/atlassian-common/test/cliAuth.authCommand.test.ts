@@ -68,6 +68,7 @@ const launchers = (opens: boolean) =>
         ? Effect.succeed(ChildProcessSpawner.makeHandle({
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(opens ? 0 : 1)),
+          exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(opens ? 0 : 1) }),
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
           isRunning: Effect.succeed(false),

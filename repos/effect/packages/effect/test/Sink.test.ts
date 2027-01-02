@@ -7,12 +7,33 @@ import {
   deepStrictEqual,
   strictEqual
 } from "@effect/vitest/utils"
-import { Array, Cause, Deferred, Duration, Effect, Fiber, Option, Ref, Result, Sink, Stream } from "effect"
+import {
+  Array,
+  Cause,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Option,
+  PubSub,
+  Queue,
+  Ref,
+  Result,
+  Sink,
+  Stream
+} from "effect"
 import { constTrue, pipe } from "effect/Function"
 import { TestClock } from "effect/testing"
 
 describe("Sink", () => {
   describe("constructors", () => {
+    it.effect("make uses the pipeline success value as the sink result", () =>
+      Effect.gen(function*() {
+        const sink = Sink.make<number>()(Stream.runSum)
+        const exit = yield* Effect.exit(Stream.run(Stream.make(1, 2, 3), sink))
+        assertExitSuccess(exit, 6)
+      }))
+
     it.effect("fromWritableStream - aborts instead of closing on upstream failure", () =>
       Effect.gen(function*() {
         const error = new Error("upstream failed")
@@ -38,6 +59,34 @@ describe("Sink", () => {
         assertExitFailure(exit, Cause.fail(error))
         strictEqual(closes, 0)
         deepStrictEqual(Cause.squash(abortReason as Cause.Cause<Error>), error)
+      }))
+
+    it.effect("fromWritableStream - pipeThrough aborts with the upstream failure", () =>
+      Effect.gen(function*() {
+        const error = new Error("upstream failed")
+        let abortReason: unknown = undefined
+        let closes = 0
+        const writable = new WritableStream<number>({
+          close() {
+            closes++
+          },
+          abort(reason) {
+            abortReason = reason
+          }
+        })
+        const exit = yield* Stream.make(1).pipe(
+          Stream.concat(Stream.fail(error)),
+          Stream.pipeThrough(Sink.fromWritableStream({
+            evaluate: () => writable,
+            onError: (cause) => cause
+          })),
+          Stream.runDrain,
+          Effect.exit
+        )
+
+        assertExitFailure(exit, Cause.fail(error))
+        strictEqual(closes, 0)
+        deepStrictEqual(abortReason, Cause.fail(error))
       }))
 
     it.effect("fromWritableStream - aborts instead of closing on interruption", () =>
@@ -69,6 +118,97 @@ describe("Sink", () => {
 
         strictEqual(closes, 0)
         strictEqual(abortReason === undefined, false)
+      }))
+
+    it.effect("fromWritableStream - fails when the destination errors during an upstream read", () =>
+      Effect.gen(function*() {
+        const error = new Error("destination failed")
+        const pending = yield* Deferred.make<void>()
+        let controller!: WritableStreamDefaultController
+        let cancels = 0
+        const readable = new ReadableStream<string>({
+          pull() {
+            Deferred.doneUnsafe(pending, Effect.void)
+          },
+          cancel() {
+            cancels++
+          }
+        }, { highWaterMark: 0 })
+        const writable = new WritableStream<string>({
+          start(c) {
+            controller = c
+          }
+        })
+        const fiber = yield* Stream.fromReadableStream({ evaluate: () => readable, onError: (cause) => cause }).pipe(
+          Stream.run(Sink.fromWritableStream({ evaluate: () => writable, onError: (cause) => ({ cause }) })),
+          Effect.forkChild
+        )
+
+        yield* Deferred.await(pending)
+        controller.error(error)
+        const exit = yield* Fiber.await(fiber)
+
+        assertExitFailure(exit, Cause.fail({ cause: error }))
+        strictEqual(cancels, 1)
+        strictEqual(readable.locked, false)
+        strictEqual(writable.locked, false)
+      }))
+
+    it.effect("fromQueue - stops pulling when the queue is closed", () =>
+      Effect.gen(function*() {
+        const queue = yield* Queue.unbounded<number, Cause.Done>()
+        let pulled = 0
+        let finalized = false
+        yield* Stream.make(1, 2, 3).pipe(
+          Stream.rechunk(1),
+          Stream.tap((n) => {
+            pulled++
+            return n === 1 ? Queue.shutdown(queue) : Effect.void
+          }),
+          Stream.ensuring(Effect.sync(() => {
+            finalized = true
+          })),
+          Stream.run(Sink.fromQueue(queue))
+        )
+        strictEqual(pulled, 1)
+        strictEqual(finalized, true)
+      }))
+
+    it.effect("fromQueue - keeps pulling when a dropping queue is full", () =>
+      Effect.gen(function*() {
+        const queue = yield* Queue.dropping<number, Cause.Done>(1)
+        let pulled = 0
+        yield* Stream.range(1, 3).pipe(
+          Stream.rechunk(1),
+          Stream.tap(() =>
+            Effect.sync(() => {
+              pulled++
+            })
+          ),
+          Stream.run(Sink.fromQueue(queue))
+        )
+        strictEqual(pulled, 3)
+        deepStrictEqual(yield* Queue.collect(queue), [1])
+      }))
+
+    it.effect("fromPubSub - stops pulling when the PubSub is closed", () =>
+      Effect.gen(function*() {
+        const pubsub = yield* PubSub.unbounded<number>()
+        let pulled = 0
+        let finalized = false
+        yield* Stream.make(1, 2, 3).pipe(
+          Stream.rechunk(1),
+          Stream.tap((n) => {
+            pulled++
+            return n === 1 ? PubSub.shutdown(pubsub) : Effect.void
+          }),
+          Stream.ensuring(Effect.sync(() => {
+            finalized = true
+          })),
+          Stream.run(Sink.fromPubSub(pubsub))
+        )
+        strictEqual(pulled, 1)
+        strictEqual(finalized, true)
       }))
   })
 
@@ -197,7 +337,23 @@ describe("Sink", () => {
       }))
   })
 
+  describe("collect", () => {
+    it.effect("collects a large input chunk", () =>
+      Effect.gen(function*() {
+        const values = Array.makeBy(200000, (i) => i)
+        const result = yield* Stream.fromArray(values).pipe(Stream.run(Sink.collect<number>()))
+        deepStrictEqual(result, values)
+      }))
+  })
+
   describe("take", () => {
+    it.effect("collects a large input chunk", () =>
+      Effect.gen(function*() {
+        const values = Array.makeBy(200000, (i) => i)
+        const result = yield* Stream.fromArray(values).pipe(Stream.run(Sink.take<number>(values.length)))
+        deepStrictEqual(result, values)
+      }))
+
     it.effect("normalizes the element count", () =>
       Effect.gen(function*() {
         const results = yield* Effect.all([
@@ -296,6 +452,40 @@ describe("Sink", () => {
       }))
   })
 
+  describe("takeUntil", () => {
+    it.effect("takeUntil preserves leftovers and stops at the match", () =>
+      Effect.gen(function*() {
+        const result = yield* Stream.make(1, 2, 3, 4).pipe(
+          Stream.concat(Stream.fail("pulled past the match")),
+          Stream.transduce(Sink.takeUntil((n) => n % 2 === 0)),
+          Stream.take(2),
+          Stream.runCollect
+        )
+        deepStrictEqual(result, [[1, 2], [3, 4]])
+      }))
+
+    it.effect("takeUntilEffect preserves leftovers and stops at the match", () =>
+      Effect.gen(function*() {
+        for (const chunkSize of [1, 4]) {
+          const inputs: Array<number> = []
+          const result = yield* Stream.make(1, 2, 3, 4).pipe(
+            Stream.rechunk(chunkSize),
+            Stream.concat(Stream.fail("pulled past the match")),
+            Stream.transduce(Sink.takeUntilEffect((n) =>
+              Effect.sync(() => {
+                inputs.push(n)
+                return n % 2 === 0
+              })
+            )),
+            Stream.take(2),
+            Stream.runCollect
+          )
+          deepStrictEqual(result, [[1, 2], [3, 4]])
+          deepStrictEqual(inputs, [1, 2, 3, 4])
+        }
+      }))
+  })
+
   describe("withDuration", () => {
     it.effect("uses monotonic time when wall time moves backward", () =>
       Effect.gen(function*() {
@@ -366,4 +556,14 @@ describe("Sink", () => {
         )
       }))
   })
+
+  it.effect("catchCause does not catch the defect of an upstream finalizer", () =>
+    Effect.gen(function*() {
+      const exit = yield* Stream.make(1).pipe(
+        Stream.ensuring(Effect.die("finalizer")),
+        Stream.run(Sink.drain.pipe(Sink.catchCause(() => Effect.void))),
+        Effect.exit
+      )
+      assertExitFailure(exit, Cause.die("finalizer"))
+    }))
 })

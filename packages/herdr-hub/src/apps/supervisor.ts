@@ -32,7 +32,6 @@ import { verifyPrivatePathIdentity } from "@knpkv/herdr-fleet/sqlite"
 import { type AppId, AppManifest, appPaths, type AppUnavailableReason, hubHeaders, InstalledApp } from "@knpkv/hub-app"
 import {
   Clock,
-  Crypto,
   Effect,
   Fiber,
   FiberMap,
@@ -49,6 +48,7 @@ import {
   SynchronizedRef
 } from "effect"
 import type { Cause } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { Base64Url, Hex } from "effect/encoding"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { posix, win32 } from "node:path"
@@ -167,8 +167,8 @@ const windowsPlace = (user: string): EndpointPlace => ({
   user: user.toLowerCase().replace(/[^a-z0-9]/gu, "").slice(0, 8)
 })
 
-const randomHex = (cryptoService: Crypto.Crypto, bytes: number) =>
-  Effect.map(cryptoService.randomBytes(bytes), Hex.encode)
+const randomHex = (secureRandom: SecureRandom.SecureRandom["Service"], bytes: number) =>
+  Effect.map(secureRandom.randomBytes(bytes), Hex.encode)
 
 /**
  * One directory the hub relies on: a real directory (not a link), owned by `uid`, with no group or other bits.
@@ -252,7 +252,7 @@ export const makeSupervisor = Effect.fn("AppSupervisor.make")(function*(options:
   const timing = options.timing ?? defaultTiming
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const windows = options.runtimeDirectory === null
 
@@ -300,11 +300,11 @@ export const makeSupervisor = Effect.fn("AppSupervisor.make")(function*(options:
     node: string,
     endpointPlace: EndpointPlace
   ) {
-    const nonce = yield* randomHex(cryptoService, 16)
+    const nonce = yield* randomHex(secureRandom, 16)
     const endpoint = endpointFor(endpointPlace, entry.id, nonce)
     const token = yield* options.tokens.issue(entry.id, nonce)
     yield* Effect.addFinalizer(() => options.tokens.revoke(entry.id, nonce))
-    const secretBytes = yield* cryptoService.randomBytes(32)
+    const secretBytes = yield* secureRandom.randomBytes(32)
     const secret = Redacted.make(Base64Url.encode(secretBytes))
     const handshake = `${
       JSON.stringify({

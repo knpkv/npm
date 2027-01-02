@@ -218,8 +218,11 @@ export const statsSyncAtom = ApiClient.mutation("stats", "sync")
 // FTS search
 export const searchPrsAtom = ApiClient.mutation("prs", "search")
 
-/** The request of one single-pull-request refresh. */
-export type RefreshSinglePrRequest = Parameters<HttpApiClient.ForApi<typeof CodeCommitApi>["prs"]["refreshSingle"]>[0]
+/** The request of one single-pull-request refresh; it always answers with the decoded body. */
+export type RefreshSinglePrRequest = Omit<
+  Parameters<HttpApiClient.ForApi<typeof CodeCommitApi>["prs"]["refreshSingle"]>[0],
+  "responseMode"
+>
 
 /**
  * A function atom per key, on `runtime`. A function atom interrupts its own pending call when called

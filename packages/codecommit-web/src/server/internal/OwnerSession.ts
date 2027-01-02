@@ -10,7 +10,8 @@
  */
 import type { BrowserPairingError, CredentialCookieError } from "@knpkv/browser-pairing"
 import * as OwnerSession from "@knpkv/browser-pairing/owner-session"
-import { type Crypto, Effect, Layer, Redacted } from "effect"
+import { Effect, Layer, Redacted } from "effect"
+import type { SecureRandom } from "effect/crypto"
 import { ForbiddenApiError, OwnerSessionAuth, UnauthorizedApiError } from "../Api.js"
 
 /** Build the session for a server bound at `authorityOrigin`. Rotate it on every bind attempt. */
@@ -18,7 +19,7 @@ export const makeOwnerSession = Effect.fn("CodeCommitWeb.makeOwnerSession")(
   function*(authorityOrigin: string): Effect.fn.Return<
     OwnerSession.OwnerSessionService,
     OwnerSession.UnsafeLoopbackAddressError | BrowserPairingError | CredentialCookieError,
-    Crypto.Crypto
+    SecureRandom.SecureRandom
   > {
     return yield* OwnerSession.make({
       authorityOrigin,

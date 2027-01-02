@@ -3,7 +3,7 @@ valid:
   - |
     const id = yield* Random.nextUUIDv4
   - |
-    import * as Crypto from "effect/Crypto"
+    import * as SecureRandom from "effect/crypto/SecureRandom"
 invalid:
   - |
     const id = crypto.randomUUID()

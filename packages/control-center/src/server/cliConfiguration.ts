@@ -1,4 +1,5 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import { Base64Url, Hex } from "effect/encoding"
 import * as FileSystem from "effect/FileSystem"
@@ -164,7 +165,8 @@ const sameIdentity = (left: FileSystem.File.Info, right: FileSystem.File.Info): 
 
 interface MarkerPublication {
   readonly claimBasename: string
-  readonly cryptoService: Crypto.Crypto
+  readonly digestService: Digest.Digest["Service"]
+  readonly secureRandom: SecureRandom.SecureRandom["Service"]
   readonly dataRoot: string
   readonly fileSystem: FileSystem.FileSystem
   readonly markerPath: string
@@ -179,7 +181,8 @@ interface LegacyDataRootValidation {
 }
 
 interface ProcessOwnershipVerification {
-  readonly cryptoService: Crypto.Crypto
+  readonly digestService: Digest.Digest["Service"]
+  readonly secureRandom: SecureRandom.SecureRandom["Service"]
   readonly dataRoot: string
   readonly fileSystem: FileSystem.FileSystem
   readonly initialRootInfo: FileSystem.File.Info
@@ -187,7 +190,8 @@ interface ProcessOwnershipVerification {
 }
 
 interface FreshDataRootPublication {
-  readonly cryptoService: Crypto.Crypto
+  readonly digestService: Digest.Digest["Service"]
+  readonly secureRandom: SecureRandom.SecureRandom["Service"]
   readonly dataRoot: string
   readonly fileSystem: FileSystem.FileSystem
   readonly parent: string
@@ -431,7 +435,7 @@ const removeValidPendingMarkers = Effect.fn("ControlCenterCli.removeValidPending
 const verifyProcessOwnership = Effect.fn("ControlCenterCli.verifyProcessOwnership")(function*(
   request: ProcessOwnershipVerification
 ) {
-  const { cryptoService, dataRoot, fileSystem, initialRootInfo, path } = request
+  const { dataRoot, fileSystem, initialRootInfo, path, secureRandom } = request
   const isExpectedRoot = (info: FileSystem.File.Info): boolean =>
     info.type === "Directory" &&
     (info.mode & 0o777) === DATA_ROOT_DIRECTORY_MODE &&
@@ -459,7 +463,7 @@ const verifyProcessOwnership = Effect.fn("ControlCenterCli.verifyProcessOwnershi
         })
 
         yield* assertIdentity
-        const random = yield* mapConfigurationError(cryptoService.randomBytes(16))
+        const random = yield* mapConfigurationError(secureRandom.randomBytes(16))
         const probePath = path.join(dataRoot, `${DATA_ROOT_OWNER_PROBE_PREFIX}${Hex.encode(random)}`)
         const probe = yield* mapConfigurationError(
           fileSystem.open(probePath, { flag: "wx", mode: DATA_ROOT_MARKER_MODE })
@@ -618,7 +622,7 @@ const refuseLostDataRootClaim = Effect.fn("ControlCenterCli.refuseLostDataRootCl
 const resolveClaimedDataRoot = Effect.fn("ControlCenterCli.resolveClaimedDataRoot")(function*(
   request: FreshDataRootPublication
 ) {
-  const { cryptoService, dataRoot, fileSystem, parent, path } = request
+  const { dataRoot, digestService, fileSystem, parent, path, secureRandom } = request
   const canonicalRoot = yield* mapConfigurationError(fileSystem.realPath(dataRoot))
   if (canonicalRoot === dataRoot) return dataRoot
 
@@ -637,7 +641,8 @@ const resolveClaimedDataRoot = Effect.fn("ControlCenterCli.resolveClaimedDataRoo
   )
   if (marker._tag === "Legacy") return yield* configurationError()
   yield* verifyProcessOwnership({
-    cryptoService,
+    digestService,
+    secureRandom,
     dataRoot: stagingRoot.value,
     fileSystem,
     initialRootInfo: stagingInfo,
@@ -675,7 +680,7 @@ export const claimFreshControlCenterDataRoot = Effect.fn("claimFreshControlCente
 ): Effect.fn.Return<
   ControlCenterDataPaths,
   Failure | FreshDataRootClaimConflict | PersistenceConfigError,
-  Crypto.Crypto | FileSystem.FileSystem | Path.Path | Requirements
+  SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path | Requirements
 > {
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -742,8 +747,13 @@ export const resolvePreparedControlCenterDataRoot = Effect.fn(
 /** Create or verify a dedicated data root and return its canonical operational paths. */
 export const prepareControlCenterDataRoot = Effect.fn("prepareControlCenterDataRoot")(function*(
   dataPaths: ControlCenterDataPaths
-): Effect.fn.Return<ControlCenterDataPaths, PersistenceConfigError, Crypto.Crypto | FileSystem.FileSystem | Path.Path> {
-  const cryptoService = yield* Crypto.Crypto
+): Effect.fn.Return<
+  ControlCenterDataPaths,
+  PersistenceConfigError,
+  Digest.Digest | SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path
+> {
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const parent = path.dirname(dataPaths.dataRoot)
@@ -760,7 +770,8 @@ export const prepareControlCenterDataRoot = Effect.fn("prepareControlCenterDataR
       requestedClaimBasename: claimBasename
     })
     yield* publishFreshDataRoot({
-      cryptoService,
+      digestService,
+      secureRandom,
       dataRoot: dataPaths.dataRoot,
       fileSystem,
       parent,
@@ -769,7 +780,8 @@ export const prepareControlCenterDataRoot = Effect.fn("prepareControlCenterDataR
   }
 
   const operationalRoot = yield* resolveClaimedDataRoot({
-    cryptoService,
+    digestService,
+    secureRandom,
     dataRoot: dataPaths.dataRoot,
     fileSystem,
     parent,
@@ -794,7 +806,8 @@ export const prepareControlCenterDataRoot = Effect.fn("prepareControlCenterDataR
     ).pipe(Effect.map(Option.some))
     : Option.none<DataRootMarker>()
   yield* verifyProcessOwnership({
-    cryptoService,
+    digestService,
+    secureRandom,
     dataRoot: operationalPaths.dataRoot,
     fileSystem,
     initialRootInfo: rootInfo,
@@ -814,7 +827,8 @@ export const prepareControlCenterDataRoot = Effect.fn("prepareControlCenterDataR
     )
     yield* publishMarker({
       claimBasename,
-      cryptoService,
+      digestService,
+      secureRandom,
       dataRoot: operationalPaths.dataRoot,
       fileSystem,
       markerPath,
@@ -834,7 +848,8 @@ export const prepareControlCenterDataRoot = Effect.fn("prepareControlCenterDataR
     if (existingMarker.value._tag === "Legacy") {
       yield* publishMarker({
         claimBasename,
-        cryptoService,
+        digestService,
+        secureRandom,
         dataRoot: operationalPaths.dataRoot,
         fileSystem,
         markerPath,

@@ -1,5 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import { Base64, Hex } from "effect/encoding"
 import * as HttpClient from "effect/http/HttpClient"
@@ -46,11 +46,11 @@ export class UnhandledProviderRequest extends Schema.TaggedError<UnhandledProvid
   }
 }
 
-const cryptoService = Effect.runSync(Crypto.Crypto.pipe(Effect.provide(NodeCrypto.layer)))
+const digestService = Effect.runSync(Digest.Digest.pipe(Effect.provide(NodeCrypto.layerDigest)))
 
 export const fingerprint = (credential: string): string =>
   Effect.runSync(
-    cryptoService.digest("SHA-256", new TextEncoder().encode(credential)).pipe(Effect.map(Hex.encode))
+    digestService.digest(Digest.sha256, new TextEncoder().encode(credential)).pipe(Effect.map(Hex.encode))
   )
 
 export const jiraCredential = (token: string): string => `Basic ${Base64.encode(`owner@example.com:${token}`)}`

@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { classifyAgentTask } from "@knpkv/herdr-fleet"
 import {
@@ -8,7 +8,7 @@ import {
   type WorkReviewState,
   WorkStore
 } from "@knpkv/herdr-work"
-import { Effect, FileSystem, Path, Schema } from "effect"
+import { Effect, FileSystem, Layer, Path, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { branchTaskFacts, decodeTaskBranchTarget, type TaskWorkObservation } from "../src/internal/agent-task-work.js"
 
@@ -110,7 +110,7 @@ describe("host-private Git branch identity", () => {
 })
 
 describe("lossy Work source health", () => {
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     it.effect("rejects retained PR facts behind an older Herdr failure until both sources recover", () =>
       Effect.gen(function*() {
         const fs = yield* FileSystem.FileSystem

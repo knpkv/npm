@@ -21,7 +21,8 @@
  *
  * @module
  */
-import { Clock, Context, Crypto, Deferred, Effect, Fiber, Layer, Redacted, Ref, Schema } from "effect"
+import { Clock, Context, Deferred, Effect, Fiber, Layer, Redacted, Ref, Schema } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { credentialValuesEqual, expiresAt, issueCsrfToken, issuePairingCode, issueSessionToken } from "./crypto.js"
 import type { BrowserPairingError } from "./crypto.js"
@@ -239,7 +240,7 @@ const makeService = (
   ownerToken: Redacted.Redacted<SessionToken>,
   sessionCookie: string,
   writes: WritePolicy,
-  cryptoService: Crypto.Crypto,
+  secureRandom: SecureRandom.SecureRandom["Service"],
   bootstrap: Ref.Ref<BootstrapCode | undefined>,
   attempts: Ref.Ref<AttemptState>
 ): OwnerSessionService => {
@@ -342,7 +343,10 @@ const makeService = (
     yield* Ref.set(bootstrap, { token, expiresAt: until, available: true })
     yield* Ref.set(attempts, { failedAttempts: 0, inFlight: 0 })
     return token
-  }).pipe(Effect.provideService(Crypto.Crypto, cryptoService), Effect.withSpan("OwnerSession.mintBootstrapCode"))
+  }).pipe(
+    Effect.provideService(SecureRandom.SecureRandom, secureRandom),
+    Effect.withSpan("OwnerSession.mintBootstrapCode")
+  )
 
   return {
     authorityOrigin: options.authorityOrigin,
@@ -368,7 +372,7 @@ const makeService = (
 export const make = Effect.fn("OwnerSession.make")(function*(options: OwnerSessionOptions) {
   const authorityOrigin = yield* requireLoopbackOrigin(options.authorityOrigin)
   const browserOrigin = yield* requireLoopbackOrigin(options.browserOrigin)
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const ownerToken = yield* issueSessionToken()
   const writes: WritePolicy = options.writes === "csrf"
     ? { _tag: "Csrf", token: yield* issueCsrfToken() }
@@ -391,7 +395,7 @@ export const make = Effect.fn("OwnerSession.make")(function*(options: OwnerSessi
     ownerToken,
     sessionCookie,
     writes,
-    cryptoService,
+    secureRandom,
     bootstrapCode,
     attempts
   ))

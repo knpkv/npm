@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Redacted, Result, Schema } from "effect"
@@ -47,7 +48,7 @@ describe("Control Center bootstrap", () => {
         _tag: "already-initialized",
         workspaceId: fixtureWorkspaceIds.alpha
       })
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("fails startup when the durable owner record is malformed", () =>
     Effect.gen(function*() {
@@ -78,5 +79,5 @@ describe("Control Center bootstrap", () => {
       if (Result.isFailure(result)) {
         assert.instanceOf(result.failure, PersistedRecordError)
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 })

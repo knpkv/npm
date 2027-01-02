@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "@knpkv/hub-app": "workspace:^",
-    "effect": "4.0.0"
+    "effect": "4.2.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.4",

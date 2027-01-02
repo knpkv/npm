@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -208,7 +209,7 @@ describe("governed action canonical digests", () => {
       assert.strictEqual(yield* digestGovernedActionPayload(permuted), firstDigest)
       assert.notStrictEqual(yield* digestGovernedActionPayload(changedOrder), firstDigest)
       assert.match(firstDigest, /^[0-9a-f]{64}$/u)
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("hashes transition commands for exact retry comparison", () =>
     Effect.gen(function*() {
@@ -236,7 +237,7 @@ describe("governed action canonical digests", () => {
       assert.isTrue(
         Result.isFailure(yield* Effect.result(verifyGovernedActionTransitionCommandDigest(changed, firstDigest)))
       )
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("verifies complete policy evaluations and rejects changed decisions", () =>
     Effect.gen(function*() {
@@ -255,7 +256,7 @@ describe("governed action canonical digests", () => {
           assert.strictEqual(rejected.failure.reason, "policy-evaluation-digest-mismatch")
         }
       }
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("canonicalizes complete authorizations and rejects changed authority", () =>
     Effect.gen(function*() {
@@ -298,7 +299,7 @@ describe("governed action canonical digests", () => {
           assert.strictEqual(rejected.failure.reason, "authorization-digest-mismatch")
         }
       }
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("verifies complete attempts and rejects changed dispatch intent", () =>
     Effect.gen(function*() {
@@ -317,7 +318,7 @@ describe("governed action canonical digests", () => {
           assert.strictEqual(rejected.failure.reason, "attempt-digest-mismatch")
         }
       }
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("constructs and verifies complete transitions against command and record digests", () =>
     Effect.gen(function*() {
@@ -390,7 +391,7 @@ describe("governed action canonical digests", () => {
           assert.strictEqual(recordRejected.failure.reason, "transition-digest-mismatch")
         }
       }
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("rejects noncanonical, duplicate, and oversized evidence sets before hashing", () =>
     Effect.gen(function*() {
@@ -408,7 +409,7 @@ describe("governed action canonical digests", () => {
       assert.isTrue(Result.isFailure(yield* Effect.result(digestGovernedActionEvidenceSet([evidence, evidence]))))
       assert.isTrue(Result.isFailure(yield* Effect.result(digestGovernedActionEvidenceSet(oversizedEvidence))))
       assert.isTrue(Result.isSuccess(yield* Effect.result(digestGovernedActionEvidenceSet([evidence, secondEvidence]))))
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("binds envelope identity to payload, revision, evidence, policy, and actor context", () =>
     Effect.gen(function*() {
@@ -475,7 +476,7 @@ describe("governed action canonical digests", () => {
         (yield* verifyGovernedActionEnvelope(governedEnvelope.envelope)).envelope,
         governedEnvelope.envelope
       )
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("rejects forged payload, evidence, and outer envelope digests", () =>
     Effect.gen(function*() {
@@ -509,5 +510,5 @@ describe("governed action canonical digests", () => {
       assert.isTrue(Result.isFailure(yield* Effect.result(makeGovernedActionEnvelope(changedPayload))))
       assert.isTrue(Result.isFailure(yield* Effect.result(makeGovernedActionEnvelope(changedEvidence))))
       assert.isTrue(Result.isFailure(yield* Effect.result(verifyGovernedActionEnvelope(changedOuterEnvelope))))
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 })

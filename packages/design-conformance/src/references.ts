@@ -1,4 +1,4 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Path from "effect/Path"
@@ -43,7 +43,7 @@ export const readVerifiedJson = Effect.fn("DesignConformance.readVerifiedJson")(
 export const loadReferences = Effect.fn("DesignConformance.loadReferences")(function*(directory: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const requested = path.resolve(directory)
   // Effect stat follows links; readLink inspects the root entry before canonicalization.
   yield* fs.readLink(requested).pipe(Effect.matchEffect({
@@ -87,7 +87,7 @@ export const loadReferences = Effect.fn("DesignConformance.loadReferences")(func
   const verified = new Map<string, Uint8Array>()
   for (const file of files) {
     const bytes = yield* fs.readFile(path.join(root, file))
-    const digest = yield* cryptoService.digest("SHA-256", bytes)
+    const digest = yield* digestService.digest(Digest.sha256, bytes)
     const hash = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")
     if (hash !== manifest.files[file]) return yield* new ReferenceFailure({ file, detail: "SHA256 mismatch" })
     verified.set(file, bytes)

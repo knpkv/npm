@@ -1,5 +1,5 @@
 /** Real authorized HTTP/WebSocket listener, with only inventory and terminal resources substituted. */
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { TerminalAgentNotFoundError, type TerminalConnector } from "@knpkv/herdr-connect"
 import {
   AgentInventory,
@@ -9,7 +9,7 @@ import {
   makeFleetService
 } from "@knpkv/herdr-fleet"
 import { test as base, type TestInfo } from "@playwright/test"
-import { Clock, Deferred, Effect, FileSystem, ManagedRuntime, Ref, Schema, Stream } from "effect"
+import { Clock, Deferred, Effect, FileSystem, Layer, ManagedRuntime, Ref, Schema, Stream } from "effect"
 import { playwrightPort } from "../../../../playwright-ports.js"
 import { startHttpServer } from "../../src/http.js"
 import { loadUiAssets } from "../../src/internal/ui-assets.js"
@@ -195,7 +195,7 @@ esac
 export const test = base.extend<{ hub: TerminalWalkHub }>({
   hub: async ({ browserName }, use, info) => {
     if (browserName !== "chromium") throw new TerminalWalkFixtureError({ reason: "walk requires Chromium" })
-    const runtime = ManagedRuntime.make(NodeServices.layer)
+    const runtime = ManagedRuntime.make(Layer.merge(NodeServices.layer, NodeCrypto.layer))
     try {
       await runtime.runPromise(Effect.scoped(serveWalk(info, use)))
     } finally {

@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node"
 import type { PlatformError } from "effect"
-import { Clock, Config, Console, Crypto, Effect, FileSystem, Option, Path, Redacted, Schema } from "effect"
+import { Clock, Config, Console, Effect, FileSystem, Layer, Option, Path, Redacted, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
+import { SecureRandom } from "effect/crypto"
 import { Base64Url } from "effect/encoding"
 import { HttpServer } from "effect/http"
 import { createServer } from "node:http"
@@ -58,6 +59,7 @@ const fileProblem = (error: PlatformError.PlatformError): string => {
       return "it already exists"
     case "BadArgument":
     case "Busy":
+    case "DirectoryNotEmpty":
     case "InvalidData":
     case "TimedOut":
     case "UnexpectedEof":
@@ -208,8 +210,8 @@ const demo = Command.make(
 
 /** `<prefix>` and 32 random bytes in base64url: the 43-character keys the monitor expects. */
 const key = Effect.fn("Monitor.key")(function*(prefix: string) {
-  const cryptoService = yield* Crypto.Crypto
-  const bytes = yield* cryptoService.randomBytes(32)
+  const secureRandom = yield* SecureRandom.SecureRandom
+  const bytes = yield* secureRandom.randomBytes(32)
   return `${prefix}${Base64Url.encode(bytes)}`
 })
 
@@ -266,7 +268,7 @@ Command.make("herdr-monitor").pipe(
   Command.run({ version: "0.0.0" }),
   // Executable entry point owns the platform services.
   // @effect-diagnostics-next-line strictEffectProvide:off
-  Effect.provide(NodeServices.layer),
+  Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   Effect.scoped,
   Effect.tapError((error) => {
     const line = describeFailure(error)

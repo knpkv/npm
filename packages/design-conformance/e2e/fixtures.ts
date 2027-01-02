@@ -1,5 +1,5 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as HttpRouter from "effect/http/HttpRouter"
@@ -77,7 +77,7 @@ export const testReferences = Effect.fn("BoundaryTest.references")(
   function*(html: string, assets: Readonly<Record<string, string>> = {}) {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const cryptography = yield* Crypto.Crypto
+    const digestService = yield* Digest.Digest
     const root = yield* fs.makeTempDirectoryScoped()
     const files: Record<string, string> = {}
     for (
@@ -88,7 +88,7 @@ export const testReferences = Effect.fn("BoundaryTest.references")(
       })
     ) {
       yield* fs.writeFileString(path.join(root, name), text)
-      const hash = yield* cryptography.digest("SHA-256", yield* fs.readFile(path.join(root, name)))
+      const hash = yield* digestService.digest(Digest.sha256, yield* fs.readFile(path.join(root, name)))
       files[name] = Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("")
     }
     yield* fs.writeFileString(path.join(root, "waivers.json"), "[]")

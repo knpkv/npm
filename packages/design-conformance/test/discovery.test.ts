@@ -1,7 +1,9 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { expect, layer } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Schema from "effect/Schema"
@@ -12,7 +14,7 @@ import { loadReferences } from "../src/references.js"
 import { Manifest } from "../src/schema.js"
 import { manifest } from "./models.js"
 
-layer(NodeServices.layer)("reference product discovery", (it) => {
+layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("reference product discovery", (it) => {
   it.effect(
     "discovery under inherited hook Git routing leaves the sentinel HEAD and index unchanged",
     () =>

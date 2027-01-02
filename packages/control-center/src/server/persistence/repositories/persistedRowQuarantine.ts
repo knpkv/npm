@@ -1,4 +1,4 @@
-import type * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import { Base64, Hex } from "effect/encoding"
 
@@ -27,7 +27,7 @@ export interface PersistedRowDiagnostic {
 
 /** Build row-level quarantine writes without retaining any malformed values. */
 export const makePersistedRowQuarantine = (
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   quarantine: QuarantineRepositoryService
 ) => {
   const digestRow = Effect.fn("PersistedRowQuarantine.digest")(function*<UnparsedInput>(row: UnparsedInput) {
@@ -40,9 +40,7 @@ export const makePersistedRowQuarantine = (
     ).pipe(
       Effect.mapError(() => new PersistenceOperationError({ operation: "quarantine.encode-row" }))
     )
-    const digest = yield* cryptoService.digest("SHA-256", bytes).pipe(
-      Effect.mapError(() => new PersistenceOperationError({ operation: "quarantine.digest-row" }))
-    )
+    const digest = yield* digestService.digest(Digest.sha256, bytes)
     return ContentBlobDigest.make(Hex.encode(digest))
   })
 

@@ -1,4 +1,4 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import { Base64, Hex } from "effect/encoding"
 import * as Schema from "effect/Schema"
@@ -76,13 +76,12 @@ const encodeBytes = (value: string) =>
   )
 
 export const makeReadinessCodec = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
 
   const digestJson = Effect.fn("ReadinessCodec.digestJson")(function*(value: string) {
     const bytes = yield* encodeBytes(value)
-    const digest = yield* cryptoService
-      .digest("SHA-256", bytes)
-      .pipe(Effect.mapError(() => new PersistenceOperationError({ operation: "readiness.digest-json" })))
+    const digest = yield* digestService
+      .digest(Digest.sha256, bytes)
     return ContentBlobDigest.make(Hex.encode(digest))
   })
 

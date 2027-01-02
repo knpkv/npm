@@ -1,5 +1,6 @@
 /** Reads trusted CI publications as data. Never imports a stack, runs Alchemy or touches provider state. */
-import { Clock, Config, Context, Crypto, DateTime, Effect, Layer, Option, Schema } from "effect"
+import { Clock, Config, Context, DateTime, Effect, Layer, Option, Schema } from "effect"
+import { Digest } from "effect/crypto"
 import type { PlanSource, PlanState, PublishedPlan } from "../plan.js"
 import { archiveLimit, archiveText } from "./plan/archive.js"
 import {
@@ -98,12 +99,12 @@ export const readerLayer = Layer.effect(
   PlanReader,
   Effect.gen(function*() {
     const github = yield* PlanGithub
-    const cryptoService = yield* Crypto.Crypto
+    const digestService = yield* Digest.Digest
     const read = Effect.fn("AlchemyConsole.readCiPlan")(
       function*(
         app: string,
         stage: string
-      ): Effect.fn.Return<PlanState, GithubFailure | PlanProvenanceInvalid, Crypto.Crypto> {
+      ): Effect.fn.Return<PlanState, GithubFailure | PlanProvenanceInvalid, Digest.Digest> {
         const stack = mappedStack(app, stage)
         if (stack === null) return { _tag: "NotConnected" }
         const now = yield* Clock.currentTimeMillis
@@ -241,7 +242,7 @@ export const readerLayer = Layer.effect(
         )
     )
     return PlanReader.of({
-      read: (app, stage) => read(app, stage).pipe(Effect.provideService(Crypto.Crypto, cryptoService))
+      read: (app, stage) => read(app, stage).pipe(Effect.provideService(Digest.Digest, digestService))
     })
   })
 )

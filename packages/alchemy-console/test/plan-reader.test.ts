@@ -1,7 +1,8 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, layer } from "@effect/vitest"
 import type { Schema } from "effect"
-import { Context, Crypto, DateTime, Deferred, Effect, Fiber, Layer, Ref } from "effect"
+import { Context, DateTime, Deferred, Effect, Fiber, Layer, Ref } from "effect"
+import { Digest } from "effect/crypto"
 import { TestClock } from "effect/testing"
 import {
   type Artifact,
@@ -43,7 +44,7 @@ class PlanReaderFixture
 {}
 const fixtureSourceLayer = Layer.effectContext(Effect.gen(function*() {
   const options = yield* Ref.make<FixtureOptions>({})
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const defaultBytes = zip(JSON.stringify(receipt()))
   const bytesFor = (current: FixtureOptions) => current.bytes ?? defaultBytes
   const withOptions = <A, E, R>(f: (current: FixtureOptions) => Effect.Effect<A, E, R>) =>
@@ -61,7 +62,7 @@ const fixtureSourceLayer = Layer.effectContext(Effect.gen(function*() {
         current.artifacts === undefined
           ? artifact(bytesFor(current)).pipe(
             Effect.map((row) => [row]),
-            Effect.provideService(Crypto.Crypto, cryptoService)
+            Effect.provideService(Digest.Digest, digestService)
           )
           : Effect.succeed(current.artifacts)
       ),
@@ -114,7 +115,10 @@ const fixtureSourceLayer = Layer.effectContext(Effect.gen(function*() {
     Context.add(PlanReaderFixture, { set: (current) => Ref.set(options, current) })
   )
 }))
-const fixtures = readerLayer.pipe(Layer.provideMerge(fixtureSourceLayer), Layer.provideMerge(NodeServices.layer))
+const fixtures = readerLayer.pipe(
+  Layer.provideMerge(fixtureSourceLayer),
+  Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
+)
 const read = Effect.fn("PlanReaderFixture.read")(function*(options: FixtureOptions = {}, app = "site", stage = "prod") {
   yield* TestClock.setTime(now)
   const fixture = yield* PlanReaderFixture

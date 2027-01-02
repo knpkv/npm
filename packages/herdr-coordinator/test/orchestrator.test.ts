@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { SqliteClient } from "@effect/sql-sqlite-node"
 import { describe, expect, it } from "@effect/vitest"
 import { AgentWorkerIdentity } from "@knpkv/herdr-fleet/model"
@@ -45,7 +45,7 @@ const fixtureDatabase = (path: string): DatabaseSync => {
   return database
 }
 
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 
 class LegacyWriterError extends Schema.TaggedError<LegacyWriterError>()(
   "LegacyWriterError",

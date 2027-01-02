@@ -4,10 +4,10 @@
  * listen, or stop answering. Timings are shortened; the backoff and crashloop rules are also checked as pure
  * functions with the real numbers.
  */
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { AppId, appPaths, hubHeaders, type InstalledApp } from "@knpkv/hub-app"
-import { Effect, FileSystem, Logger, Path, Random, Redacted, Schedule, Schema } from "effect"
+import { Effect, FileSystem, Layer, Logger, Path, Random, Redacted, Schedule, Schema } from "effect"
 import { spawn } from "node:child_process"
 import { Agent, request as httpRequest } from "node:http"
 import { tmpdir, userInfo } from "node:os"
@@ -216,7 +216,7 @@ describe("supervisor rules", () => {
 })
 
 describe("supervisor", () => {
-  it.layer(NodeServices.layer, { excludeTestServices: true })((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer), { excludeTestServices: true })((it) => {
     // An embedding that didn't hand the hub its Node starts no app. One journal line says so and what to do; it repeats
     // only when the set of apps it can't start changes, so the 30 s reload doesn't spam the journal.
     it.effect("warns once in the journal when listed apps can't start for want of a Node path", () =>

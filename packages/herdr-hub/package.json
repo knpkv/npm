@@ -88,11 +88,11 @@
     "test:browser": "pnpm --filter \"@knpkv/herdr-hub^...\" --sort run build && playwright test --config playwright.config.ts && pnpm run build && pnpm run test:browser:superapp"
   },
   "dependencies": {
-    "@distilled.cloud/aws": "1.0.0-rc.13",
-    "@effect/atom-react": "4.0.0",
-    "@effect/platform-browser": "4.0.0",
-    "@effect/platform-node": "4.0.0",
-    "@effect/platform-node-shared": "4.0.0",
+    "@distilled.cloud/aws": "1.0.0-rc.24",
+    "@effect/atom-react": "4.2.3",
+    "@effect/platform-browser": "4.2.3",
+    "@effect/platform-node": "4.2.3",
+    "@effect/platform-node-shared": "4.2.3",
     "@knpkv/agent-usage": "workspace:^",
     "@knpkv/alchemy-console": "workspace:^",
     "@knpkv/bounded-io": "workspace:^",
@@ -108,7 +108,7 @@
     "@knpkv/review": "workspace:^",
     "@knpkv/rly": "workspace:^",
     "@knpkv/sandbox-pool": "workspace:^",
-    "effect": "4.0.0",
+    "effect": "4.2.3",
     "web-push": "3.6.7",
     "ws": "8.23.0",
     "@knpkv/codecommit-web": "workspace:^",
@@ -116,7 +116,7 @@
     "@knpkv/herdr-usage": "workspace:^"
   },
   "devDependencies": {
-    "@effect/vitest": "4.0.0",
+    "@effect/vitest": "4.2.3",
     "@knpkv/ai-runtime": "workspace:^",
     "@playwright/test": "1.63.0",
     "@types/node": "^26.6.4",

@@ -1,7 +1,7 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { AppId } from "@knpkv/hub-app"
-import { Duration, Effect, FileSystem, PlatformError, Ref } from "effect"
+import { Duration, Effect, FileSystem, Layer, PlatformError, Ref } from "effect"
 import { tmpdir, userInfo } from "node:os"
 import process from "node:process"
 import { makeInstaller, sameMajor } from "../src/apps/installer.js"
@@ -133,7 +133,7 @@ describe("update range", () => {
 })
 
 describe("installer", () => {
-  it.layer(NodeServices.layer, { excludeTestServices: true })((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer), { excludeTestServices: true })((it) => {
     it.effect(
       "adds an app: installs, checks, probes, then commits it under its id and version",
       () =>

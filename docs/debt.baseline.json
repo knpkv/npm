@@ -2522,20 +2522,6 @@
       "reasoned": true
     },
     {
-      "package": "control-center-sql",
-      "kind": "effect-diagnostics",
-      "file": "packages/control-center-sql/scripts/test-packed-package.ts",
-      "text": "@effect-diagnostics-next-line strictEffectProvide:off",
-      "reasoned": true
-    },
-    {
-      "package": "control-center-sql",
-      "kind": "effect-diagnostics",
-      "file": "packages/control-center-sql/scripts/vendor-effect-qb.ts",
-      "text": "@effect-diagnostics-next-line strictEffectProvide:off",
-      "reasoned": true
-    },
-    {
       "package": "herdr-connect",
       "kind": "ast-grep",
       "file": "packages/herdr-connect/src/internal/terminal-release.ts",

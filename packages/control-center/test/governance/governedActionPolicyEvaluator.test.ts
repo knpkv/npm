@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -258,7 +259,7 @@ describe("governed action policy evaluator", () => {
           presentationOnlyDefinitions.map(({ binding }) => binding),
           confirmedDefinitions.map(({ binding }) => binding)
         )
-      }).pipe(Effect.provide(NodeServices.layer))
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 
   it.effect("reuses derived policy catalogs only for the same durable policy revision", () =>
@@ -293,7 +294,7 @@ describe("governed action policy evaluator", () => {
         changed.definitions[0]?.binding.policyDigest,
         first.definitions[0]?.binding.policyDigest
       )
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("enforces the durable pipeline retry attempt ceiling", () =>
     Effect.gen(function*() {
@@ -339,7 +340,7 @@ describe("governed action policy evaluator", () => {
         (yield* evaluator.evaluate(unrelatedInput)).decision,
         "allowed"
       )
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("binds approval actions to a policy granted to approvers and owners", () =>
     Effect.gen(function*() {
@@ -378,7 +379,7 @@ describe("governed action policy evaluator", () => {
         (yield* evaluator.evaluate({ ...input, envelope })).decision,
         "allowed"
       )
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("allows the exact immutable evidence set at a later trusted instant", () =>
     Effect.gen(function*() {
@@ -394,7 +395,7 @@ describe("governed action policy evaluator", () => {
         input.currentEvidence[0]?.evaluatedAt,
         input.envelope.evidence[0]?.evaluatedAt
       )
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("derives policy identity from canonical rules while excluding enablement", () =>
     Effect.gen(function*() {
@@ -438,7 +439,7 @@ describe("governed action policy evaluator", () => {
         (yield* makeGovernedActionPolicyEvaluator([forgedBinding]).pipe(Effect.flip))._tag,
         "GovernedActionPolicyCatalogInvalid"
       )
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("rejects ambiguous, missing, and changed current policy bindings", () =>
     Effect.gen(function*() {
@@ -465,7 +466,7 @@ describe("governed action policy evaluator", () => {
         (yield* changedEvaluator.evaluate(input).pipe(Effect.flip))._tag,
         "GovernedActionPolicyBindingUnavailable"
       )
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("denies a matching disabled policy, unusable evidence, or an agent actor", () =>
     Effect.gen(function*() {
@@ -556,7 +557,7 @@ describe("governed action policy evaluator", () => {
         (yield* evaluator.evaluate(yield* replaceEvidence(input, expiredEvidence))).decision,
         "denied"
       )
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("rejects each changed policy binding field independently", () =>
     Effect.gen(function*() {
@@ -576,5 +577,5 @@ describe("governed action policy evaluator", () => {
         }).pipe(Effect.flip)
         assert.strictEqual(failure._tag, "GovernedActionPolicyBindingUnavailable")
       }
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 })

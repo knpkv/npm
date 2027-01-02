@@ -1,6 +1,7 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
-import { Crypto, Deferred, Effect, Fiber, PlatformError, Ref } from "effect"
+import { Deferred, Effect, Exit, Fiber, Ref } from "effect"
+import { Digest } from "effect/crypto"
 import { TestClock } from "effect/testing"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -24,18 +25,18 @@ const target: WorkAdmissionTarget = {
   branch: "feat/guided-review-rly"
 }
 
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 
-const fixture = (configureCrypto?: (base: Crypto.Crypto) => Crypto.Crypto) =>
+const fixture = (configureDigest?: (base: Digest.Digest["Service"]) => Digest.Digest["Service"]) =>
   Effect.gen(function*() {
     yield* TestClock.setTime(1_000)
     const root = mkdtempSync(join(tmpdir(), "herdr-prospective-admission-"))
     yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(root, { recursive: true, force: true })))
     const path = join(root, "work.sqlite")
-    const baseCrypto = yield* Crypto.Crypto
-    const configuredCrypto = configureCrypto?.(baseCrypto) ?? baseCrypto
+    const baseDigest = yield* Digest.Digest
+    const digestService = configureDigest?.(baseDigest) ?? baseDigest
     const store = yield* Effect.acquireRelease(
-      WorkStore.open(path).pipe(Effect.provideService(Crypto.Crypto, configuredCrypto)),
+      WorkStore.open(path).pipe(Effect.provideService(Digest.Digest, digestService)),
       (opened) => Effect.sync(() => opened.close())
     )
     const work = yield* makeWorkService(store)
@@ -273,49 +274,34 @@ describe("prospective existing-owner admission", () => {
       expect((yield* store.list()).length).toBe(2)
     })))
 
-  it.effect("reports digest failure without issuing an absence token", () =>
+  it.effect("issues no absence token when its digest fails", () =>
     Effect.scoped(Effect.gen(function*() {
-      const { store, work } = yield* fixture((baseCrypto) => ({
-        ...baseCrypto,
-        digest: () =>
-          Effect.fail(PlatformError.systemError({
-            _tag: "Unknown",
-            module: "Crypto",
-            method: "digest",
-            description: "synthetic digest failure"
-          }))
+      const { store, work } = yield* fixture((baseDigest) => ({
+        ...baseDigest,
+        digest: () => Effect.die("synthetic digest failure")
       }))
-      expect(yield* Effect.result(work.admissionPreflight(target))).toMatchObject({
-        failure: { _tag: "WorkStoreError", operation: "admission.preflight.digest" }
-      })
+      expect(Exit.hasDies(yield* Effect.exit(work.admissionPreflight(target)))).toBe(true)
       expect(yield* store.list()).toEqual([])
     })))
 
-  it.effect("fails admission through the typed digest error without writing a goal", () =>
+  it.effect("writes no goal when the admission digest fails", () =>
     Effect.scoped(Effect.gen(function*() {
       const fail = yield* Ref.make(false)
-      const { store, work } = yield* fixture((baseCrypto) => ({
-        ...baseCrypto,
+      const { store, work } = yield* fixture((baseDigest) => ({
+        ...baseDigest,
         digest: (algorithm, data) =>
           Effect.gen(function*() {
             if (yield* Ref.get(fail)) {
-              return yield* PlatformError.systemError({
-                _tag: "Unknown",
-                module: "Crypto",
-                method: "digest",
-                description: "synthetic admission digest failure"
-              })
+              return yield* Effect.die("synthetic admission digest failure")
             }
-            return yield* baseCrypto.digest(algorithm, data)
+            return yield* baseDigest.digest(algorithm, data)
           })
       }))
       const preflight = yield* work.admissionPreflight(target)
       expect(preflight._tag).toBe("prospective")
       if (preflight._tag !== "prospective") return
       yield* Ref.set(fail, true)
-      expect(yield* Effect.result(work.admitExistingOwner(requestFor(preflight.absenceToken)))).toMatchObject({
-        failure: { _tag: "WorkStoreError", operation: "admission.digest" }
-      })
+      expect(Exit.hasDies(yield* Effect.exit(work.admitExistingOwner(requestFor(preflight.absenceToken))))).toBe(true)
       expect(yield* store.list()).toEqual([])
     })))
 
@@ -324,15 +310,15 @@ describe("prospective existing-owner admission", () => {
       const suspend = yield* Ref.make(false)
       const entered = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
-      const { store, work } = yield* fixture((baseCrypto) => ({
-        ...baseCrypto,
+      const { store, work } = yield* fixture((baseDigest) => ({
+        ...baseDigest,
         digest: (algorithm, data) =>
           Effect.gen(function*() {
             if (yield* Ref.get(suspend)) {
               yield* Deferred.succeed(entered, undefined)
               yield* Deferred.await(release)
             }
-            return yield* baseCrypto.digest(algorithm, data)
+            return yield* baseDigest.digest(algorithm, data)
           })
       }))
       const first = yield* work.admissionPreflight(target)
@@ -374,15 +360,15 @@ describe("prospective existing-owner admission", () => {
       const suspend = yield* Ref.make(false)
       const entered = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
-      const { store, work } = yield* fixture((baseCrypto) => ({
-        ...baseCrypto,
+      const { store, work } = yield* fixture((baseDigest) => ({
+        ...baseDigest,
         digest: (algorithm, data) =>
           Effect.gen(function*() {
             if (yield* Ref.get(suspend)) {
               yield* Deferred.succeed(entered, undefined)
               yield* Deferred.await(release)
             }
-            return yield* baseCrypto.digest(algorithm, data)
+            return yield* baseDigest.digest(algorithm, data)
           })
       }))
       const preflight = yield* work.admissionPreflight(target)

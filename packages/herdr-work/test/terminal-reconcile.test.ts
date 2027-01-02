@@ -1,6 +1,7 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
-import { Crypto, Deferred, Effect, Fiber, Ref, Result, Schema } from "effect"
+import { Deferred, Effect, Fiber, Ref, Result, Schema } from "effect"
+import { Digest } from "effect/crypto"
 import { Hex } from "effect/encoding"
 import { TestClock } from "effect/testing"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -22,18 +23,18 @@ import {
   WorkStore
 } from "../src/index.js"
 
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 
-const fixtureWith = (configureCrypto?: (base: Crypto.Crypto) => Crypto.Crypto) =>
+const fixtureWith = (configureDigest?: (base: Digest.Digest["Service"]) => Digest.Digest["Service"]) =>
   Effect.gen(function*() {
     yield* TestClock.setTime(100_000)
     const root = mkdtempSync(join(tmpdir(), "herdr-terminal-reconcile-"))
     yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(root, { recursive: true, force: true })))
-    const baseCrypto = yield* Crypto.Crypto
+    const baseDigest = yield* Digest.Digest
     const path = join(root, "work.sqlite")
     const store = yield* Effect.acquireRelease(
       WorkStore.open(path).pipe(
-        Effect.provideService(Crypto.Crypto, configureCrypto?.(baseCrypto) ?? baseCrypto)
+        Effect.provideService(Digest.Digest, configureDigest?.(baseDigest) ?? baseDigest)
       ),
       (opened) => Effect.sync(() => opened.close())
     )
@@ -43,20 +44,20 @@ const fixtureWith = (configureCrypto?: (base: Crypto.Crypto) => Crypto.Crypto) =
 
 const fixture = fixtureWith()
 
-/** Crypto that, while `suspend` is set, parks each digest until `release`, after signalling `entered`. */
+/** A digest that, while `suspend` is set, parks each digest until `release`, after signalling `entered`. */
 const suspendingFixture = Effect.gen(function*() {
   const suspend = yield* Ref.make(false)
   const entered = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
-  const opened = yield* fixtureWith((baseCrypto) => ({
-    ...baseCrypto,
+  const opened = yield* fixtureWith((baseDigest) => ({
+    ...baseDigest,
     digest: (algorithm, data) =>
       Effect.gen(function*() {
         if (yield* Ref.get(suspend)) {
           yield* Deferred.succeed(entered, undefined)
           yield* Deferred.await(release)
         }
-        return yield* baseCrypto.digest(algorithm, data)
+        return yield* baseDigest.digest(algorithm, data)
       })
   }))
   return { ...opened, entered, release, suspend }
@@ -137,7 +138,9 @@ describe("terminal reconcile", () => {
         occurredAt: 5_000,
         summary: "Observed by the reconciler: https://github.com/knpkv/npm/pull/7 merged"
       })
-      expect(outcome?._tag === "applied" && outcome.eventId.startsWith("reconciler.")).toBe(true)
+      expect(outcome?._tag === "applied" ? outcome.eventId : null).toBe(
+        "reconciler.75b3f1302fe5f535afeb14abdddd63ee828e52102e5a0c6d2f4bff4415c921d7"
+      )
       const history = yield* store.list()
       expect(yield* reconcileConfirmed(store, work)).toEqual([])
       expect(yield* store.list()).toEqual(history)
@@ -678,9 +681,9 @@ describe("terminal reconcile", () => {
       yield* work.observe([{ observation: pullRequest({ closedAt: 5_000, state: "merged" }), observedAt: 6_000 }])
       const fact = (yield* store.snapshotInput()).facts[0]
       if (fact === undefined) return expect.unreachable()
-      const digest = yield* Crypto.Crypto.pipe(
-        Effect.flatMap((service) =>
-          service.digest("SHA-256", new TextEncoder().encode(`${fact.observationId}\u0000goal-pr7`))
+      const digest = yield* Digest.Digest.pipe(
+        Effect.flatMap((digestService) =>
+          digestService.digest(Digest.sha256, new TextEncoder().encode(`${fact.observationId}\u0000goal-pr7`))
         ),
         provideNodeServices
       )

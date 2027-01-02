@@ -1,4 +1,5 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
@@ -52,7 +53,8 @@ const isRecoverable = (record: GovernedActionRecord): boolean =>
 /** Build atomic, expiring recovery claims over one transaction-owned aggregate snapshot. */
 export const makeGovernedActionExecutionRecoveryClaim = Effect.gen(function*() {
   const { sql } = yield* Database
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
 
   const claim = Effect.fn("GovernedActionExecutionRecoveryClaim.claim")(function*(
     record: GovernedActionRecord,
@@ -99,7 +101,8 @@ export const makeGovernedActionExecutionRecoveryClaim = Effect.gen(function*() {
     ) return null
 
     const issued = yield* issueGovernedActionRecoveryToken().pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
+      Effect.provideService(SecureRandom.SecureRandom, secureRandom),
       Effect.mapError(storeFailure)
     )
     const claimSequence = (latest?.claimSequence ?? 0) + 1

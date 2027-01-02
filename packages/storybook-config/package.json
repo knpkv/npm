@@ -14,7 +14,7 @@
   },
   "peerDependencies": {
     "@storybook/react-vite": "10.6.3",
-    "effect": "4.0.0",
+    "effect": "4.2.3",
     "react": "*",
     "storybook": "10.6.3",
     "vite": "*"
@@ -22,7 +22,7 @@
   "devDependencies": {
     "@storybook/react-vite": "10.6.3",
     "@types/react": "^19.3.0",
-    "effect": "4.0.0",
+    "effect": "4.2.3",
     "react": "^19.2.7",
     "storybook": "10.6.3",
     "vite": "^8.3.3"

@@ -51,9 +51,9 @@
     "docgen": "docgen"
   },
   "dependencies": {
-    "@effect/platform-bun": "4.0.0",
-    "@effect/platform-node": "4.0.0",
-    "@effect/platform-node-shared": "4.0.0",
+    "@effect/platform-bun": "4.2.3",
+    "@effect/platform-node": "4.2.3",
+    "@effect/platform-node-shared": "4.2.3",
     "@knpkv/ai-claude": "workspace:^",
     "@knpkv/ai-codex": "workspace:^",
     "@knpkv/browser-pairing": "workspace:^",
@@ -62,11 +62,11 @@
     "@knpkv/relay": "workspace:^",
     "@knpkv/review": "workspace:^",
     "diff": "9.0.0",
-    "effect": "4.0.0"
+    "effect": "4.2.3"
   },
   "devDependencies": {
-    "@effect/atom-react": "4.0.0",
-    "@effect/vitest": "4.0.0",
+    "@effect/atom-react": "4.2.3",
+    "@effect/vitest": "4.2.3",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/geist-mono": "^5.3.0",
     "@formkit/auto-animate": "^0.10.0",

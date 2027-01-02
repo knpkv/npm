@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import * as BrowserCrypto from "@effect/platform-browser/BrowserCrypto"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { type ReactElement, act } from "react"
@@ -557,7 +557,7 @@ describe("RelationshipRepairPanel", () => {
   })
 
   it("generates canonical browser review identifiers", () => {
-    const reviewId = Effect.runSync(makeRelationshipRepairReviewId.pipe(Effect.provide(BrowserCrypto.layer)))
+    const reviewId = Effect.runSync(makeRelationshipRepairReviewId.pipe(Effect.provide(SecureRandom.layerWebCrypto)))
     expect(Schema.is(RelationshipRepairReviewId)(reviewId)).toBe(true)
   })
 

@@ -25,8 +25,8 @@ const serve = async (options: { readonly jiraLoggedIn: boolean }) => {
     Layer.provide(fake.layer),
     Layer.provideMerge(Layer.succeed(OwnerSession.OwnerSession, secrets)),
     Layer.provide(Etag.layer),
-    Layer.provideMerge(NodeServices.layer),
-    Layer.provide(HttpPlatform.layer.pipe(Layer.provide(NodeServices.layer)))
+    Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+    Layer.provide(HttpPlatform.layer.pipe(Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer))))
   )
   return { secrets, web: HttpRouter.toWebHandler(app, { disableLogger: true }) }
 }

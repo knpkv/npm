@@ -1,7 +1,7 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import type { HostConfiguration } from "@knpkv/herdr-fleet"
-import { Deferred, Effect, Fiber, FileSystem, Path, Ref, Result, Schema } from "effect"
+import { Deferred, Effect, Fiber, FileSystem, Layer, Path, Ref, Result, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { DatabaseSync } from "node:sqlite"
 import { AgentActivityStore } from "../src/activity-store.js"
@@ -112,7 +112,7 @@ const close = (stores: Stores, agents: ReadonlyArray<ConnectAgent>, start = 0) =
   })
 
 describe("persisted agent hues", () => {
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     it.effect("returns the uncoloured directory before the peer deadline while hue chmod is held", () =>
       Effect.gen(function*() {
         const path = yield* pathFor

@@ -5,7 +5,8 @@
  * @module
  */
 import { hashCredential, issuePairingCode } from "@knpkv/browser-pairing"
-import { Clock, Context, Crypto, DateTime, Effect, Layer, Schema } from "effect"
+import { Clock, Context, DateTime, Effect, Layer, Schema } from "effect"
+import { Digest, SecureRandom } from "effect/crypto"
 import type { Actor } from "../../domain/actors.js"
 import type { WorkspaceId } from "../../domain/identifiers.js"
 import { AuthRepository } from "./AuthRepository.js"
@@ -20,20 +21,21 @@ export interface TerminalLoginIdentity {
 
 const makeTerminalLogin = Effect.fn("TerminalLogin.make")(function*(identity: TerminalLoginIdentity) {
   const repository = yield* AuthRepository
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const mint = Effect.gen(function*() {
     const createdAtMillis = yield* Clock.currentTimeMillis
     const createdAt = DateTime.makeUnsafe(createdAtMillis)
-    const pairingCodeId = yield* cryptoService.randomUUIDv7.pipe(
+    const pairingCodeId = yield* secureRandom.uuidV7().pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(PairingCodeId)),
       Effect.mapError(() => new AuthCryptoError())
     )
     const pairingCode = yield* issuePairingCode().pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(SecureRandom.SecureRandom, secureRandom),
       Effect.mapError(() => new AuthCryptoError())
     )
     const codeHash = yield* hashCredential(pairingCode).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError(() => new AuthCryptoError())
     )
     const summary = yield* repository.issue({

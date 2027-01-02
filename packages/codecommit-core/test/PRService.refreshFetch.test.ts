@@ -325,8 +325,9 @@ describe("fetchAndUpsertPRs", () => {
       "a rejected session the provider client does not know",
       listingFailure(
         new AwsErrors.UnknownAwsError({
-          errorTag: "InvalidClientTokenId",
-          errorData: undefined,
+          status: 400,
+          code: "InvalidClientTokenId",
+          body: undefined,
           message: "The security token included in the request is invalid."
         })
       ),
@@ -348,8 +349,9 @@ describe("fetchAndUpsertPRs", () => {
       "an unknown error code naming an unauthorized call",
       listingFailure(
         new AwsErrors.UnknownAwsError({
-          errorTag: "UnauthorizedOperation",
-          errorData: undefined,
+          status: 400,
+          code: "UnauthorizedOperation",
+          body: undefined,
           message: "UnauthorizedOperation"
         })
       ),
@@ -508,8 +510,9 @@ describe("fetchAndUpsertPRs", () => {
             ? new AwsErrors.AccessDeniedException({ message: "not authorized to perform codecommit:ListPullRequests" })
             : kind === "unknown-expired"
             ? new AwsErrors.UnknownAwsError({
-              errorTag: "ExpiredTokenException",
-              errorData: undefined,
+              status: 400,
+              code: "ExpiredTokenException",
+              body: undefined,
               message: "The security token is expired"
             })
             : kind === "opt-in"

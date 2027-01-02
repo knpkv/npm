@@ -1,4 +1,4 @@
-import type * as Crypto from "effect/Crypto"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -414,7 +414,7 @@ export const reconcileFakeReleaseProjection = Effect.fn(
 ): Effect.fn.Return<
   Release["id"] | null,
   ReleaseSynchronizationFailure,
-  Crypto.Crypto | DomainEventWakeups | Persistence
+  SecureRandom.SecureRandom | DomainEventWakeups | Persistence
 > {
   const boundInput = yield* bindProvider(input)
   return yield* reconcileProjection(boundInput, health, evaluatedAt, "cache")
@@ -428,7 +428,7 @@ export const recoverFakeReleaseProjection = Effect.fn(
 ): Effect.fn.Return<
   Release["id"] | null,
   ReleaseSynchronizationFailure,
-  Crypto.Crypto | DomainEventWakeups | Persistence
+  SecureRandom.SecureRandom | DomainEventWakeups | Persistence
 > {
   const persistence = yield* Persistence
   const runtime = yield* persistence.pluginRuntime.getRuntime(input.workspaceId, input.pluginConnectionId)
@@ -476,7 +476,7 @@ export const synchronizeFakeRelease = Effect.fn("ReleaseSynchronization.synchron
 ): Effect.fn.Return<
   ReleaseSynchronizationOutcome,
   ReleaseSynchronizationFailure,
-  Crypto.Crypto | DomainEventWakeups | Persistence | PluginConnection
+  SecureRandom.SecureRandom | DomainEventWakeups | Persistence | PluginConnection
 > {
   const persistence = yield* Persistence
   const connection = yield* PluginConnection
@@ -609,7 +609,7 @@ export const synchronizeFakeReleaseFromMap = Effect.fn(
 ): Effect.fn.Return<
   ReleaseSynchronizationOutcome,
   ReleaseSynchronizationFailure,
-  Crypto.Crypto | DomainEventWakeups | Persistence | PluginConnectionMap
+  SecureRandom.SecureRandom | DomainEventWakeups | Persistence | PluginConnectionMap
 > {
   yield* recoverFakeReleaseProjection(input)
   const persistence = yield* Persistence

@@ -1,4 +1,4 @@
-import * as Crypto from "effect/Crypto"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import { Base64Url, Hex } from "effect/encoding"
 import * as Exit from "effect/Exit"
@@ -189,7 +189,7 @@ const makeStagedDataRootWriter = Effect.fn("DataRootProtocol.makeStagedWriter")(
     Option.getOrUndefined(info.uid) === rootOwner &&
     Option.isSome(info.ino) &&
     Option.isSome(info.nlink) &&
-    info.nlink.value === 1
+    info.nlink.value === 1n
 
   if (rootOwner === undefined) return yield* protocolError("cleanup-uncertain")
 
@@ -491,13 +491,13 @@ export const publishDataRootMarker = Effect.fn("DataRootProtocol.publishMarker")
   claimBasename: string,
   targetBasename: string
 ) {
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const markerPath = path.join(dataRoot, DATA_ROOT_MARKER_NAME)
   const markerContent = boundDataRootMarkerContent(claimBasename, targetBasename)
   yield* Effect.scoped(Effect.uninterruptible(Effect.gen(function*() {
-    const random = yield* mapDataRootConfigurationError(cryptoService.randomBytes(16))
+    const random = yield* mapDataRootConfigurationError(secureRandom.randomBytes(16))
     const pendingMarker = `${markerPath}.pending-${Hex.encode(random)}`
     yield* Effect.addFinalizer(() =>
       fileSystem.remove(pendingMarker, { force: true }).pipe(
@@ -528,7 +528,7 @@ export const publishFreshDataRootClaim = Effect.fn("DataRootProtocol.publishFres
 ): Effect.fn.Return<
   ControlCenterDataPaths,
   DataRootProtocolError | Failure | FreshDataRootClaimConflict,
-  Crypto.Crypto | FileSystem.FileSystem | Path.Path | Requirements
+  SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path | Requirements
 > {
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path

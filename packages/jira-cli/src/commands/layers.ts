@@ -11,6 +11,7 @@
  *
  * @internal
  */
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { JiraApiClient, JiraApiConfig } from "@knpkv/jira-api-client"
@@ -81,7 +82,9 @@ const DummyJiraAuthLayer = Layer.succeed(
 )
 
 // Auth layer with HTTP client
-const AuthLive = JiraAuthLayer.pipe(Layer.provide(Layer.mergeAll(NodeHttpClient.layerUndici, NodeServices.layer)))
+const AuthLive = JiraAuthLayer.pipe(
+  Layer.provide(Layer.mergeAll(NodeHttpClient.layerUndici, NodeServices.layer, NodeCrypto.layer))
+)
 
 // Build Jira API config layer dynamically based on auth
 const JiraConfigLive = Layer.unwrap(
@@ -128,7 +131,7 @@ export const AppLayer = MarkdownWriterLayer.pipe(
   Layer.provideMerge(JiraClientLive),
   Layer.provideMerge(AuthLive),
   Layer.provideMerge(NodeHttpClient.layerUndici),
-  Layer.provideMerge(NodeServices.layer)
+  Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
 )
 
 /**
@@ -142,7 +145,7 @@ export const AuthOnlyLayer = DummyIssueServiceLayer.pipe(
   Layer.provideMerge(DummyVersionServiceLayer),
   Layer.provideMerge(AuthLive),
   Layer.provideMerge(NodeHttpClient.layerUndici),
-  Layer.provideMerge(NodeServices.layer)
+  Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
 )
 
 /**
@@ -155,7 +158,7 @@ export const MinimalLayer = DummyIssueServiceLayer.pipe(
   Layer.provideMerge(DummyMarkdownWriterLayer),
   Layer.provideMerge(DummyVersionServiceLayer),
   Layer.provideMerge(DummyJiraAuthLayer),
-  Layer.provideMerge(NodeServices.layer)
+  Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
 )
 
 /**

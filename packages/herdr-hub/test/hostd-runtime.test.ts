@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it, layer } from "@effect/vitest"
 import { resolveConnectWorkGoal } from "@knpkv/herdr-connect"
 import {
@@ -21,7 +21,8 @@ import {
   standaloneRefusedKinds
 } from "@knpkv/herdr-fleet"
 import { makeWorkService, type WorkGoalCheckpoint, type WorkService, WorkStore } from "@knpkv/herdr-work"
-import { Deferred, Effect, Exit, Option, Queue, Ref, Result, Schema, Stream } from "effect"
+import { Deferred, Effect, Exit, Layer, Option, Queue, Ref, Result, Schema, Stream } from "effect"
+import type { Digest, SecureRandom } from "effect/crypto"
 import { TestClock } from "effect/testing"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -108,7 +109,7 @@ const withRuntime = <A, E>(
   use: (
     orchestrator: OrchestratorService,
     work: WorkService
-  ) => Effect.Effect<A, E, NodeServices.NodeServices>
+  ) => Effect.Effect<A, E, NodeServices.NodeServices | Digest.Digest | SecureRandom.SecureRandom>
 ) =>
   Effect.scoped(
     Effect.gen(function*() {
@@ -128,7 +129,7 @@ const withRuntime = <A, E>(
     }).pipe(
       // The test owns the one Node service layer for both durable stores.
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer)
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))
     )
   )
 
@@ -636,12 +637,12 @@ describe("hostd runtime operations injection", () => {
         Effect.scoped,
         // The test owns the default operations' Node services.
         // @effect-diagnostics-next-line strictEffectProvide:off
-        Effect.provide(NodeServices.layer)
+        Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))
       )
     ))
 })
 
-layer(NodeServices.layer)("hostd standalone composition", (it) => {
+layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("hostd standalone composition", (it) => {
   // A standalone host's refusals belong to the host, not to whichever composer built the operations.
   it.effect("keeps a standalone host's refused kinds when a composer builds its own operations", () =>
     Effect.gen(function*() {

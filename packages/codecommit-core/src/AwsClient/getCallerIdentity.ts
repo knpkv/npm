@@ -4,6 +4,7 @@
 import * as sts from "@distilled.cloud/aws/sts"
 import { Effect, Schema } from "effect"
 import { type AccountParams, makeApiError, normalizeAuthor, withAwsContext } from "./internal.js"
+import { retryReads } from "./readRetry.js"
 
 export interface CallerIdentity {
   readonly username: string
@@ -28,4 +29,4 @@ const callGetCallerIdentity = (account: AccountParams) =>
   )
 
 export const getCallerIdentity = (account: AccountParams) =>
-  withAwsContext("getCallerIdentity", account, callGetCallerIdentity(account))
+  withAwsContext("getCallerIdentity", account, callGetCallerIdentity(account).pipe(retryReads))

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { type Page, test as base } from "@playwright/test"
 import * as Context from "effect/Context"
@@ -140,7 +141,7 @@ const allocateFixture = () =>
       }),
       fileSystem.remove(dataRoot, { force: true, recursive: true })
     )
-  }).pipe(Effect.provide(NodeServices.layer))
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]))
 
 class TrustedHttpsProxyFixtureError extends Schema.TaggedError<TrustedHttpsProxyFixtureError>()(
   "TrustedHttpsProxyFixtureError",
@@ -344,7 +345,9 @@ const seedFixture = (allocated: AllocatedFixture) =>
     )
   }).pipe(
     Effect.provide(
-      persistenceLayer(allocated.persistenceConfig).pipe(Layer.provideMerge(NodeServices.layer))
+      persistenceLayer(allocated.persistenceConfig).pipe(
+        Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
+      )
     ),
     Effect.scoped
   )
@@ -352,7 +355,7 @@ const seedFixture = (allocated: AllocatedFixture) =>
 const removeDataRoot = (dataRoot: string): Promise<void> =>
   Effect.runPromise(
     Effect.flatMap(FileSystem.FileSystem, (fileSystem) => fileSystem.remove(dataRoot, { force: true, recursive: true }))
-      .pipe(Effect.provide(NodeServices.layer))
+      .pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 
 const disposeAll = async (
@@ -436,7 +439,7 @@ export const startRealRuntimeFixture = async (
     // Before the server: its bind config names the proxy's origin, known once the proxy is listening.
     if (options.trustedHttpsProxy === true) {
       trustedHttpsProxy = await Effect.runPromise(
-        startTrustedHttpsProxy(allocated).pipe(Effect.provide(NodeServices.layer))
+        startTrustedHttpsProxy(allocated).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]))
       )
     }
     const origin = trustedHttpsProxy?.origin ?? allocated.upstreamOrigin
@@ -478,7 +481,7 @@ export const startRealRuntimeFixture = async (
         },
         releaseSynchronization: { input: SYNCHRONIZATION_INPUT, pluginConnections }
       }).pipe(
-        Layer.provideMerge(NodeServices.layer),
+        Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
         Layer.provideMerge(Logger.layer([applicationLogCapture]))
       )
     )
@@ -662,7 +665,7 @@ export const startRealRuntimeFixture = async (
             const outputPath = yield* controlCenterRuntimeBenchmarkOutputPath
             yield* writeControlCenterRuntimeBenchmarkReport(report, outputPath)
             return { outputPath, report }
-          }).pipe(Effect.provide(NodeServices.layer))
+          }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]))
         )
     }
   } catch (failure) {

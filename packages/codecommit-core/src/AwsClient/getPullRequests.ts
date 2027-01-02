@@ -39,6 +39,7 @@ import type {
 import * as codecommit from "@distilled.cloud/aws/codecommit"
 import * as DistilledCredentials from "@distilled.cloud/aws/Credentials"
 import * as DistilledRegion from "@distilled.cloud/aws/Region"
+import { Retry } from "@distilled.cloud/aws/Retry"
 import { Data, Effect, Option, Predicate, Schema, SchemaGetter, Stream } from "effect"
 import { HttpClient } from "effect/http"
 import { AwsClientConfig } from "../AwsClientConfig.js"
@@ -60,8 +61,10 @@ import {
   isThrottlingError,
   makeApiError,
   normalizeAuthor,
+  signingCredentials,
   throttleRetry
 } from "./internal.js"
+import { currentReadRetry } from "./readRetry.js"
 
 type AwsMethodEnv = AwsClientConfig | Credentials.Credentials | Region.Region | HttpClient.HttpClient
 type AwsStreamEnv = Credentials.Credentials | Region.Region | HttpClient.HttpClient
@@ -163,7 +166,7 @@ export const fetchApprovalEvaluation = (
 /** Provider tags that mean the caller may not evaluate approval rules. */
 const notPermittedTags = new Set(["AccessDeniedException", "AccessDenied", "NotAuthorized"])
 
-const tagOf = <Cause>(cause: Cause, key: "_tag" | "errorTag"): string =>
+const tagOf = <Cause>(cause: Cause, key: "_tag" | "code"): string =>
   Predicate.hasProperty(cause, key) && Predicate.isString(cause[key]) ? cause[key] : ""
 
 /** Why an evaluation failed, decided from the provider error's type, never its message text. */
@@ -171,7 +174,7 @@ export const approvalUnknownReasonOf = (error: ApprovalEvaluationError): Approva
   isThrottlingError(error.cause)
     ? ApprovalUnknownReason.cases.Throttled.make({})
     : notPermittedTags.has(tagOf(error.cause, "_tag")) ||
-        (tagOf(error.cause, "_tag") === "UnknownAwsError" && notPermittedTags.has(tagOf(error.cause, "errorTag")))
+        (tagOf(error.cause, "_tag") === "UnknownAwsError" && notPermittedTags.has(tagOf(error.cause, "code")))
     ? ApprovalUnknownReason.cases.NotPermitted.make({})
     : ApprovalUnknownReason.cases.ProviderFailed.make({})
 
@@ -222,9 +225,9 @@ export interface ApprovalRuleData {
 export const buildApprovalRules = (
   rawRules: ReadonlyArray<
     {
-      approvalRuleName?: string
-      approvalRuleContent?: string
-      originApprovalRuleTemplate?: { approvalRuleTemplateName?: string }
+      approvalRuleName?: string | undefined
+      approvalRuleContent?: string | undefined
+      originApprovalRuleTemplate?: { approvalRuleTemplateName?: string | undefined } | undefined
     }
   >,
   satisfiedNames: Set<string>
@@ -336,7 +339,7 @@ export const approverFields = (
  */
 export const fetchMergeStatus = (
   repoName: string,
-  target?: { destinationCommit?: string; sourceCommit?: string }
+  target?: { destinationCommit?: string | undefined; sourceCommit?: string | undefined }
 ) => {
   if (target === undefined) return Effect.succeed(true)
   return throttleRetry(
@@ -497,6 +500,7 @@ export const getPullRequests = (
     const config = yield* AwsClientConfig
     const httpClient = yield* HttpClient.HttpClient
     const credentials = yield* acquireCredentials(account.profile, account.region)
+    const retryPolicy = yield* currentReadRetry
     const status = options?.status ?? "OPEN"
 
     // Cache repo account IDs (one getRepository call per repo, not per PR)
@@ -533,9 +537,13 @@ export const getPullRequests = (
     )
 
     return stream.pipe(
-      Stream.provide(DistilledCredentials.fromCredentials(credentials, account.region)),
+      Stream.provideService(
+        DistilledCredentials.Credentials,
+        Effect.succeed(signingCredentials(credentials, account.region))
+      ),
       Stream.provideService(HttpClient.HttpClient, httpClient),
       Stream.provideService(DistilledRegion.Region, Effect.succeed(account.region)),
+      Stream.provideService(Retry, retryPolicy),
       Stream.timeout(config.streamTimeout)
     )
   })

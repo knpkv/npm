@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, it } from "@effect/vitest"
 import { BrowserOpener } from "@knpkv/browser-pairing/launch"
 import { type ConnectPostBody, ConnectPostRequest, UnboundAgent } from "@knpkv/herdr-connect"
@@ -27,6 +27,7 @@ const invalidTextCases = [
 
 const postLayer = Layer.mergeAll(
   NodeServices.layer,
+  NodeCrypto.layer,
   ownerPaths(),
   Layer.succeed(BrowserOpener, BrowserOpener.of({ open: () => Effect.die("Post/help must not open a browser") })),
   Layer.succeed(

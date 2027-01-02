@@ -1,4 +1,5 @@
 import { NodeHttpServer } from "@effect/platform-node"
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { Duration, Effect, Fiber, Layer, Result, Schema } from "effect"
@@ -72,7 +73,8 @@ const webHandlerLayer = Layer.mergeAll(
     limitPolicyLayer,
     requestRateLimiterLayer,
     NodeHttpServer.layerHttpServices,
-    NodeServices.layer
+    NodeServices.layer,
+    NodeCrypto.layer
   ])
 )
 
@@ -96,7 +98,8 @@ describe("API request boundary", () => {
         limitPolicyLayer,
         requestRateLimiterLayer,
         NodeHttpServer.layerHttpServices,
-        NodeServices.layer
+        NodeServices.layer,
+        NodeCrypto.layer
       ])
     )
     const webHandler = HttpRouter.toWebHandler(layer, { disableLogger: true })
@@ -123,7 +126,8 @@ describe("API request boundary", () => {
       RequestLimitPolicy.defaultLayer,
       requestRateLimiterLayer,
       NodeHttpServer.layerHttpServices,
-      NodeServices.layer
+      NodeServices.layer,
+      NodeCrypto.layer
     ]))
     const webHandler = HttpRouter.toWebHandler(layer, { disableLogger: true })
     try {

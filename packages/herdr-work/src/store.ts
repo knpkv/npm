@@ -1,6 +1,7 @@
 import { agentConnectTarget, workAbandonActivitySummary, workReassignActivitySummary } from "@knpkv/herdr-fleet"
 import { openPrivateSqlite, type PrivateDatabaseError, type PrivateSqlite } from "@knpkv/herdr-fleet/sqlite"
-import { Clock, Crypto, Effect, Equal, Option, Predicate, Result, Schema } from "effect"
+import { Clock, Effect, Equal, Option, Predicate, Result, Schema } from "effect"
+import { Digest } from "effect/crypto"
 import { Hex } from "effect/encoding"
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite"
 import { makeWorkAgentBinding } from "./agent-binding.js"
@@ -2298,19 +2299,19 @@ const sameAdmission = (
 
 export class WorkStore implements WorkStoreService {
   readonly #database: DatabaseSync
-  readonly #cryptoService: Crypto.Crypto
+  readonly #digestService: Digest.Digest["Service"]
   readonly #secureFiles: Effect.Effect<void, WorkStoreError>
   readonly path: string
 
-  private constructor(path: string, opened: PrivateSqlite, cryptoService: Crypto.Crypto) {
+  private constructor(path: string, opened: PrivateSqlite, digestService: Digest.Digest["Service"]) {
     this.path = path
     this.#database = opened.database
     this.#secureFiles = opened.secureFiles.pipe(Effect.mapError(fromPrivateDatabaseError))
-    this.#cryptoService = cryptoService
+    this.#digestService = digestService
   }
 
   static readonly open = Effect.fn("WorkStore.open")(function*(path: string) {
-    const cryptoService = yield* Crypto.Crypto
+    const digestService = yield* Digest.Digest
     const opened = yield* openPrivateSqlite(path, {
       busyTimeoutMillis: workStoreBusyTimeoutMillis,
       initialize: (database) => {
@@ -2528,7 +2529,7 @@ export class WorkStore implements WorkStoreService {
         }
       }
     }).pipe(Effect.mapError(fromPrivateDatabaseError))
-    return new WorkStore(path, opened, cryptoService)
+    return new WorkStore(path, opened, digestService)
   })
 
   readonly recoveryPreflight = Effect.fn("WorkStore.recoveryPreflight")(function*(
@@ -2543,9 +2544,10 @@ export class WorkStore implements WorkStoreService {
       catch: storeError("recovery.preflight.read")
     })
     if (state._tag !== "recoverable") return state
-    const historyToken = yield* this.#cryptoService
-      .digest("SHA-256", utf8.encode(state.snapshot))
-      .pipe(Effect.mapError(storeError("recovery.preflight.digest")), Effect.map(Hex.encode))
+    const historyToken = yield* this.#digestService
+      .digest(Digest.sha256, utf8.encode(state.snapshot)).pipe(
+        Effect.map(Hex.encode)
+      )
     const preflight: WorkRecoveryPreflightType = {
       _tag: "recoverable",
       target: decoded,
@@ -2569,9 +2571,10 @@ export class WorkStore implements WorkStoreService {
       catch: storeError("recovery.inspect")
     })
     const historyToken = observed._tag === "recoverable"
-      ? yield* this.#cryptoService
-        .digest("SHA-256", utf8.encode(observed.snapshot))
-        .pipe(Effect.mapError(storeError("recovery.digest")), Effect.map(Hex.encode))
+      ? yield* this.#digestService
+        .digest(Digest.sha256, utf8.encode(observed.snapshot)).pipe(
+          Effect.map(Hex.encode)
+        )
       : undefined
     const decision = yield* Effect.try({
       try: ():
@@ -3328,11 +3331,10 @@ export class WorkStore implements WorkStoreService {
       catch: storeError("admission.preflight.read")
     })
     if (state._tag !== "prospective") return state
-    const absenceToken = yield* this.#cryptoService.digest(
-      "SHA-256",
+    const absenceToken = yield* this.#digestService.digest(
+      Digest.sha256,
       new TextEncoder().encode(state.snapshot)
     ).pipe(
-      Effect.mapError(storeError("admission.preflight.digest")),
       Effect.map(Hex.encode)
     )
     const preflight: WorkAdmissionPreflightType = { _tag: "prospective", target: state.target, absenceToken }
@@ -3384,8 +3386,7 @@ export class WorkStore implements WorkStoreService {
       catch: storeError("admission.inspect")
     })
     const absenceToken = observed._tag === "prospective"
-      ? yield* this.#cryptoService.digest("SHA-256", new TextEncoder().encode(observed.snapshot)).pipe(
-        Effect.mapError(storeError("admission.digest")),
+      ? yield* this.#digestService.digest(Digest.sha256, new TextEncoder().encode(observed.snapshot)).pipe(
         Effect.map(Hex.encode)
       )
       : undefined
@@ -4268,11 +4269,10 @@ export class WorkStore implements WorkStoreService {
         reason: "malformed"
       })
     }
-    const digest = yield* this.#cryptoService.digest(
-      "SHA-256",
+    const digest = yield* this.#digestService.digest(
+      Digest.sha256,
       new TextEncoder().encode(transactionContent(decoded))
     ).pipe(
-      Effect.mapError(storeError("appendMany.digest")),
       Effect.map(Hex.encode)
     )
     const transactionRecord = JSON.stringify({ digest, version: "herdr.work.transaction.v3" })
@@ -5514,7 +5514,7 @@ export class WorkStore implements WorkStoreService {
     // A goal is stamped by the reconciler at most once, whatever its facts
     // look like later: a reopened goal stays the owner's.
     const stamped = new Map(source.reconcilerEvents.map(({ eventId, goalId }) => [goalId, eventId]))
-    const cryptoService = this.#cryptoService
+    const digestService = this.#digestService
     const now = yield* Clock.currentTimeMillis
     // A plan holds no transaction between steps: each check rolls back at once,
     // and later steps are checked against the checkpoints earlier ones planned.
@@ -5542,10 +5542,10 @@ export class WorkStore implements WorkStoreService {
         const goalId = candidate.head.goal.id
         const previous = stamped.get(goalId)
         if (previous !== undefined) return { _tag: "recorded", eventId: previous, goalId }
-        const digest = yield* cryptoService.digest(
-          "SHA-256",
+        const digest = yield* digestService.digest(
+          Digest.sha256,
           utf8.encode(`${candidate.fact.observationId}\u0000${goalId}`)
-        ).pipe(Effect.mapError(storeError("reconcile.digest")))
+        )
         const eventId = `${reconcilerEventPrefix}${Hex.encode(digest)}`
         const checkpoint = terminalCheckpoint(candidate, eventId, now)
         // A goal that cannot take its terminal checkpoint (an activity already
@@ -5618,7 +5618,7 @@ export class WorkStore implements WorkStoreService {
     const decoded = yield* Schema.decodeUnknownEffect(
       Schema.Array(WorkObservationEnvelope).check(Schema.isMaxLength(workObservedFactMaxRecords))
     )(envelopes).pipe(Effect.mapError(storeError("observe.decode")))
-    const cryptoService = this.#cryptoService
+    const digestService = this.#digestService
     // An observation from further ahead than clock skew allows would outrank
     // every real reading until wall time caught up, so it is skipped as stale.
     const clockNow = yield* Clock.currentTimeMillis
@@ -5655,7 +5655,7 @@ export class WorkStore implements WorkStoreService {
           })
             .observation
         )
-        const observationId = yield* cryptoService.digest("SHA-256", utf8.encode(record)).pipe(
+        const observationId = yield* digestService.digest(Digest.sha256, utf8.encode(record)).pipe(
           Effect.map(Hex.encode),
           Effect.flatMap(Schema.decodeUnknownEffect(WorkObservationId)),
           Effect.mapError(storeError("observe.digest"))

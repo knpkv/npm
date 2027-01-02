@@ -1,6 +1,6 @@
-import { NodeServices, NodeSocketServer } from "@effect/platform-node"
+import { NodeCrypto, NodeServices, NodeSocketServer } from "@effect/platform-node"
 import { expect, layer } from "@effect/vitest"
-import { Effect, FileSystem, Option, Path } from "effect"
+import { Effect, FileSystem, Layer, Option, Path } from "effect"
 import { controlSocket, requestLoginUrl } from "../src/server/ControlSocket.js"
 import { makeOwnerSession } from "../src/server/OwnerSession.js"
 
@@ -15,7 +15,7 @@ const setup = Effect.gen(function*() {
   return { fs, path, options, socketPath }
 })
 
-layer(NodeServices.layer)("control socket trust", (it) => {
+layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("control socket trust", (it) => {
   it.effect("distinguishes absence from unsafe ownership, permissions and symlinks", () =>
     Effect.gen(function*() {
       const { fs, options, path, socketPath } = yield* setup

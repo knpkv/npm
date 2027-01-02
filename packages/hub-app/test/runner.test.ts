@@ -1,5 +1,5 @@
 /** The app runner: its arguments, and the attached listener's caller, grant and shell services. */
-import { NodeHttpClient, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { BrowserOpener } from "@knpkv/browser-pairing/launch"
 import { Effect, FileSystem, Layer, Result, Schedule, Schema, Sink, Stdio, Stream } from "effect"
@@ -225,6 +225,7 @@ describe("standalone runner", () => {
   const printed: Array<string> = []
   const testLayer = Layer.mergeAll(
     NodeServices.layer,
+    NodeCrypto.layer,
     NodeHttpClient.layerNodeHttp,
     Layer.succeed(BrowserOpener, BrowserOpener.of({ open: () => Effect.void })),
     Stdio.layerTest({

@@ -25,6 +25,7 @@ import * as Effect from "effect/Effect"
 import * as HttpClient from "effect/http/HttpClient"
 import * as Layer from "effect/Layer"
 import * as Predicate from "effect/Predicate"
+import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 
@@ -292,12 +293,18 @@ export class CodePipelineReadProvider extends Context.Service<
 
 const AwsCredentialIdentity = Schema.Struct({
   accessKeyId: Schema.String.check(Schema.isNonEmpty()),
-  secretAccessKey: Schema.String.check(Schema.isNonEmpty()),
-  sessionToken: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty()))
+  secretAccessKey: Schema.RedactedFromValue(Schema.String.check(Schema.isNonEmpty())),
+  sessionToken: Schema.optionalKey(Schema.RedactedFromValue(Schema.String.check(Schema.isNonEmpty())))
 })
 
 /** Credentials acquired once and pinned across mutation identity verification and dispatch. @internal */
 export type CodePipelineCredentialIdentity = typeof AwsCredentialIdentity.Type
+
+const signingCredentialsLayer = (credentials: CodePipelineCredentialIdentity, region: string) =>
+  Layer.succeed(
+    DistilledCredentials.Credentials,
+    Effect.succeed(DistilledCredentials.fromAwsCredentialIdentity(credentials, region))
+  )
 
 /** Injectable credential acquisition boundary used by the live AWS provider. @internal */
 export interface CodePipelineCredentialResolverService {
@@ -465,7 +472,7 @@ const callProvider = Effect.fn("CodePipelineReadProvider.callProvider")(function
   return yield* effect.pipe(
     Effect.provide(
       Layer.mergeAll(
-        DistilledCredentials.fromCredentials(credentials, account.region),
+        signingCredentialsLayer(credentials, account.region),
         Layer.succeed(DistilledRegion.Region, Effect.succeed(account.region)),
         Layer.succeed(HttpClient.HttpClient, httpClient)
       )
@@ -525,7 +532,7 @@ export const callPinnedCodePipelineMutationProvider = Effect.fn(
     })
   )
   const runtimeLayer = Layer.mergeAll(
-    DistilledCredentials.fromCredentials(credentials, account.region),
+    signingCredentialsLayer(credentials, account.region),
     Layer.succeed(DistilledRegion.Region, Effect.succeed(account.region)),
     Layer.succeed(HttpClient.HttpClient, httpClient)
   )
@@ -610,8 +617,10 @@ export const CodePipelineReadProviderLive = Layer.effect(
           new CodePipelineClient({
             credentials: {
               accessKeyId: credentials.accessKeyId,
-              secretAccessKey: credentials.secretAccessKey,
-              ...(!(credentials.sessionToken === undefined) && { sessionToken: credentials.sessionToken })
+              secretAccessKey: Redacted.value(credentials.secretAccessKey),
+              ...(!(credentials.sessionToken === undefined) && {
+                sessionToken: Redacted.value(credentials.sessionToken)
+              })
             },
             region: request.account.region
           })

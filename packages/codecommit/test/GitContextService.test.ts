@@ -15,6 +15,7 @@ const handleWith = (stdoutText: string, exitCode = 0, stderrText = "") =>
   ChildProcessSpawner.makeHandle({
     all: Stream.empty,
     exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+    exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(exitCode) }),
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
     isRunning: Effect.succeed(false),

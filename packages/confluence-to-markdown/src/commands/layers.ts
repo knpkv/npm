@@ -1,6 +1,7 @@
 /**
  * Layer definitions for CLI commands.
  */
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import * as NodeTerminal from "@effect/platform-node/NodeTerminal"
@@ -184,7 +185,7 @@ export const AppLayer = SyncEngineLayer.pipe(
   Layer.provideMerge(ConfluenceConfigLayer()),
   Layer.provideMerge(AuthLive),
   Layer.provideMerge(NodeHttpClient.layerFetch),
-  Layer.provideMerge(NodeServices.layer)
+  Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
 )
 
 /**
@@ -199,7 +200,7 @@ export const AuthOnlyLayer = DummySyncEngineLayer.pipe(
   Layer.provideMerge(LocalFileSystemLayer),
   Layer.provideMerge(DummyConfigLayer),
   Layer.provideMerge(NodeHttpClient.layerFetch),
-  Layer.provideMerge(NodeServices.layer)
+  Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
 )
 
 /**
@@ -214,7 +215,7 @@ export const MinimalLayer = DummySyncEngineLayer.pipe(
   Layer.provideMerge(LocalFileSystemLayer),
   Layer.provideMerge(DummyConfigLayer),
   Layer.provideMerge(NodeTerminal.layer),
-  Layer.provideMerge(NodeServices.layer)
+  Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
 )
 
 /**
@@ -230,7 +231,7 @@ export const CloneLayer = DummySyncEngineLayer.pipe(
   Layer.provideMerge(DummyConfigLayer),
   Layer.provideMerge(NodeHttpClient.layerFetch),
   Layer.provideMerge(NodeTerminal.layer),
-  Layer.provideMerge(NodeServices.layer)
+  Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
 )
 
 /**
@@ -246,7 +247,7 @@ export const FetchLayer = DummySyncEngineLayer.pipe(
   Layer.provideMerge(DummyConfigLayer),
   Layer.provideMerge(NodeHttpClient.layerFetch),
   Layer.provideMerge(NodeTerminal.layer),
-  Layer.provideMerge(NodeServices.layer)
+  Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
 )
 
 /**

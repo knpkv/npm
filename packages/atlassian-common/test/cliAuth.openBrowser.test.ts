@@ -27,6 +27,7 @@ const launchers = (outcomes: Readonly<Record<string, number>>, attempts: Array<s
       return Effect.succeed(ChildProcessSpawner.makeHandle({
         all: Stream.empty,
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+        exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(exitCode) }),
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
         isRunning: Effect.succeed(false),

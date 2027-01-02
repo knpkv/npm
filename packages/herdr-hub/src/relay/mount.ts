@@ -20,18 +20,8 @@
  */
 import type * as Relay from "@knpkv/relay"
 import { RelayUnavailableError } from "@knpkv/relay/wire"
-import {
-  type Crypto,
-  Deferred,
-  Effect,
-  Exit,
-  FileSystem,
-  Option,
-  Path,
-  Predicate,
-  Scope,
-  SynchronizedRef
-} from "effect"
+import { Deferred, Effect, Exit, FileSystem, Option, Path, Predicate, Scope, SynchronizedRef } from "effect"
+import type { Digest, SecureRandom } from "effect/crypto"
 import type { ChildProcessSpawner } from "effect/process"
 
 /** The harness, or why it can't run on this host. */
@@ -73,7 +63,11 @@ const unavailable = (message: string, fix: string) => new RelayUnavailableError(
 export const makeRelayHubMount = Effect.fn("RelayHub.makeMount")(function*(options: RelayHubOptions) {
   const scope = yield* Scope.Scope
   const services = yield* Effect.context<
-    ChildProcessSpawner.ChildProcessSpawner | Crypto.Crypto | FileSystem.FileSystem | Path.Path
+    | ChildProcessSpawner.ChildProcessSpawner
+    | Digest.Digest
+    | SecureRandom.SecureRandom
+    | FileSystem.FileSystem
+    | Path.Path
   >()
   const latch = yield* SynchronizedRef.make(
     Option.none<Deferred.Deferred<Relay.RelayHarnessService, RelayUnavailableError>>()

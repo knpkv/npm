@@ -97,14 +97,14 @@
     "link": "npm link"
   },
   "peerDependencies": {
-    "effect": "4.0.0"
+    "effect": "4.2.3"
   },
   "dependencies": {
     "@atlaskit/adf-schema": "^57.6.21",
     "@atlaskit/editor-json-transformer": "^10.0.0",
     "@atlaskit/editor-markdown-transformer": "^6.3.1",
-    "@effect/platform-node": "4.0.0",
-    "@effect/platform-node-shared": "4.0.0",
+    "@effect/platform-node": "4.2.3",
+    "@effect/platform-node-shared": "4.2.3",
     "@knpkv/agent-skills": "workspace:^",
     "@knpkv/atlassian-common": "workspace:*",
     "@knpkv/confluence-api-client": "workspace:^",
@@ -113,10 +113,10 @@
     "js-yaml": "5.4.2"
   },
   "devDependencies": {
-    "@effect/vitest": "4.0.0",
+    "@effect/vitest": "4.2.3",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^26.6.4",
-    "effect": "4.0.0",
+    "effect": "4.2.3",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "catalog:"
   },

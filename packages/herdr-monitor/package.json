@@ -51,12 +51,12 @@
     "test:browser": "pnpm --filter '@knpkv/herdr-monitor^...' --sort run build && pnpm build && playwright test"
   },
   "dependencies": {
-    "@effect/platform-node": "4.0.0",
-    "@effect/platform-node-shared": "4.0.0",
-    "effect": "4.0.0"
+    "@effect/platform-node": "4.2.3",
+    "@effect/platform-node-shared": "4.2.3",
+    "effect": "4.2.3"
   },
   "devDependencies": {
-    "@effect/vitest": "4.0.0",
+    "@effect/vitest": "4.2.3",
     "@knpkv/rly": "workspace:^",
     "@playwright/test": "1.63.0",
     "@types/node": "^26.6.4",

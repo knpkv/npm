@@ -13,7 +13,8 @@
  *
  * @module
  */
-import { Config, ConfigProvider, Crypto, Effect, Path, Schema, SchemaTransformation } from "effect"
+import { Config, ConfigProvider, Effect, Path, Schema, SchemaTransformation } from "effect"
+import { Digest } from "effect/crypto"
 import { Hex } from "effect/encoding"
 import type { SourceRoots } from "../core/Ingest.js"
 
@@ -57,7 +58,7 @@ const claudeCredentialsLocation = (options: {
 }) =>
   Effect.gen(function*() {
     const path = yield* Path.Path
-    const digests = yield* Crypto.Crypto
+    const digestService = yield* Digest.Digest
     const unsuffixed = options.secureStorageDir === undefined
       ? !options.configDirChosen
       : options.secureStorageDir === ""
@@ -66,7 +67,7 @@ const claudeCredentialsLocation = (options: {
       : options.secureStorageDir === ""
       ? path.join(options.home, ".claude")
       : options.secureStorageDir).normalize("NFC")
-    const digest = unsuffixed ? null : yield* digests.digest("SHA-256", new TextEncoder().encode(directory))
+    const digest = unsuffixed ? null : yield* digestService.digest(Digest.sha256, new TextEncoder().encode(directory))
     const suffix = digest === null ? "" : `-${Hex.encode(digest).slice(0, 8)}`
     const location: ClaudeCredentialsLocation = {
       file: path.join(directory, ".credentials.json"),

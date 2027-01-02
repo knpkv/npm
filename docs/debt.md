@@ -461,15 +461,6 @@ Counts ratchet per package and kind: `pnpm debt:check` fails when one rises, and
 | [packages/control-center/test/security/auth-credential-roles.ts](../packages/control-center/test/security/auth-credential-roles.ts) | typescript | `@ts-expect-error Pairing codes must not become CSRF proofs.` | yes |
 | [packages/control-center/test/security/auth-credential-roles.ts](../packages/control-center/test/security/auth-credential-roles.ts) | typescript | `@ts-expect-error Pairing codes must not enter session-token operations.` | yes |
 
-## control-center-sql
-
-2 directives (effect-diagnostics 2), 0 without a reason.
-
-| File | Kind | Directive | Reason |
-| --- | --- | --- | --- |
-| [packages/control-center-sql/scripts/test-packed-package.ts](../packages/control-center-sql/scripts/test-packed-package.ts) | effect-diagnostics | `@effect-diagnostics-next-line strictEffectProvide:off` | yes |
-| [packages/control-center-sql/scripts/vendor-effect-qb.ts](../packages/control-center-sql/scripts/vendor-effect-qb.ts) | effect-diagnostics | `@effect-diagnostics-next-line strictEffectProvide:off` | yes |
-
 ## herdr-connect
 
 2 directives (ast-grep 1, eslint 1), 1 without a reason.

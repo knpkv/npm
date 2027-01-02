@@ -4,7 +4,7 @@
  * `run` confirms a comment and dies inside the post (the parent sends SIGKILL). `resume` reopens the
  * store and prints once the interrupted run has settled.
  */
-import { NodeRuntime, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeRuntime, NodeServices } from "@effect/platform-node"
 import { CacheService, ConfigService, Domain, PRService, ReadClient, ReviewClient } from "@knpkv/codecommit-core"
 import { ObjectRef } from "@knpkv/relay"
 import { ConfigProvider, Console, Effect, FileSystem, Layer, Option, Schedule, Schema, Stdio, Stream } from "effect"
@@ -155,4 +155,4 @@ const main = Effect.gen(function*() {
   return yield* Effect.provide(program(phase), context)
 })
 
-NodeRuntime.runMain(Effect.scoped(main).pipe(Effect.provide(NodeServices.layer)))
+NodeRuntime.runMain(Effect.scoped(main).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))

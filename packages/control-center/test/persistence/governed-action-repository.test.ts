@@ -1,7 +1,8 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
-import type { Crypto } from "effect"
 import { Effect, Layer, Result, Schema } from "effect"
+import type { Digest } from "effect/crypto"
 
 import {
   GovernedActionAttemptV1,
@@ -48,7 +49,7 @@ import {
 } from "../../src/server/persistence/repositories/governed-action/write.js"
 import { GovernedActionRepository } from "../../src/server/persistence/repositories/governedActionRepository.js"
 import { QuarantineRepository } from "../../src/server/persistence/repositories/quarantineRepository.js"
-import { makePersistenceTestConfig } from "./fixtures.js"
+import { makePersistenceTestConfig, readStoredDigests } from "./fixtures.js"
 
 const PersistedRecordError = PersistenceErrors.PersistedRecordError
 const WORKSPACE_ID = "01890f6f-6d6a-7cc0-98d2-330000000001"
@@ -439,18 +440,18 @@ const readCompanionCounts = Effect.fn("GovernedActionRepositoryTest.readCompanio
 })
 
 const withWriter = <Success, Failure>(
-  use: Effect.Effect<Success, Failure, Crypto.Crypto | Database>
+  use: Effect.Effect<Success, Failure, Digest.Digest | Database>
 ) =>
   Effect.gen(function*() {
     const config = yield* makePersistenceTestConfig("control-center-governed-action-writer-")
     return yield* use.pipe(Effect.provide(databaseLayer(config)))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const withRepository = <Success, Failure>(
   use: Effect.Effect<
     Success,
     Failure,
-    Crypto.Crypto | Database | GovernedActionRepository | QuarantineRepository
+    Digest.Digest | Database | GovernedActionRepository | QuarantineRepository
   >
 ) =>
   Effect.gen(function*() {
@@ -459,7 +460,7 @@ const withRepository = <Success, Failure>(
     const foundation = QuarantineRepository.layer.pipe(Layer.provideMerge(database))
     const repository = GovernedActionRepository.layer.pipe(Layer.provideMerge(foundation))
     return yield* use.pipe(Effect.provide(repository))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const assertInputError = (result: Result.Result<unknown, unknown>, reason: GovernedActionInputError["reason"]) => {
   assert.isTrue(Result.isFailure(result))
@@ -640,6 +641,23 @@ describe("governed action writer", () => {
         actions: 1,
         audits: 1,
         transitions: 1
+      })
+      assert.deepStrictEqual(yield* readStoredDigests, {
+        "audit_events.payload_digest": [
+          "sha256:02cf481465cd79d01e849763fa23fb72bd8da82b3c7df559b86582eff9ab5065"
+        ],
+        "governed_action_transitions.command_digest": [
+          "sha256:6f60df4a4cb11caf54b7aa20c6b32f4980f2e815dc53428d9ae75d5f10ef6b87"
+        ],
+        "governed_action_transitions.envelope_digest": [
+          "sha256:a44eff7138969fa98486cf6d7cdd138f25e7a0749c01ff0db205e66e456ffe9c"
+        ],
+        "governed_action_transitions.transition_digest": [
+          "sha256:02cf481465cd79d01e849763fa23fb72bd8da82b3c7df559b86582eff9ab5065"
+        ],
+        "governed_actions.envelope_digest": [
+          "sha256:a44eff7138969fa98486cf6d7cdd138f25e7a0749c01ff0db205e66e456ffe9c"
+        ]
       })
     })))
 

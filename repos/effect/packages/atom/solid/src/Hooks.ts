@@ -1,20 +1,23 @@
 /**
  * Solid hooks for using Effect Atoms from components and computations. The
  * hooks read and write atoms through the current `RegistryContext`, mount atoms
- * for cleanup, subscribe callbacks, seed initial values, expose `AsyncResult`
- * atoms as Solid resources, and read values from `AtomRef` references.
+ * for cleanup, subscribe callbacks, seed initial values, and read values from
+ * `AtomRef` references.
  *
+ * @stability unstable
  * @since 4.0.0
  */
+import { isServer } from "#isServer"
 import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
-import * as AsyncResult from "effect/reactivity/AsyncResult"
+import { constVoid } from "effect/Function"
+import type * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as Atom from "effect/reactivity/Atom"
 import type * as AtomRef from "effect/reactivity/AtomRef"
 import * as AtomRegistry from "effect/reactivity/AtomRegistry"
-import type { Accessor, ResourceOptions, ResourceReturn } from "solid-js"
-import { createComputed, createEffect, createMemo, createResource, createSignal, onCleanup, useContext } from "solid-js"
+import type { Accessor } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup, untrack, useContext } from "solid-js"
 import { RegistryContext } from "./RegistryContext.ts"
 
 const initialValuesSet = new WeakMap<AtomRegistry.AtomRegistry, WeakSet<Atom.Atom<any>>>()
@@ -33,6 +36,7 @@ const initialValuesSet = new WeakMap<AtomRegistry.AtomRegistry, WeakSet<Atom.Ato
  * supplied through the hook. Later calls for the same atom in that registry are
  * ignored.
  *
+ * @stability unstable
  * @category hooks
  * @since 4.0.0
  */
@@ -55,6 +59,7 @@ export const useAtomInitialValues = (initialValues: Iterable<readonly [Atom.Atom
  * Subscribes to an atom in the current Solid registry and returns its value as
  * a Solid accessor.
  *
+ * @stability unstable
  * @category hooks
  * @since 4.0.0
  */
@@ -67,17 +72,48 @@ export const useAtomValue: {
 }
 
 function createAtomAccessor<A>(registry: AtomRegistry.AtomRegistry, atom: () => Atom.Atom<A>): Accessor<A> {
-  const [value, setValue] = createSignal<A>(null as any)
-  createComputed(() => {
-    onCleanup(registry.subscribe(atom(), setValue as any, constImmediate))
-  })
-  return value
+  return createSubscriptionAccessor(
+    atom,
+    (atom, f) => registry.subscribe(atom, f),
+    (atom) => registry.get(atom)
+  )
 }
 
-const constImmediate = { immediate: true }
+// A memo owns the subscription, so it is released when the source changes or
+// the owner is disposed. Values are boxed because Solid treats a function
+// passed to `createSignal` as a derived signal.
+function createSubscriptionAccessor<S, A>(
+  source: () => S,
+  subscribe: (source: S, f: (value: A) => void) => () => void,
+  get: (source: S) => A
+): Accessor<A> {
+  const current = createMemo(() => {
+    const s = source()
+    const box = { set: undefined as ((value: { readonly value: A }) => void) | undefined }
+    // A server render never re-runs, and Solid deprecates signal writes there, so
+    // the subscription only keeps the atom mounted. `#isServer` resolves through
+    // the same export conditions as `solid-js`, so it always matches its build.
+    onCleanup(subscribe(s, isServer ? constVoid : (value) => box.set!({ value })))
+    const [value, setValue] = createSignal({ value: get(s) }, constSignalOptions)
+    box.set = setValue
+    return value
+  })
+  // Keep the previous box when the value is unchanged, so switching to a source
+  // with an equal value does not notify readers. The memo returns the box, not
+  // the value, because Solid awaits a Promise returned from a memo.
+  const boxed = createMemo((prev: { readonly value: A } | undefined) => {
+    const next = current()()
+    return prev !== undefined && prev.value === next.value ? prev : next
+  })
+  return () => boxed().value
+}
+
+// `ownedWrite` lets Solid accept registry notifications that arrive while a
+// computation is running.
+const constSignalOptions = { equals: false, ownedWrite: true } as const
 
 function mountAtom<A>(registry: AtomRegistry.AtomRegistry, atom: () => Atom.Atom<A>): void {
-  createComputed(() => {
+  createMemo(() => {
     onCleanup(registry.mount(atom()))
   })
 }
@@ -96,7 +132,7 @@ function setAtom<R, W, Mode extends "value" | "promise" | "promiseExit" = never>
     ) :
   ((value: W | ((value: R) => W)) => void)
 {
-  const memo = createMemo(atom)
+  const memo = createCurrentAtom(atom)
   if (options?.mode === "promise" || options?.mode === "promiseExit") {
     return ((value: W) => {
       registry.set(memo(), value)
@@ -111,6 +147,13 @@ function setAtom<R, W, Mode extends "value" | "promise" | "promiseExit" = never>
   return ((value: W | ((value: R) => W)) => {
     registry.set(memo(), typeof value === "function" ? (value as any)(registry.get(memo())) : value)
   }) as any
+}
+
+// Callbacks read the current atom without subscribing their caller, so Solid
+// does not warn when they run inside an effect.
+function createCurrentAtom<A>(atom: () => A): () => A {
+  const current = createMemo(atom)
+  return () => untrack(current)
 }
 
 const flattenExit = <A, E>(exit: Exit.Exit<A, E>): A => {
@@ -136,6 +179,7 @@ const flattenExit = <A, E>(exit: Exit.Exit<A, E>): A => {
  * @see {@link useAtomSet} for mounting a writable atom while returning a setter
  * @see {@link useAtomRefresh} for mounting an atom while returning a refresh callback
  *
+ * @stability unstable
  * @category hooks
  * @since 4.0.0
  */
@@ -147,6 +191,14 @@ export const useAtomMount = <A>(atom: () => Atom.Atom<A>): void => {
 /**
  * Returns a setter for a writable atom without subscribing to its value.
  *
+ * **Gotchas**
+ *
+ * In `promise` and `promiseExit` modes, the setter observes the atom's next
+ * settled result, not a result correlated with that write. Overlapping writes
+ * can resolve with another write's result. Serialize writes when each caller
+ * needs its own result.
+ *
+ * @stability unstable
  * @category hooks
  * @since 4.0.0
  */
@@ -175,13 +227,14 @@ export const useAtomSet = <
 /**
  * Mounts an atom and returns a callback that refreshes the current atom.
  *
+ * @stability unstable
  * @category hooks
  * @since 4.0.0
  */
 export const useAtomRefresh = <A>(atom: () => Atom.Atom<A>): () => void => {
   const registry = useContext(RegistryContext)
   mountAtom(registry, atom)
-  const memo = createMemo(atom)
+  const memo = createCurrentAtom(atom)
   return () => registry.refresh(memo())
 }
 
@@ -200,9 +253,17 @@ export const useAtomRefresh = <A>(atom: () => Atom.Atom<A>): () => void => {
  * `AsyncResult` atoms, `promise` and `promiseExit` modes return promises for the
  * success value or full `Exit`.
  *
+ * **Gotchas**
+ *
+ * In `promise` and `promiseExit` modes, the setter observes the atom's next
+ * settled result, not a result correlated with that write. Overlapping writes
+ * can resolve with another write's result. Serialize writes when each caller
+ * needs its own result.
+ *
  * @see {@link useAtomValue} for subscribing to an atom without a setter
  * @see {@link useAtomSet} for updating a writable atom without subscribing to its value
  *
+ * @stability unstable
  * @category hooks
  * @since 4.0.0
  */
@@ -231,6 +292,7 @@ export const useAtom = <R, W, const Mode extends "value" | "promise" | "promiseE
 /**
  * Subscribes a callback to an atom in the current Solid registry.
  *
+ * @stability unstable
  * @category hooks
  * @since 4.0.0
  */
@@ -240,35 +302,9 @@ export const useAtomSubscribe = <A>(
   options?: { readonly immediate?: boolean }
 ): void => {
   const registry = useContext(RegistryContext)
-  createEffect(() => {
-    onCleanup(registry.subscribe(atom(), f, options))
-  })
+  // The effect function returns the unsubscribe function as its cleanup.
+  createEffect(atom, (atom) => registry.subscribe(atom, f, options))
 }
-
-/**
- * Converts an `AsyncResult` atom into a Solid resource.
- *
- * @category hooks
- * @since 4.0.0
- */
-export const useAtomResource = <A, E>(
-  atom: () => Atom.Atom<AsyncResult.AsyncResult<A, E>>,
-  options?: ResourceOptions<A> & {
-    readonly suspendOnWaiting?: boolean | undefined
-  }
-): ResourceReturn<A, void> => {
-  const result = useAtomValue(atom)
-  return createResource(result, (result) => {
-    if (AsyncResult.isInitial(result) || (options?.suspendOnWaiting && result.waiting)) {
-      return constUnresolvedPromise
-    } else if (AsyncResult.isSuccess(result)) {
-      return Promise.resolve(result.value)
-    }
-    return Promise.reject(Cause.squash(result.cause))
-  })
-}
-
-const constUnresolvedPromise = new Promise<never>(() => {})
 
 /**
  * Subscribes to an atom ref and returns its value as a Solid accessor.
@@ -288,18 +324,12 @@ const constUnresolvedPromise = new Promise<never>(() => {})
  * @see {@link useAtomValue} for reading an `Atom` from the current registry
  * @see {@link useAtomRefPropValue} for reading a property ref value
  *
+ * @stability unstable
  * @category hooks
  * @since 4.0.0
  */
-export const useAtomRef = <A>(ref: () => AtomRef.ReadonlyRef<A>): Accessor<A> => {
-  const [value, setValue] = createSignal(null as A)
-  createComputed(() => {
-    const r = ref()
-    setValue(r.value as any)
-    onCleanup(r.subscribe(setValue))
-  })
-  return value
-}
+export const useAtomRef = <A>(ref: () => AtomRef.ReadonlyRef<A>): Accessor<A> =>
+  createSubscriptionAccessor(ref, (ref, f) => ref.subscribe(f), (ref) => ref.value)
 
 /**
  * Returns a Solid accessor for a property ref derived from an atom ref.
@@ -322,6 +352,7 @@ export const useAtomRef = <A>(ref: () => AtomRef.ReadonlyRef<A>): Accessor<A> =>
  * @see {@link useAtomRef} for subscribing to an atom ref value
  * @see {@link useAtomRefPropValue} for subscribing directly to a property value
  *
+ * @stability unstable
  * @category hooks
  * @since 4.0.0
  */
@@ -352,6 +383,7 @@ export const useAtomRefProp = <A, K extends keyof A>(
  * @see {@link useAtomRef} for subscribing to a whole atom ref value
  * @see {@link useAtomRefProp} for returning the property ref directly
  *
+ * @stability unstable
  * @category hooks
  * @since 4.0.0
  */

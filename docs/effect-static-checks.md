@@ -240,10 +240,10 @@ When writing or refactoring Effect code:
   `Schema.Json` for JSON text boundaries instead of raw `JSON.parse` or
   `JSON.stringify`.
 - Use `Clock`, `DateTime`, platform `FileSystem`, `HttpClient`, `Stdio`, and
-  `effect/process` in Effect code. Use `Crypto.Crypto` for secure
-  random bytes, UUIDs, and digests; use `Random` only for non-security
-  randomness. Keep direct host APIs at framework or UI boundaries only when the
-  framework requires them.
+  `effect/process` in Effect code. Use `SecureRandom` from
+  `effect/crypto` for secure random bytes and UUIDs, and `Digest` for digests;
+  use `Random` only for non-security randomness. Keep direct host APIs at
+  framework or UI boundaries only when the framework requires them.
 - Apply `prefer-union-variant-guards` and `derive-tagged-constructors` from
   `.agents/traits` to code you are already changing. They are not repo-wide
   sweeps: a commit that only rewrites guards or constructors elsewhere adds

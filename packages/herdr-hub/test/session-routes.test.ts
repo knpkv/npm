@@ -1,7 +1,7 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { FleetHostName } from "@knpkv/herdr-fleet/model"
-import { Effect, FileSystem, Path, Redacted, Schema } from "effect"
+import { Effect, FileSystem, Layer, Path, Redacted, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { makeLocalLogin } from "../src/internal/local-login.js"
 import { csrfFor, makePersonSessions } from "../src/internal/person-sessions.js"
@@ -42,7 +42,7 @@ const fixture = Effect.gen(function*() {
 const cookieValue = (setCookie: string | undefined) => setCookie?.split(";")[0]?.split("=")[1]
 
 describe("session routes", () => {
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     // Logging in over Tailscale sets a __Host- cookie only this hostname's https origin can set or read.
     it.effect("logs a Tailscale person in with a __Host- cookie and reads the session back", () =>
       Effect.scoped(Effect.gen(function*() {

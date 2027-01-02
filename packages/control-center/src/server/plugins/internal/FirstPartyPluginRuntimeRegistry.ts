@@ -12,7 +12,8 @@ import {
 } from "@knpkv/confluence-to-markdown"
 import { JiraApiClient, JiraApiConfig, type JiraApiConfigContract } from "@knpkv/jira-api-client"
 import * as Clock from "effect/Clock"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import { Base64, Hex } from "effect/encoding"
@@ -752,13 +753,11 @@ const loadRuntime = Effect.fn("FirstPartyPluginRuntime.load")(function*(scope: P
 })
 
 const runtimeDigest = Effect.fn("FirstPartyPluginRuntime.digest")(function*(value: string) {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const bytes = yield* Effect.fromResult(Base64.decode(Base64.encode(value))).pipe(
     Effect.mapError(() => configurationFailure("plugin-runtime-authority-encoding-failed"))
   )
-  const digest = yield* cryptoService.digest("SHA-256", bytes).pipe(
-    Effect.mapError(() => configurationFailure("plugin-runtime-authority-digest-failed"))
-  )
+  const digest = yield* digestService.digest(Digest.sha256, bytes)
   return Hex.encode(digest)
 })
 
@@ -1247,7 +1246,8 @@ const makeRegistry = Effect.fn("FirstPartyPluginRuntime.makeRegistry")(function*
 ) {
   const persistence = yield* Persistence
   const secrets = yield* SecretStore
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const httpClient = yield* HttpClient.HttpClient
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -1256,7 +1256,8 @@ const makeRegistry = Effect.fn("FirstPartyPluginRuntime.makeRegistry")(function*
   const requirements = Layer.mergeAll(
     Layer.succeed(Persistence, persistence),
     Layer.succeed(SecretStore, secrets),
-    Layer.succeed(Crypto.Crypto, cryptoService),
+    Layer.succeed(Digest.Digest, digestService),
+    Layer.succeed(SecureRandom.SecureRandom, secureRandom),
     Layer.succeed(HttpClient.HttpClient, httpClient),
     Layer.succeed(FileSystem.FileSystem, fileSystem),
     Layer.succeed(Path.Path, path),
@@ -1297,7 +1298,8 @@ export const makeFirstPartyPluginRuntimeRegistry = (
   never,
   | Persistence
   | SecretStore
-  | Crypto.Crypto
+  | Digest.Digest
+  | SecureRandom.SecureRandom
   | HttpClient.HttpClient
   | FileSystem.FileSystem
   | Path.Path

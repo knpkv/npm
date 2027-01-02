@@ -1,4 +1,4 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import { Hex } from "effect/encoding"
@@ -53,8 +53,8 @@ export const digestWorkspaceSettingsGovernanceRequest = Effect.fn(
   "GovernedHumanMutationPolicyEvaluator.digestWorkspaceSettingsRequest"
 )(function*(request: WorkspaceSettingsGovernanceRequest) {
   const encoded = yield* encodeRequest(request)
-  const cryptoService = yield* Crypto.Crypto
-  const digest = yield* cryptoService.digest("SHA-256", utf8Encoder.encode(encoded))
+  const digestService = yield* Digest.Digest
+  const digest = yield* digestService.digest(Digest.sha256, utf8Encoder.encode(encoded))
   return ContentBlobDigest.make(Hex.encode(digest))
 })
 

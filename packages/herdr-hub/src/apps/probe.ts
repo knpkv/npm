@@ -11,8 +11,9 @@
  * @since 0.1.0
  */
 import { AppId, AppManifest, appPaths, hubHeaders } from "@knpkv/hub-app"
-import { Clock, Crypto, Duration, Effect, Fiber, Queue, Schema, Stream } from "effect"
+import { Clock, Duration, Effect, Fiber, Queue, Schema, Stream } from "effect"
 import type { Cause } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { Base64Url, Hex } from "effect/encoding"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { AppInstallFailed } from "./npm.js"
@@ -37,15 +38,15 @@ const probeId = AppId.make("probe")
 
 /** The app's manifest, or `AppInstallFailed{probe}` when it exits, never answers, or answers unreadably. */
 export const probeApp = Effect.fn("AppProbe.run")(function*(options: ProbeOptions) {
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const failed = (detail: string) => new AppInstallFailed({ package: options.package, stage: "probe", detail })
-  const nonceBytes = yield* cryptoService.randomBytes(16)
+  const nonceBytes = yield* secureRandom.randomBytes(16)
   const nonce = Hex.encode(nonceBytes)
   const endpoint = endpointFor(options.place, probeId, nonce)
-  const secretBytes = yield* cryptoService.randomBytes(32)
+  const secretBytes = yield* secureRandom.randomBytes(32)
   const secret = Base64Url.encode(secretBytes)
-  const hubTokenBytes = yield* cryptoService.randomBytes(32)
+  const hubTokenBytes = yield* secureRandom.randomBytes(32)
   const handshake = `${
     JSON.stringify({
       v: 1,

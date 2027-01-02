@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema"
 import { basename, isAbsolute, relative } from "node:path"
 import type { Plugin } from "vite"
 
-export const CONTROL_CENTER_BUILD_GRAPH_VERSION = 1
+export const CONTROL_CENTER_BUILD_GRAPH_VERSION = 2
 export type ControlCenterBuildTarget = "client" | "server"
 
 export type ControlCenterBuildModule = {
@@ -15,6 +15,8 @@ export type ControlCenterBuildModule = {
 
 export type ControlCenterBuildGraph = {
   readonly modules: ReadonlyArray<ControlCenterBuildModule>
+  /** Bundled modules, dependencies included, that start or describe processes. */
+  readonly processModules: ReadonlyArray<string>
   readonly target: ControlCenterBuildTarget
   readonly version: number
 }
@@ -32,10 +34,27 @@ const portableId = (packageRoot: string, id: string): string => {
   return `external:${basename(withoutQuery)}`
 }
 
+/** Whether a portable module id starts child processes or stands in for a Node built-in. */
+export const isProcessModule = (id: string): boolean =>
+  /^(?:node:|__vite-browser-external)/u.test(id) ||
+  /^npm:(?:effect\/(?:dist|src)\/process\/|@effect\/platform-(?:node|bun))/u.test(id) ||
+  /(?:^|[/:])ai-runtime\/(?:dist|src)\/cliMetadata\.[jt]s$/u.test(id)
+
 /** Emit the resolved Rollup module graph used by a Control Center build. */
 export const controlCenterBuildGraph = (packageRoot: string, target: ControlCenterBuildTarget): Plugin => ({
   name: `control-center-${target}-build-graph`,
-  generateBundle() {
+  generateBundle(_options, bundle) {
+    // The module graph below keeps tree-shaken dependencies; only rendered code reaches a reader.
+    const processModules = Object.values(bundle)
+      .flatMap((output) =>
+        output.type === "chunk"
+          ? Object.entries(output.modules).flatMap(([id, { renderedLength }]) =>
+            renderedLength > 0 ? [portableId(packageRoot, id)] : []
+          )
+          : []
+      )
+      .filter(isProcessModule)
+      .sort()
     const modules = Array.from(this.getModuleIds())
       .flatMap((id): ReadonlyArray<ControlCenterBuildModule> => {
         const info = this.getModuleInfo(id)
@@ -55,6 +74,7 @@ export const controlCenterBuildGraph = (packageRoot: string, target: ControlCent
       .sort((left, right) => left.id.localeCompare(right.id))
     const graph: ControlCenterBuildGraph = {
       modules,
+      processModules: Array.from(new Set(processModules)),
       target,
       version: CONTROL_CENTER_BUILD_GRAPH_VERSION
     }
@@ -75,6 +95,7 @@ const BuildModuleSchema = Schema.Struct({
 
 const BuildGraphSchema = Schema.Struct({
   modules: Schema.Array(BuildModuleSchema),
+  processModules: Schema.Array(Schema.String),
   target: Schema.Literals(["client", "server"]),
   version: Schema.Literal(CONTROL_CENTER_BUILD_GRAPH_VERSION)
 })
@@ -101,6 +122,7 @@ export const inspectBuildGraph = (graph: ControlCenterBuildGraph): ReadonlyArray
     if (ids.some((id) => id.startsWith("node:") || id.includes("/node:"))) {
       violations.push("client graph contains a Node built-in")
     }
+    for (const id of graph.processModules) violations.push(`client bundle contains process code: ${id}`)
   } else {
     const expectedEntries = ["src/api/index.ts", "src/domain/index.ts", "src/index.ts", "src/server/index.ts"]
     for (const entry of expectedEntries) {

@@ -62,7 +62,8 @@ it.layer(NodeServices.layer)((it) => {
             outfile: built,
             platform: "node",
             banner: {
-              js: "import { createRequire } from \"node:module\"; const require = createRequire(import.meta.url);"
+              js:
+                "import { createRequire as bannerRequire } from \"node:module\"; const require = bannerRequire(import.meta.url);"
             }
           })
         )

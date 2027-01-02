@@ -9,7 +9,8 @@ import {
   issueSessionToken
 } from "@knpkv/browser-pairing"
 import type { FileSystem, Path } from "effect"
-import { Clock, Context, Crypto, DateTime, Effect, Layer, Redacted, Schema } from "effect"
+import { Clock, Context, DateTime, Effect, Layer, Redacted, Schema } from "effect"
+import { Digest, SecureRandom } from "effect/crypto"
 import { Hex } from "effect/encoding"
 
 import type { Actor, Role } from "../../domain/actors.js"
@@ -66,23 +67,23 @@ const CSRF_RECOVERY_CONTEXT = Uint8Array.from([
 
 const makeAuth = Effect.gen(function*() {
   const repository = yield* AuthRepository
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
 
   const now = Effect.map(Clock.currentTimeMillis, DateTime.makeUnsafe)
 
   const issueSecret = <Credential>(
-    effect: Effect.Effect<Redacted.Redacted<Credential>, BrowserPairingError, Crypto.Crypto>
+    effect: Effect.Effect<Redacted.Redacted<Credential>, BrowserPairingError, SecureRandom.SecureRandom>
   ) =>
     effect.pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(SecureRandom.SecureRandom, secureRandom),
       Effect.mapError((error: BrowserPairingError) =>
         error.reason === "crypto-failed" ? new AuthCryptoError() : new CredentialRejectedError()
       )
     )
 
   const randomId = <SchemaType extends Schema.Top>(schema: SchemaType) =>
-    cryptoService.randomUUIDv7.pipe(
-      Effect.mapError(() => new AuthCryptoError()),
+    secureRandom.uuidV7().pipe(
       Effect.flatMap((value) =>
         Schema.decodeUnknownEffect(schema)(value).pipe(
           Effect.mapError(() => new AuthCryptoError())
@@ -94,7 +95,7 @@ const makeAuth = Effect.gen(function*() {
     credential: Redacted.Redacted<string>
   ) {
     return yield* hashBrowserCredential(credential).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError((error: BrowserPairingError) =>
         error.reason === "crypto-failed" ? new AuthCryptoError() : new CredentialRejectedError()
       )
@@ -111,9 +112,7 @@ const makeAuth = Effect.gen(function*() {
     const input = new Uint8Array(CSRF_RECOVERY_CONTEXT.byteLength + tokenBytes.byteLength)
     input.set(CSRF_RECOVERY_CONTEXT)
     input.set(tokenBytes, CSRF_RECOVERY_CONTEXT.byteLength)
-    const digest = yield* cryptoService.digest("SHA-256", input).pipe(
-      Effect.mapError(() => new AuthCryptoError())
-    )
+    const digest = yield* digestService.digest(Digest.sha256, input)
     return yield* Schema.decodeUnknownEffect(CsrfToken)(Hex.encode(digest)).pipe(
       Effect.mapError(() => new AuthCryptoError())
     )
@@ -321,7 +320,7 @@ export const authLayer = <UnparsedInput>(
 ): Layer.Layer<
   Auth,
   Layer.Error<ReturnType<typeof databaseLayer>>,
-  Crypto.Crypto | FileSystem.FileSystem | Path.Path
+  Digest.Digest | SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path
 > => {
   const database = databaseLayer(persistenceConfigInput)
   const quarantine = QuarantineRepository.layer.pipe(Layer.provide(database))
@@ -332,10 +331,11 @@ export const authLayer = <UnparsedInput>(
 }
 
 /** Build Auth from a caller-owned database so a server uses one libSQL client. */
-export const authLayerFromDatabase: Layer.Layer<Auth, never, Crypto.Crypto | Database> = (() => {
-  const quarantine = QuarantineRepository.layer
-  const repository = AuthRepository.layer.pipe(
-    Layer.provideMerge(quarantine)
-  )
-  return Auth.layer.pipe(Layer.provide(repository))
-})()
+export const authLayerFromDatabase: Layer.Layer<Auth, never, Digest.Digest | SecureRandom.SecureRandom | Database> =
+  (() => {
+    const quarantine = QuarantineRepository.layer
+    const repository = AuthRepository.layer.pipe(
+      Layer.provideMerge(quarantine)
+    )
+    return Auth.layer.pipe(Layer.provide(repository))
+  })()

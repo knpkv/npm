@@ -88,7 +88,7 @@ export const inspectPackageContract = <UnparsedInput>(value: UnparsedInput): Rea
   if (manifest.dependencies["@knpkv/rly"] !== "workspace:^") {
     violations.push("@knpkv/rly must use workspace:^")
   }
-  if (manifest.dependencies["@distilled.cloud/aws"] !== "1.0.0-rc.13") {
+  if (manifest.dependencies["@distilled.cloud/aws"] !== "1.0.0-rc.24") {
     violations.push("@distilled.cloud/aws must remain on the reviewed CodePipeline client version")
   }
   if (manifest.dependencies["@aws-sdk/client-codepipeline"] !== "^3.1145.0") {
@@ -134,23 +134,23 @@ export const inspectPackageContract = <UnparsedInput>(value: UnparsedInput): Rea
   if (manifest.dependencies["@knpkv/control-center-sql"] !== "workspace:^") {
     violations.push("@knpkv/control-center-sql must use workspace:^")
   }
-  if (manifest.dependencies["@effect/sql-libsql"] !== "4.0.0") {
+  if (manifest.dependencies["@effect/sql-libsql"] !== "4.2.3") {
     violations.push("@effect/sql-libsql must align with the pinned Effect release")
   }
-  if (manifest.dependencies["@effect/ai-openai-compat"] !== "4.0.0") {
+  if (manifest.dependencies["@effect/ai-openai-compat"] !== "4.2.3") {
     violations.push("@effect/ai-openai-compat must align with the pinned Effect release")
   }
-  if (manifest.dependencies["@effect/platform-node"] !== "4.0.0") {
+  if (manifest.dependencies["@effect/platform-node"] !== "4.2.3") {
     violations.push("@effect/platform-node must align with the pinned Effect release")
   }
   // platform-node reaches it through a caret range; without this pin a fresh install can need a newer effect.
-  if (manifest.dependencies["@effect/platform-node-shared"] !== "4.0.0") {
+  if (manifest.dependencies["@effect/platform-node-shared"] !== "4.2.3") {
     violations.push("@effect/platform-node-shared must align with the pinned Effect release")
   }
-  if (manifest.dependencies["@effect/platform-browser"] !== "4.0.0") {
+  if (manifest.dependencies["@effect/platform-browser"] !== "4.2.3") {
     violations.push("@effect/platform-browser must align with the pinned Effect release")
   }
-  if (manifest.dependencies.effect !== "4.0.0") {
+  if (manifest.dependencies.effect !== "4.2.3") {
     violations.push("effect must align with the pinned Effect release")
   }
 

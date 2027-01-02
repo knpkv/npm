@@ -1,4 +1,5 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import { Hex } from "effect/encoding"
@@ -38,10 +39,8 @@ const Definition = Schema.Struct({
 })
 
 const hash = Effect.fn("ReleaseTargetConfiguration.hash")(function*(value: string) {
-  const cryptoService = yield* Crypto.Crypto
-  const digest = yield* cryptoService.digest("SHA-256", new TextEncoder().encode(value)).pipe(
-    Effect.mapError(() => new PersistenceOperationError({ operation: "release-targets.digest" }))
-  )
+  const digestService = yield* Digest.Digest
+  const digest = yield* digestService.digest(Digest.sha256, new TextEncoder().encode(value))
   return Hex.encode(digest)
 })
 
@@ -50,9 +49,9 @@ export const releaseEnvironmentId = Effect.fn("ReleaseTargetConfiguration.enviro
   workspaceId: WorkspaceId,
   key: string
 ) {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const identity = yield* stableUuid(
-    cryptoService,
+    digestService,
     `${workspaceId}\u0000release-environment-v1\u0000${key}`,
     (operation) => new PersistenceOperationError({ operation: `release-targets.${operation}` })
   )
@@ -211,7 +210,7 @@ export const reconcileReleaseTargets = Effect.fn("ReleaseTargetConfiguration.rec
   settings: WorkspaceSettingsV1,
   occurredAt: UtcTimestamp,
   changedMappings: ReadonlyArray<PipelineReleaseTarget> = []
-): Effect.fn.Return<void, PersistenceOperationFailure, Crypto.Crypto> {
+): Effect.fn.Return<void, PersistenceOperationFailure, Digest.Digest | SecureRandom.SecureRandom> {
   const catalogue = yield* readReleaseTargetCatalog(persistence, workspaceId, settings)
   let after: ReleaseId | null = null
   do {

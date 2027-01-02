@@ -1,6 +1,7 @@
 /** Owner-private completed review records. The hub receives only the read method. @module */
 import { ReviewHistoryFailureReason, ReviewRun, type ReviewThreadIdentity } from "@knpkv/review"
-import { Crypto, Effect, FileSystem, Option, Path, Schema } from "effect"
+import { Effect, FileSystem, Option, Path, Schema } from "effect"
+import { Digest } from "effect/crypto"
 import { Hex } from "effect/encoding"
 
 export class ReviewRunStoreError extends Schema.TaggedError<ReviewRunStoreError>()("ReviewRunStoreError", {
@@ -20,7 +21,7 @@ const storeKey = (identity: ReviewThreadIdentity) => JSON.stringify([identity.na
 export const makeReviewRunReader = Effect.fn("ReviewRunStore.reader")(function*(directory: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   /** Refuse symlinked ancestors and permissive directories; never repair permissions on a read. */
   const verifyDirectory = Effect.fn("ReviewRunStore.verifyDirectory")(
     function*() {
@@ -46,8 +47,8 @@ export const makeReviewRunReader = Effect.fn("ReviewRunStore.reader")(function*(
     )
   )
   const filename = (identity: ReviewThreadIdentity) =>
-    cryptoService.digest(
-      "SHA-256",
+    digestService.digest(
+      Digest.sha256,
       new TextEncoder().encode(storeKey(identity))
     ).pipe(Effect.map((digest) => path.join(directory, `${Hex.encode(digest)}.json`)))
   const read = Effect.fn("ReviewRunStore.read")(

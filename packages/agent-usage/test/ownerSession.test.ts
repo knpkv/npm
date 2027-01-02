@@ -1,6 +1,6 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 import { makeOwnerSession, mintBootstrapUrl } from "../src/server/OwnerSession.js"
 
@@ -12,7 +12,7 @@ const origin = "http://127.0.0.1:3112"
 const codeOf = (url: string): string => decodeURIComponent(url.split("#bootstrap_token=")[1] ?? "")
 
 describe("agent-usage owner session", () => {
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     it.effect("mints links on the browser origin that sign in once", () =>
       Effect.gen(function*() {
         const session = yield* makeOwnerSession(origin)

@@ -1,5 +1,6 @@
 import type * as AwsClientConfig from "@knpkv/codecommit-core/AwsClientConfig.js"
-import type * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import type * as FileSystem from "effect/FileSystem"
@@ -302,7 +303,8 @@ export const liveApplicationServices = (
 ): Layer.Layer<
   ControlCenterCoreApplicationServices,
   never,
-  | Crypto.Crypto
+  | Digest.Digest
+  | SecureRandom.SecureRandom
   | Database
   | DomainEventWakeups
   | FileSystem.FileSystem
@@ -360,7 +362,8 @@ const makeApplication = <ApplicationError = never, ApplicationRequirements = nev
     ControlCenterCoreApplicationServices,
     ApplicationError,
     | ApplicationRequirements
-    | Crypto.Crypto
+    | Digest.Digest
+    | SecureRandom.SecureRandom
     | Database
     | DomainEventWakeups
     | FileSystem.FileSystem

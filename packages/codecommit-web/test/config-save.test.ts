@@ -184,12 +184,12 @@ describe("config save refusal", () => {
       }))
 
     // Only a refused request body becomes InvalidSettingsApiError; a stored config the response cannot
-    // encode is not the caller's input and keeps Effect's own empty 400.
+    // encode is the server's fault and keeps Effect's own empty 500.
     it.effect("leaves a response that fails to encode as Effect answers it", () =>
       Effect.gen(function*() {
         const { get } = yield* serveConfig({ ...storedConfig, sandbox: { ...storedConfig.sandbox, cloneDepth: -1 } })
         const response = yield* Effect.promise(() => get("/api/config/"))
-        expect(response.status).toBe(400)
+        expect(response.status).toBe(500)
         expect(yield* Effect.promise(() => response.text())).toBe("")
       }))
   })

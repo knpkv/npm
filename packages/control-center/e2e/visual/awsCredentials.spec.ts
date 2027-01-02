@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import * as AwsClientConfig from "@knpkv/codecommit-core/AwsClientConfig.js"
 import { expect, test } from "@playwright/test"
@@ -29,7 +30,9 @@ test("AWS credential wire shapes classify as authentication for both providers",
     region: "us-east-1",
     repositoryName: "fixture-checkout"
   }).pipe(
-    Layer.provide(Layer.merge(codeCommitClientsLayer(providers.client, awsConfiguration), NodeServices.layer)),
+    Layer.provide(
+      Layer.mergeAll(codeCommitClientsLayer(providers.client, awsConfiguration), NodeServices.layer, NodeCrypto.layer)
+    ),
     Layer.provide(Layer.succeed(HttpClient.HttpClient, providers.client))
   )
   const pipeline = CodePipelineReadClient.layer.pipe(

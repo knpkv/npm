@@ -1,7 +1,9 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import * as Context from "effect/Context"
-import type * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -200,12 +202,12 @@ const releaseServices = (config: Parameters<typeof persistenceLayer>[0]) =>
   Layer.merge(persistenceLayer(config), DomainEventWakeups.layer)
 
 const withPersistence = <Success, Failure>(
-  use: Effect.Effect<Success, Failure, Crypto.Crypto | DomainEventWakeups | Persistence>
+  use: Effect.Effect<Success, Failure, Digest.Digest | SecureRandom.SecureRandom | DomainEventWakeups | Persistence>
 ) =>
   Effect.gen(function*() {
     const config = yield* makePersistenceTestConfig("control-center-release-sync-")
     return yield* use.pipe(Effect.provide(releaseServices(config)))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const setup = Effect.gen(function*() {
   const persistence = yield* Persistence
@@ -601,7 +603,7 @@ describe("fake release synchronization", () => {
           )
         }).pipe(Effect.provide(releaseServices(config)))
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("retains an earlier committed page when a later provider page fails", () =>
     withPersistence(Effect.gen(function*() {
@@ -957,7 +959,7 @@ describe("fake release synchronization", () => {
           assert.strictEqual(release.release.freshness.provenance._tag, "cache")
         }).pipe(Effect.provide(releaseServices(config)))
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("does not churn release revisions during cache-first restart reconciliation", () =>
     Effect.gen(function*() {
@@ -984,7 +986,7 @@ describe("fake release synchronization", () => {
           assert.strictEqual((yield* persistence.releases.get(WORKSPACE_ID, RELEASE_ID)).revision, 1)
         }).pipe(Effect.provide(releaseServices(config)))
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("marks a crash-left attempt interrupted before a restarted synchronization succeeds", () =>
     withPersistence(Effect.gen(function*() {

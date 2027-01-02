@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, layer } from "@effect/vitest"
 import { describeCall, invoke } from "@knpkv/capability"
 import { CacheService, Domain, Errors, PRService, ReadClient, ReviewClient } from "@knpkv/codecommit-core"
@@ -106,7 +106,8 @@ const services = (
           return new ReviewClient.CodeCommitReviewReceipt({ operationId: "comment:9", summary: "Comment posted" })
         }))
     }),
-    NodeServices.layer
+    NodeServices.layer,
+    NodeCrypto.layer
   )
 
 const lineComment = (line: number) => ({
@@ -153,7 +154,7 @@ layer(services(revision))("CodeCommit web Relay capabilities", (it) => {
         target: { revisionId: "revision-1", sourceCommit: "b".repeat(40) },
         location: { filePath: "src/patch-reader.ts", filePosition: 1, relativeFileVersion: "AFTER" }
       })
-      expect(posted[0]?.clientRequestToken).toMatch(/^[0-9a-f]{64}$/u)
+      expect(posted[0]?.clientRequestToken).toBe("ca65de9513917ad6302f7cc7f8961c683c5a9015962506e205793d9933557134")
     }))
 
   it.effect("refuses a line outside the changes instead of posting it elsewhere", () =>

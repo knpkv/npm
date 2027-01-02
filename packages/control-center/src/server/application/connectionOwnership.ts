@@ -1,11 +1,11 @@
-import type * as Crypto from "effect/Crypto"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 
 import { FollowedResourceId, ProviderAccountId } from "../../domain/identifiers.js"
 import type { PluginDiscoveryV1 } from "../../domain/plugins/discovery.js"
-import { ApplicationInvalidRequest, ApplicationServiceUnavailable } from "../api/ApplicationServices.js"
+import { ApplicationInvalidRequest } from "../api/ApplicationServices.js"
 import { RecordAlreadyExistsError, RevisionConflictError } from "../persistence/errors.js"
 import type { Persistence } from "../persistence/Persistence.js"
 import type { PluginConnectionRecord, ProviderFamily } from "../persistence/repositories/models.js"
@@ -42,8 +42,6 @@ const ownershipDiscovery = (
       return null
   }
 }
-
-const unavailable = (): ApplicationServiceUnavailable => new ApplicationServiceUnavailable({ retryAt: null })
 
 /** Reject credentials whose discovered immutable identity differs from an existing binding. */
 export const assertConnectionOwnership = Effect.fn(
@@ -83,7 +81,7 @@ export const materializeConnectionOwnership = Effect.fn(
   "PluginAdministration.materializeConnectionOwnership"
 )(function*(
   persistence: Persistence["Service"],
-  cryptoService: Crypto.Crypto,
+  secureRandom: SecureRandom.SecureRandom["Service"],
   connection: PluginConnectionRecord,
   discovery: PluginDiscoveryV1 | null,
   expectedConfigurationRevision: number
@@ -93,12 +91,10 @@ export const materializeConnectionOwnership = Effect.fn(
   if (ownership === undefined) return yield* new ApplicationInvalidRequest()
 
   const materializedAt = yield* DateTime.now
-  const candidateAccountId = yield* cryptoService.randomUUIDv7.pipe(
-    Effect.mapError(() => unavailable()),
+  const candidateAccountId = yield* secureRandom.uuidV7().pipe(
     Effect.map(ProviderAccountId.make)
   )
-  const candidateResourceId = yield* cryptoService.randomUUIDv7.pipe(
-    Effect.mapError(() => unavailable()),
+  const candidateResourceId = yield* secureRandom.uuidV7().pipe(
     Effect.map(FollowedResourceId.make)
   )
   return yield* persistence.transact(Effect.gen(function*() {

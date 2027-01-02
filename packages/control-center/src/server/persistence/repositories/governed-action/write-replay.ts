@@ -1,4 +1,4 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 
@@ -63,7 +63,7 @@ export const GovernedActionReplayRow = Schema.Struct({
 
 export type GovernedActionReplayRow = typeof GovernedActionReplayRow.Type
 
-export const makeGovernedActionReplay = (cryptoService: Crypto.Crypto) => {
+export const makeGovernedActionReplay = (digestService: Digest.Digest["Service"]) => {
   const decodeRows = Effect.fn("GovernedActionWriter.decodeReplayRows")(function*(
     input: GovernedActionCommitInput,
     rows: ReadonlyArray<unknown>
@@ -91,7 +91,7 @@ export const makeGovernedActionReplay = (cryptoService: Crypto.Crypto) => {
       )
     )
     yield* verifyGovernedActionTransition(transition).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError(() =>
         persistedError(input, "governed-action-transition", recordKey, "governed-action-transition-digest-mismatch")
       )
@@ -219,7 +219,7 @@ export const makeGovernedActionReplay = (cryptoService: Crypto.Crypto) => {
           Effect.mapError(() => companionMissing("governed-action-authorization"))
         )
         const authorization = yield* decodeGovernedActionAuthorizationRow(authorizationRow).pipe(
-          Effect.provideService(Crypto.Crypto, cryptoService)
+          Effect.provideService(Digest.Digest, digestService)
         )
         if (
           governedActionAuthorizationMismatches({
@@ -294,7 +294,7 @@ export const makeGovernedActionReplay = (cryptoService: Crypto.Crypto) => {
     if (row.auditEventId !== input.auditEventId) return yield* inputError("changed-command-retry")
 
     const transitionDigest = yield* digestGovernedActionTransition(transition).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError(() =>
         persistedError(
           input,

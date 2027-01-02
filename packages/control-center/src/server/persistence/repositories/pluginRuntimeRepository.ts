@@ -4,7 +4,7 @@ import {
   renderPluginSyncAttemptStateQuery
 } from "@knpkv/control-center-sql"
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import type { Success } from "effect/Effect"
@@ -110,7 +110,7 @@ const serialize = Effect.fn("PluginRuntimeRepository.serialize")(function*<Unpar
 const encodeTimestamp = Schema.encodeSync(UtcTimestamp)
 
 const makePluginRuntimeRepository = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const database = yield* Database
   const quarantine = yield* QuarantineRepository
   const sql = database.sql
@@ -119,9 +119,7 @@ const makePluginRuntimeRepository = Effect.gen(function*() {
     const bytes = yield* Effect.fromResult(Base64.decode(Base64.encode(value))).pipe(
       Effect.mapError(() => new PersistenceOperationError({ operation: "plugin-runtime.digest" }))
     )
-    const digest = yield* cryptoService.digest("SHA-256", bytes).pipe(
-      Effect.mapError(() => new PersistenceOperationError({ operation: "plugin-runtime.digest" }))
-    )
+    const digest = yield* digestService.digest(Digest.sha256, bytes)
     return ContentBlobDigest.make(Hex.encode(digest))
   })
 

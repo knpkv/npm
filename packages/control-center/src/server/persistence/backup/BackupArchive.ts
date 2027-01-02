@@ -1,7 +1,8 @@
 import * as LibsqlClient from "@effect/sql-libsql/LibsqlClient"
-import type { Crypto } from "effect"
 import { Context, Effect, FileSystem, Layer, Option, Path, Predicate, Result } from "effect"
 import * as Cause from "effect/Cause"
+import type * as Digest from "effect/crypto/Digest"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import type * as Scope from "effect/Scope"
 import * as SqlClient from "effect/sql/SqlClient"
 
@@ -148,7 +149,7 @@ export const verifyBackup = Effect.fn("BackupArchive.verifyPublic")(function*(
 ): Effect.fn.Return<
   BackupVerification,
   BackupFailure,
-  Crypto.Crypto | FileSystem.FileSystem | Path.Path
+  Digest.Digest | FileSystem.FileSystem | Path.Path
 > {
   return yield* verifyBackupInternal(configuredArchiveRoot)
 })
@@ -159,7 +160,7 @@ export const createVerifiedBackup = Effect.fn("BackupArchive.createManual")(func
 ): Effect.fn.Return<
   PublishedBackup,
   BackupFailure,
-  Crypto.Crypto | FileSystem.FileSystem | Path.Path | Scope.Scope
+  Digest.Digest | SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path | Scope.Scope
 > {
   return yield* createVerifiedArchive({
     destination: input.destination,
@@ -175,7 +176,7 @@ export const createOfflineVerifiedBackup = Effect.fn("BackupArchive.createOfflin
 ): Effect.fn.Return<
   PublishedBackup,
   BackupFailure,
-  Crypto.Crypto | FileSystem.FileSystem | Path.Path
+  Digest.Digest | SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path
 > {
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -299,7 +300,7 @@ export const restoreBackup = Effect.fn("BackupArchive.restore")(function*(
 ): Effect.fn.Return<
   RestoredBackup,
   BackupFailure,
-  Crypto.Crypto | FileSystem.FileSystem | Path.Path
+  Digest.Digest | SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path
 > {
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path

@@ -131,13 +131,16 @@ describe("live connection configuration", () => {
         const rawFailure = new HttpClientError.HttpClientError({
           reason: new HttpClientError.TransportError({
             request,
-            description: `fixture transport failed with ${cookieCanary}`
+            description: `fixture transport failed with ${tokenCanary} ${cookieCanary} ${csrfCanary}`
           })
         })
         const rawSerialization = JSON.stringify(rawFailure)
-        assert.isTrue(
-          [tokenCanary, cookieCanary, csrfCanary].every((canary) => rawSerialization.includes(canary))
-        )
+        const sentBody = request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : ""
+        const sent = [...Object.values(request.headers), sentBody].join("\n")
+        for (const canary of [tokenCanary, cookieCanary, csrfCanary]) {
+          assert.isTrue(sent.includes(canary))
+          assert.isTrue(rawSerialization.includes(canary))
+        }
         return Effect.fail(rawFailure)
       })
       const authenticatedClient = failingClient.pipe(

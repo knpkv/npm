@@ -1,7 +1,7 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { agentConnectTarget } from "@knpkv/herdr-fleet/model"
-import { Effect, Option } from "effect"
+import { Effect, Layer, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -91,7 +91,7 @@ const fixture = Effect.fn("fixture")(
     return { path: join(root, "work.sqlite"), store, work }
   },
   // @effect-diagnostics-next-line strictEffectProvide:off
-  Effect.provide(NodeServices.layer)
+  Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))
 )
 
 describe("approved goal reassignment", () => {

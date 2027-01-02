@@ -1,17 +1,16 @@
-import { Crypto, Effect } from "effect"
+import { Effect } from "effect"
+import { Digest } from "effect/crypto"
 import { Base64Url } from "effect/encoding"
-import { ConnectAgentIdError } from "./errors.js"
 
 export const connectAgentId = Effect.fn("HerdrConnect.agentId")(function*(
   host: string,
   paneId: string
 ) {
-  const cryptoService = yield* Crypto.Crypto
-  const digest = yield* cryptoService
+  const digestService = yield* Digest.Digest
+  const digest = yield* digestService
     .digest(
-      "SHA-256",
+      Digest.sha256,
       new TextEncoder().encode(`${host.toLowerCase()}\0${paneId}`)
     )
-    .pipe(Effect.mapError((cause) => new ConnectAgentIdError({ cause })))
   return `agent-${Base64Url.encode(digest)}`
 })

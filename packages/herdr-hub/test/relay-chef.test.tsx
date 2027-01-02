@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 
-import { NodeServices } from "@effect/platform-node"
-import { Crypto, Effect } from "effect"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
+import { Effect, Layer } from "effect"
+import { Digest } from "effect/crypto"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "@effect/vitest"
 import { relayChefArt } from "../src/internal/relay-chef-art.js"
@@ -40,7 +41,7 @@ const drawing = (root: Element) => {
 }
 
 describe("Chef logo drawing", () => {
-  it.layer(NodeServices.layer)("Approved source hashes", (it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("Approved source hashes", (it) => {
     const hashes = {
       markMast: "e751213f0a6346b1d337eee925d63516a24356644a242c77263bebf7b5af0255",
       contrastMast: "afc4f530316bba42d45f2fc5a70794043e54607a54f91fcb997806a5a137abb7",
@@ -67,9 +68,9 @@ describe("Chef logo drawing", () => {
     ] satisfies ReadonlyArray<keyof typeof relayChefArt>) {
       it.effect(`pins the approved ${variant} source without metadata or executable markup`, () =>
         Effect.gen(function* () {
-          const hashing = yield* Crypto.Crypto
+          const digestService = yield* Digest.Digest
           const source = relayChefArt[variant]
-          const bytes = yield* hashing.digest("SHA-256", new TextEncoder().encode(source))
+          const bytes = yield* digestService.digest(Digest.sha256, new TextEncoder().encode(source))
           const sha256 = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
           expect(sha256).toBe(hashes[variant])
           const document = new DOMParser().parseFromString(source, "image/svg+xml")

@@ -1,5 +1,7 @@
 import type { FileSystem, Path } from "effect"
-import { Context, Crypto, Effect, Layer, Predicate, Result } from "effect"
+import { Context, Effect, Layer, Predicate, Result } from "effect"
+import { Digest } from "effect/crypto"
+import type { SecureRandom } from "effect/crypto"
 import type { Success } from "effect/Effect"
 
 import type { BackupFailure, SchemaWriteBarrierError } from "./backup/index.js"
@@ -297,7 +299,7 @@ export type PersistenceLayerError =
   | PersistenceConfigError
 
 const makePersistence = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const database = yield* Database
   const agentJobs = yield* AgentJobRepository
   const authorizedShares = yield* AuthorizedShareRepository
@@ -686,11 +688,11 @@ const makePersistence = Effect.gen(function*() {
         publicOperation("readiness.enqueue-invalidation", readiness.enqueueInvalidation(...args)),
       readCurrent: (...args: Parameters<ReadinessRepositoryService["readCurrent"]>) =>
         publicOperation("readiness.read-current", readiness.readCurrent(...args)).pipe(
-          Effect.provideService(Crypto.Crypto, cryptoService)
+          Effect.provideService(Digest.Digest, digestService)
         ),
       readCurrentReleases: (...args: Parameters<ReadinessRepositoryService["readCurrentReleases"]>) =>
         publicOperation("readiness.read-current-releases", readiness.readCurrentReleases(...args)).pipe(
-          Effect.provideService(Crypto.Crypto, cryptoService)
+          Effect.provideService(Digest.Digest, digestService)
         ),
       readHistory: (...args: Parameters<ReadinessRepositoryService["readHistory"]>) =>
         publicOperation("readiness.read-history", readiness.readHistory(...args)),
@@ -811,7 +813,7 @@ export const persistenceLayerFromDatabase = <UnparsedInput>(
 ): Layer.Layer<
   Persistence,
   BlobStoreError | PersistenceConfigError,
-  Crypto.Crypto | Database | FileSystem.FileSystem | Path.Path
+  Digest.Digest | SecureRandom.SecureRandom | Database | FileSystem.FileSystem | Path.Path
 > =>
   Layer.unwrap(
     decodePersistenceConfig(input).pipe(
@@ -880,5 +882,5 @@ export const persistenceLayer = <UnparsedInput>(
 ): Layer.Layer<
   Persistence,
   PersistenceLayerError,
-  Crypto.Crypto | FileSystem.FileSystem | Path.Path
+  Digest.Digest | SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path
 > => persistenceLayerFromDatabase(input).pipe(Layer.provide(databaseLayer(input)))

@@ -1,6 +1,7 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, it } from "@effect/vitest"
-import { Crypto, Effect, FileSystem, Schema } from "effect"
+import { Effect, FileSystem, Layer, Schema } from "effect"
+import { Digest } from "effect/crypto"
 import { fileURLToPath } from "node:url"
 import {
   comparisonEligibility,
@@ -131,17 +132,17 @@ it("refuses adopted metadata when either or both target rectangles are missing",
   }
 })
 
-it.layer(NodeServices.layer)((it) => {
+it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
   it.effect("pins all four adopted native PNG bytes and dimensions, without resizing", () =>
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem
-      const cryptoService = yield* Crypto.Crypto
+      const digestService = yield* Digest.Digest
       expect(references.frames.map(({ label }) => label)).toEqual(phaseLabels)
       for (const frame of references.frames) {
         const png = yield* fs.readFile(
           fileURLToPath(new URL(`./browser/reference-phase/${frame.file}`, import.meta.url))
         )
-        const digest = yield* cryptoService.digest("SHA-256", png)
+        const digest = yield* digestService.digest(Digest.sha256, png)
         expect(Buffer.from(digest).toString("hex")).toBe(frame.sha256)
         const buffer = Buffer.from(png)
         expect([buffer.readUInt32BE(16), buffer.readUInt32BE(20)]).toEqual(frame.pixels)

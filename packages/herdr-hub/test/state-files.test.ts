@@ -7,7 +7,7 @@
  * leaves it as found, restricts a merely readable one, and ends with
  * owner-only database files.
  */
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { type HostConfiguration, type HostOperations, JobStore, makeFleetService } from "@knpkv/herdr-fleet"
 import { Effect } from "effect"
@@ -16,7 +16,7 @@ import { platform, tmpdir } from "node:os"
 import { join } from "node:path"
 import { startHttpServer, type UiAssets } from "../src/http.js"
 
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 
 const config = (stateDirectory: string): HostConfiguration => ({
   allowedUsers: ["owner@example.com"],

@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, layer } from "@effect/vitest"
 import { Effect, Layer, Ref } from "effect"
 import { CatalogReadError, StackId } from "../src/api.js"
@@ -6,7 +6,10 @@ import { OutputSummary } from "../src/schema.js"
 import { Catalog } from "../src/server/Catalog.js"
 import { entry, FixtureSource, fixtureSourceLayer, state } from "./catalogFixture.js"
 
-const fixtures = Catalog.layer.pipe(Layer.provideMerge(fixtureSourceLayer), Layer.provide(NodeServices.layer))
+const fixtures = Catalog.layer.pipe(
+  Layer.provideMerge(fixtureSourceLayer),
+  Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer))
+)
 
 layer(fixtures)("owner catalog", (it) => {
   it.effect("keeps opaque IDs stable across request-time scans and projects away extra private data", () =>

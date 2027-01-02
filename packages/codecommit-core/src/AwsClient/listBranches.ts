@@ -7,6 +7,7 @@ import * as codecommit from "@distilled.cloud/aws/codecommit"
 import { Effect, Option, Stream } from "effect"
 import type { HttpClient } from "effect/http"
 import { type ListBranchesParams, makeApiError, withAwsContext } from "./internal.js"
+import { retryReads } from "./readRetry.js"
 
 type BranchPageError = ListBranchesError
 type BranchPageEnv = Credentials.Credentials | Region.Region | HttpClient.HttpClient
@@ -44,6 +45,7 @@ export const listBranches = (params: ListBranchesParams) =>
     params.account,
     fetchBranchPages(params.repositoryName).pipe(
       Stream.mapError((cause) => makeApiError("listBranches", params.account.profile, params.account.region, cause)),
-      Stream.runCollect
+      Stream.runCollect,
+      retryReads
     )
   ).pipe(Effect.map((chunk) => Array.from(chunk)))

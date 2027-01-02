@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe } from "@effect/vitest"
 import { Effect, FileSystem, Path, Predicate, Ref, Result, Stream } from "effect"
@@ -122,7 +123,7 @@ describe("ContentStore", () => {
             assert.instanceOf(conflicting.failure, ContentMetadataMismatchError)
           }
         }).pipe(Effect.provide(persistenceLayer(config)))
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
   )
 
   descriptorIt.effect(
@@ -169,7 +170,7 @@ describe("ContentStore", () => {
           WHERE workspace_id = ${WORKSPACE_A} AND digest = ${digest}`
         }).pipe(Effect.provide(databaseLayer(config)), Effect.scoped)
         assert.deepStrictEqual(rows, [{ lastVerifiedAt: null }])
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
   )
 
   descriptorIt.effect(
@@ -264,7 +265,7 @@ describe("ContentStore", () => {
             assert.instanceOf(missingDurable.failure, BlobNotFoundError)
           }
         }).pipe(Effect.provide(persistenceLayer(config)), Effect.scoped)
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
   )
 
   descriptorIt.effect(
@@ -405,7 +406,7 @@ describe("ContentStore", () => {
           Effect.provideService(FileSystem.FileSystem, faultingFileSystem),
           Effect.scoped
         )
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
   )
 
   descriptorIt.effect(
@@ -464,7 +465,7 @@ describe("ContentStore", () => {
           const persistence = yield* Persistence
           assert.deepStrictEqual(yield* persistence.content.readAll(WORKSPACE_A, digest), new Uint8Array([1, 2, 3]))
         }).pipe(Effect.provide(persistenceLayer(config)), Effect.scoped)
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
   )
 
   descriptorIt.effect(
@@ -508,6 +509,6 @@ describe("ContentStore", () => {
           assert.instanceOf(result.failure, ContentMetadataMismatchError)
         }
         assert.deepStrictEqual(yield* fileSystem.readFile(file), corrupt)
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
   )
 })

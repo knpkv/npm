@@ -25,7 +25,8 @@
  */
 import * as Clock from "effect/Clock"
 import * as Console from "effect/Console"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
@@ -191,8 +192,8 @@ const REFRESH_TIMEOUT = "30 seconds"
 /**
  * Build an Atlassian CLI's auth operations.
  *
- * Requires an `HttpClient`, a `ChildProcessSpawner` (browser launch), `Crypto`
- * (PKCE), the callback-server factory, and the file system and home directory the
+ * Requires an `HttpClient`, a `ChildProcessSpawner` (browser launch),
+ * `SecureRandom` and `Digest` (PKCE), the callback-server factory, and the file system and home directory the
  * tokens are stored under. `NodeCliAuthLive` supplies the last three on Node.
  *
  * @category Constructors
@@ -204,7 +205,8 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(<MissingE
   never,
   | HttpClient.HttpClient
   | ChildProcessSpawner.ChildProcessSpawner
-  | Crypto.Crypto
+  | Digest.Digest
+  | SecureRandom.SecureRandom
   | HttpServerFactoryTag
   | FileSystem.FileSystem
   | Path.Path
@@ -214,11 +216,11 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(<MissingE
     const { authMissing, commandName, productName, scopes, toolName } = options
     const httpClient = yield* HttpClient.HttpClient
     const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const cryptoService = yield* Crypto.Crypto
+    const digestService = yield* Digest.Digest
+    const secureRandom = yield* SecureRandom.SecureRandom
     const serverFactory = yield* HttpServerFactoryTag
 
     const withHttp = Effect.provideService(HttpClient.HttpClient, httpClient)
-    const withCrypto = Effect.provideService(Crypto.Crypto, cryptoService)
     const fileSystem = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const homeDirectory = yield* HomeDirectoryTag
@@ -306,9 +308,15 @@ export const makeAtlassianCliAuth = Effect.fn("AtlassianCliAuth.make")(<MissingE
     ): Effect.Effect<ReadonlyArray<AccessibleSite> | void, OAuthError | StorageError> =>
       Effect.gen(function*() {
         const config = yield* getConfig()
-        const state = yield* generateUUID().pipe(withCrypto)
-        const codeVerifier = yield* generateCodeVerifier().pipe(withCrypto)
-        const codeChallenge = yield* computeCodeChallenge(codeVerifier).pipe(withCrypto)
+        const state = yield* generateUUID().pipe(
+          Effect.provideService(SecureRandom.SecureRandom, secureRandom)
+        )
+        const codeVerifier = yield* generateCodeVerifier().pipe(
+          Effect.provideService(SecureRandom.SecureRandom, secureRandom)
+        )
+        const codeChallenge = yield* computeCodeChallenge(codeVerifier).pipe(
+          Effect.provideService(Digest.Digest, digestService)
+        )
 
         const { code, port } = yield* Effect.scoped(
           Effect.gen(function*() {

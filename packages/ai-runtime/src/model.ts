@@ -5,7 +5,7 @@
  * @module
  */
 import * as Schema from "effect/Schema"
-import { AgentRuntimeMetadata } from "./cliMetadata.js"
+import { AgentRuntimeMetadata } from "./runtimeMetadata.js"
 
 const boundedIdentifier = <const Brand extends string>(brand: Parameters<typeof Schema.brand<Brand>>[0]) =>
   Schema.String.check(

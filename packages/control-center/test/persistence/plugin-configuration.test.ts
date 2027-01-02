@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, FileSystem, Layer, Option, Result, Schema } from "effect"
@@ -17,6 +18,7 @@ import { PluginConnectionRepository } from "../../src/server/persistence/reposit
 import { QuarantineRepository } from "../../src/server/persistence/repositories/quarantineRepository.js"
 import { WorkspaceRepository } from "../../src/server/persistence/repositories/workspaceRepository.js"
 import { SecretRef } from "../../src/server/secrets/SecretRef.js"
+import { readStoredDigests } from "./fixtures.js"
 
 const WORKSPACE_ID = Schema.decodeSync(WorkspaceId)("01890f6f-6d6a-7cc0-98d2-000000000031")
 const OTHER_WORKSPACE_ID = Schema.decodeSync(WorkspaceId)("01890f6f-6d6a-7cc0-98d2-000000000032")
@@ -61,7 +63,7 @@ const withConfiguration = <Success, Failure>(
     return yield* use.pipe(
       Effect.provide(Layer.mergeAll(foundation, connections, configurations, workspaces))
     )
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const setup = Effect.gen(function*() {
   const workspaces = yield* WorkspaceRepository
@@ -132,6 +134,11 @@ describe("plugin configuration persistence", () => {
       const stale = yield* configurations.update(WORKSPACE_ID, PLUGIN_ID, [], 1, T1).pipe(Effect.result)
       assert.isTrue(Result.isFailure(stale))
       if (Result.isFailure(stale)) assert.instanceOf(stale.failure, RevisionConflictError)
+      assert.deepStrictEqual(yield* readStoredDigests, {
+        "plugin_configurations.configuration_digest": [
+          "09d096e7c5b53b5bed2ea11065c7b0015999e63a03ff0e30bfa3baedf6b6bde2"
+        ]
+      })
     })))
 
   it.effect("keeps configuration workspace-scoped", () =>

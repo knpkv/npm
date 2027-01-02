@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -58,7 +59,7 @@ describe("Clockify action submissions", () => {
           `sha256:${"b".repeat(64)}`
         )
       )
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("matches retry proposals by stable authority rather than observation time", () =>
     Effect.gen(function*() {
@@ -77,5 +78,5 @@ describe("Clockify action submissions", () => {
           payloadDigest: PluginActionPayloadDigest.make("b".repeat(64))
         })
       )
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 })

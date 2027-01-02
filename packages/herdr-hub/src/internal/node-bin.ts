@@ -20,7 +20,7 @@
  * @module
  */
 import { Config, Effect, FileSystem, Layer, Path, PlatformError, Schema } from "effect"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import { ChildProcess, ChildProcessSpawner, type CommandLine } from "effect/process"
 import { win32 } from "node:path"
 
 /** A Windows command matched a file that is neither a native executable nor an npm Node shim. */
@@ -36,7 +36,7 @@ export interface WindowsSearch {
 
 export interface ResolvedCommand {
   readonly command: string
-  readonly args: ReadonlyArray<string>
+  readonly args: ReadonlyArray<CommandLine.Word>
 }
 
 /**
@@ -63,7 +63,7 @@ const nativeExtensions = new Set([".exe", ".com"])
  */
 export const resolveNodeBin = Effect.fn("NodeBin.resolve")(function*(
   command: string,
-  args: ReadonlyArray<string>,
+  args: ReadonlyArray<CommandLine.Word>,
   search: WindowsSearch,
   nodePath: string
 ) {

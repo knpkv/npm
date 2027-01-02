@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { AgentContextFingerprint, AgentProviderId } from "@knpkv/ai-runtime"
@@ -6,6 +7,7 @@ import * as DateTime from "effect/DateTime"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Cookies from "effect/http/Cookies"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
@@ -507,7 +509,7 @@ describe("Control Center closed runtime", () => {
       assert.strictEqual(yield* Ref.get(proposalLeaseCalls), 0)
     }).pipe(
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 
@@ -564,7 +566,7 @@ describe("Control Center closed runtime", () => {
         payload: { pairingCode: PairingCode.make(Redacted.value(bootstrapState.pairingCode)) },
         responseMode: "decoded-and-response"
       })
-      const sessionCookie = pairResponse.cookies.cookies.cc_session
+      const sessionCookie = Option.getOrUndefined(Cookies.get(pairResponse.cookies, "cc_session"))
       assert.isDefined(sessionCookie)
       if (sessionCookie === undefined) return
 
@@ -600,7 +602,7 @@ describe("Control Center closed runtime", () => {
         responseMode: "decoded-and-response"
       })
       assert.strictEqual(secondBrowser.session.permission, "workspace-approver")
-      assert.isDefined(secondBrowserResponse.cookies.cookies.cc_session)
+      assert.isTrue(Option.isSome(Cookies.get(secondBrowserResponse.cookies, "cc_session")))
       const sessions = yield* authenticatedClient.session.list()
       assert.strictEqual(sessions.length, 2)
       assert.deepStrictEqual(
@@ -672,7 +674,7 @@ describe("Control Center closed runtime", () => {
       assert.deepStrictEqual(afterDrain, beforeDrain)
       assert.deepStrictEqual(yield* lifecycle.drainWithin("10 seconds"), { _tag: "Drained" })
     }).pipe(
-      Effect.provide([FetchHttpClient.layer, NodeServices.layer]),
+      Effect.provide([FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -729,7 +731,7 @@ describe("Control Center closed runtime", () => {
         (SELECT COUNT(*) FROM pairing_codes WHERE consumed_at IS NULL) AS unusedPairingCodeCount`
       assert.deepStrictEqual(persisted, [{ sessionCount: 0, unusedPairingCodeCount: 1 }])
     }).pipe(
-      Effect.provide([FetchHttpClient.layer, NodeServices.layer]),
+      Effect.provide([FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -788,6 +790,57 @@ describe("Control Center closed runtime", () => {
             Layer.succeed(PluginRuntimeAuthority, currentRuntimeAuthority.runtimeAuthorityToken)
           )
       }
+      // This worker has its own database client, so it finishes before the server opens another. Two clients in
+      // one process can freeze each other: SQLite's busy wait blocks the thread that would release the lock.
+      yield* Effect.scoped(Effect.gen(function*() {
+        const internalWorker = yield* Layer.build(
+          governedActionExecutionStartupFromRegistryLayer(WORKSPACE_ID).pipe(
+            Layer.provide(
+              Layer.succeed(PluginRuntimeRegistry, governedPluginRuntimes)
+            ),
+            Layer.provide(databaseLayer(persistenceConfig)),
+            Layer.provide(ServerLifecycle.layer)
+          )
+        )
+        const privateExecution = Context.get(internalWorker, GovernedActionExecutionStartup)
+        assert.strictEqual(privateExecution._tag, "ready")
+        if (privateExecution._tag === "ready") {
+          assert.deepStrictEqual(privateExecution.recovery, {
+            attempted: 0,
+            advanced: 0,
+            inactive: 0,
+            failed: 0
+          })
+          const missing = yield* privateExecution.advance({
+            workspaceId: WORKSPACE_ID,
+            actionId: MISSING_ACTION_ID
+          }).pipe(Effect.flip)
+          assert.strictEqual(missing._tag, "GovernedActionExecutionStoreError")
+          if (missing._tag === "GovernedActionExecutionStoreError") {
+            assert.strictEqual(missing.reason, "not-found")
+          }
+          const beforeAuthorized = yield* governedRuntime.probe.snapshot
+          assert.strictEqual(beforeAuthorized.providerMutations, 0)
+          assert.lengthOf(
+            beforeAuthorized.calls.filter(({ operation }) => operation === "execute-authorized-action"),
+            0
+          )
+
+          assert.deepStrictEqual(
+            yield* privateExecution.advance({
+              workspaceId: AUTHORIZED_WORKSPACE,
+              actionId: AUTHORIZED_ACTION
+            }),
+            { _tag: "advanced", state: "succeeded" }
+          )
+          const afterAuthorized = yield* governedRuntime.probe.snapshot
+          assert.strictEqual(afterAuthorized.providerMutations, 1)
+          assert.lengthOf(
+            afterAuthorized.calls.filter(({ operation }) => operation === "execute-authorized-action"),
+            1
+          )
+        }
+      }))
       const runtime = yield* Layer.build(makeControlCenterServer({
         bindConfig,
         persistenceConfig,
@@ -819,59 +872,14 @@ describe("Control Center closed runtime", () => {
       const persistedRuntime = yield* runtimePersistence.pluginRuntime.getRuntime(WORKSPACE_ID, PLUGIN_ID)
       assert.strictEqual(bootstrapState._tag, "pairing-issued")
       assert.isTrue(Option.isNone(governedExecution))
-      const internalWorker = yield* Layer.build(
-        governedActionExecutionStartupFromRegistryLayer(WORKSPACE_ID).pipe(
-          Layer.provide(
-            Layer.succeed(PluginRuntimeRegistry, governedPluginRuntimes)
-          ),
-          Layer.provide(databaseLayer(persistenceConfig)),
-          Layer.provide(ServerLifecycle.layer)
-        )
-      )
-      const privateExecution = Context.get(internalWorker, GovernedActionExecutionStartup)
-      assert.strictEqual(privateExecution._tag, "ready")
-      if (privateExecution._tag === "ready") {
-        assert.deepStrictEqual(privateExecution.recovery, {
-          attempted: 0,
-          advanced: 0,
-          inactive: 0,
-          failed: 0
-        })
-        const missing = yield* privateExecution.advance({
-          workspaceId: WORKSPACE_ID,
-          actionId: MISSING_ACTION_ID
-        }).pipe(Effect.flip)
-        assert.strictEqual(missing._tag, "GovernedActionExecutionStoreError")
-        if (missing._tag === "GovernedActionExecutionStoreError") {
-          assert.strictEqual(missing.reason, "not-found")
-        }
-        const beforeAuthorized = yield* governedRuntime.probe.snapshot
-        assert.strictEqual(beforeAuthorized.providerMutations, 0)
-        assert.lengthOf(
-          beforeAuthorized.calls.filter(({ operation }) => operation === "execute-authorized-action"),
-          0
-        )
-
-        assert.deepStrictEqual(
-          yield* privateExecution.advance({
-            workspaceId: AUTHORIZED_WORKSPACE,
-            actionId: AUTHORIZED_ACTION
-          }),
-          { _tag: "advanced", state: "succeeded" }
-        )
-        const persistedAction = yield* runtimePersistence.governedActions.read({
-          workspaceId: AUTHORIZED_WORKSPACE,
-          actionId: AUTHORIZED_ACTION
-        })
-        const afterAuthorized = yield* governedRuntime.probe.snapshot
-        assert.strictEqual(persistedAction.head.state, "succeeded")
-        assert.strictEqual(persistedAction.headTransition.command._tag, "recordSucceeded")
-        assert.strictEqual(afterAuthorized.providerMutations, 1)
-        assert.lengthOf(
-          afterAuthorized.calls.filter(({ operation }) => operation === "execute-authorized-action"),
-          1
-        )
-      }
+      const persistedAction = yield* runtimePersistence.governedActions.read({
+        workspaceId: AUTHORIZED_WORKSPACE,
+        actionId: AUTHORIZED_ACTION
+      })
+      assert.strictEqual(persistedAction.head.state, "succeeded")
+      assert.strictEqual(persistedAction.headTransition.command._tag, "recordSucceeded")
+      // Starting the server runs no authorized action of its own.
+      assert.strictEqual((yield* governedRuntime.probe.snapshot).providerMutations, 1)
       assert.strictEqual(persistedRuntime.health._tag, "healthy")
       assert.deepStrictEqual(synchronizationState, {
         _tag: "completed",
@@ -890,7 +898,7 @@ describe("Control Center closed runtime", () => {
         payload: { pairingCode: PairingCode.make(Redacted.value(bootstrapState.pairingCode)) },
         responseMode: "decoded-and-response"
       })
-      const sessionCookie = pairResponse.cookies.cookies.cc_session
+      const sessionCookie = Option.getOrUndefined(Cookies.get(pairResponse.cookies, "cc_session"))
       assert.isDefined(sessionCookie)
       if (sessionCookie === undefined) return
       const authenticatedClient = yield* makeControlCenterApiClient({
@@ -983,7 +991,7 @@ describe("Control Center closed runtime", () => {
         JSON.stringify(terminalThread.events)
       )
     }).pipe(
-      Effect.provide([FetchHttpClient.layer, NodeServices.layer]),
+      Effect.provide([FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -1092,7 +1100,7 @@ describe("Control Center closed runtime", () => {
         JSON.stringify(terminalThread.events)
       )
     }).pipe(
-      Effect.provide([FetchHttpClient.layer, NodeServices.layer]),
+      Effect.provide([FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -1526,7 +1534,7 @@ describe("Control Center closed runtime", () => {
         `git diff --stat ${subject.baseRevision} ${subject.headRevision}`
       ])
     }).pipe(
-      Effect.provide([FetchHttpClient.layer, NodeServices.layer]),
+      Effect.provide([FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 
@@ -1637,7 +1645,7 @@ describe("Control Center closed runtime", () => {
       assert.strictEqual(release.release.freshness.pluginHealth._tag, "healthy")
       assert.strictEqual(release.release.freshness.provenance._tag, "cache")
     }).pipe(
-      Effect.provide([FetchHttpClient.layer, NodeServices.layer]),
+      Effect.provide([FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer]),
       Effect.scoped
     ))
 })

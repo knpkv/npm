@@ -19,7 +19,7 @@ import * as Domain from "@knpkv/codecommit-core/Domain.js"
 import * as ReadClient from "@knpkv/codecommit-core/ReadClient.js"
 import * as ReviewClient from "@knpkv/codecommit-core/ReviewClient.js"
 import * as Clock from "effect/Clock"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import { Base64, Base64Url, Hex } from "effect/encoding"
@@ -523,7 +523,7 @@ const commentClientRequestToken = Effect.fn("CodeCommitPlugin.commentClientReque
   actionKind: "comment" | "request-changes" | "request-review" | "update-comment" | "reply-comment",
   content: string,
   pullRequest: ReadClient.CodeCommitPullRequestRevision,
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   location?: typeof ReviewCommentLocation.Type,
   commentId?: string
 ) {
@@ -538,7 +538,7 @@ const commentClientRequestToken = Effect.fn("CodeCommitPlugin.commentClientReque
     ...(!(commentId === undefined) && { commentId }),
     ...(!(location === undefined) && { location })
   }).pipe(
-    Effect.provideService(Crypto.Crypto, cryptoService),
+    Effect.provideService(Digest.Digest, digestService),
     Effect.mapError(() => new PluginOutageFailure({ operation: "propose-action" }))
   )
 })
@@ -547,7 +547,7 @@ const normalizeActionPayload = Effect.fn("CodeCommitPlugin.normalizeActionPayloa
   actionKind: CodeCommitActionKind,
   payload: ProposePluginActionRequestV1["payload"],
   pullRequest: ReadClient.CodeCommitPullRequestRevision,
-  cryptoService: Crypto.Crypto
+  digestService: Digest.Digest["Service"]
 ): Effect.fn.Return<CodeCommitActionPayload, PluginConfigurationFailure | PluginOutageFailure> {
   const requested = yield* decodeRequestedPayload(actionKind, payload)
   switch (actionKind) {
@@ -563,7 +563,7 @@ const normalizeActionPayload = Effect.fn("CodeCommitPlugin.normalizeActionPayloa
         destinationReference: pullRequest.destinationReference,
         reviewerArns: decoded.reviewerArns,
         content,
-        clientRequestToken: yield* commentClientRequestToken(actionKind, content, pullRequest, cryptoService)
+        clientRequestToken: yield* commentClientRequestToken(actionKind, content, pullRequest, digestService)
       })
     }
     case "comment": {
@@ -581,7 +581,7 @@ const normalizeActionPayload = Effect.fn("CodeCommitPlugin.normalizeActionPayloa
           actionKind,
           decoded.content,
           pullRequest,
-          cryptoService,
+          digestService,
           decoded.location
         )
       })
@@ -596,7 +596,7 @@ const normalizeActionPayload = Effect.fn("CodeCommitPlugin.normalizeActionPayloa
         destinationCommit: pullRequest.destinationCommit,
         destinationReference: pullRequest.destinationReference,
         content: decoded.content,
-        clientRequestToken: yield* commentClientRequestToken(actionKind, decoded.content, pullRequest, cryptoService)
+        clientRequestToken: yield* commentClientRequestToken(actionKind, decoded.content, pullRequest, digestService)
       })
     }
     case "update-comment":
@@ -618,7 +618,7 @@ const normalizeActionPayload = Effect.fn("CodeCommitPlugin.normalizeActionPayloa
           actionKind,
           decoded.content,
           pullRequest,
-          cryptoService,
+          digestService,
           undefined,
           decoded.commentId
         )
@@ -1024,7 +1024,7 @@ const nextSyncCursor = (
 }
 
 const digestSyncInventory = Effect.fn("CodeCommitPlugin.digestSyncInventory")(function*(
-  cryptoService: Crypto.Crypto,
+  digestService: Digest.Digest["Service"],
   events: ReadonlyArray<unknown>,
   previousInventoryDigest: string | null
 ) {
@@ -1034,9 +1034,7 @@ const digestSyncInventory = Effect.fn("CodeCommitPlugin.digestSyncInventory")(fu
   ).pipe(
     Effect.mapError(() => new PluginOutageFailure({ operation: "sync" }))
   )
-  const digest = yield* cryptoService.digest("SHA-256", bytes).pipe(
-    Effect.mapError(() => new PluginOutageFailure({ operation: "sync" }))
-  )
+  const digest = yield* digestService.digest(Digest.sha256, bytes)
   return Hex.encode(digest)
 })
 
@@ -1087,11 +1085,11 @@ const makeConnection = Effect.fn("CodeCommitPlugin.makeConnection")(function*(
 ): Effect.fn.Return<
   { readonly connection: PluginConnectionV1; readonly executor: AuthorizedPluginExecutorV1 },
   PluginFailure,
-  Crypto.Crypto | ReadClient.CodeCommitReadClient | ReviewClient.CodeCommitReviewClient
+  Digest.Digest | ReadClient.CodeCommitReadClient | ReviewClient.CodeCommitReviewClient
 > {
   const readClient = yield* ReadClient.CodeCommitReadClient
   const reviewClient = yield* ReviewClient.CodeCommitReviewClient
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const dispatches = yield* SynchronizedRef.make(HashMap.empty<string, {
     readonly payloadDigest: string
     readonly result: Result.Result<PluginActionDispatchResultV1, PluginFailure>
@@ -1183,7 +1181,7 @@ const makeConnection = Effect.fn("CodeCommitPlugin.makeConnection")(function*(
     )
     const events = pullRequests.map((pullRequest) => toPullRequestEvent(configuration, pullRequest))
     const inventoryDigest = yield* digestSyncInventory(
-      cryptoService,
+      digestService,
       events,
       cursor.inventoryDigest
     )
@@ -1497,9 +1495,9 @@ const makeConnection = Effect.fn("CodeCommitPlugin.makeConnection")(function*(
           : "codecommit-revision-changed"
       })
     }
-    const payload = yield* normalizeActionPayload(request.actionKind, request.payload, pullRequest, cryptoService)
+    const payload = yield* normalizeActionPayload(request.actionKind, request.payload, pullRequest, digestService)
     const payloadDigest = yield* digestGovernedActionPayload(payload).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError(() => new PluginOutageFailure({ operation: "propose-action" }))
     )
     const proposedAt = yield* now

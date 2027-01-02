@@ -2,20 +2,8 @@ import { NodeCrypto, NodeFileSystem, NodePath } from "@effect/platform-node"
 import { SqliteClient } from "@effect/sql-sqlite-node"
 import { securePrivateDatabaseFiles, verifyPrivatePathIdentity } from "@knpkv/herdr-fleet/sqlite"
 import { makeSqliteWorkBridge } from "@knpkv/herdr-work/sql"
-import {
-  Clock,
-  Context,
-  Crypto,
-  Effect,
-  Equal,
-  FileSystem,
-  Layer,
-  Option,
-  Path,
-  Schedule,
-  Schema,
-  Stream
-} from "effect"
+import { Clock, Context, Effect, Equal, FileSystem, Layer, Option, Path, Schedule, Schema, Stream } from "effect"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as SqlClient from "effect/sql/SqlClient"
 import type { SqlClient as SqlClientService } from "effect/sql/SqlClient"
 import {
@@ -293,10 +281,10 @@ const secureSqliteFiles = (
 const makeOrchestrator: Effect.Effect<
   OrchestratorService,
   OrchestratorError,
-  SqlClientService | Crypto.Crypto
+  SqlClientService | SecureRandom.SecureRandom
 > = Effect.gen(function*() {
   const sql = yield* SqlClient.SqlClient
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const workSql = makeSqliteWorkBridge(sql)
   const fileSecurity = yield* Effect.serviceOption(SqliteFileSecurity)
   const secureFiles = Option.match(fileSecurity, {
@@ -905,8 +893,7 @@ const makeOrchestrator: Effect.Effect<
         )
         const replayId = replayIds[0]?.dispatchRequestId
         const dispatchRequestId = replayId ??
-          (yield* cryptoService.randomUUIDv4.pipe(
-            Effect.mapError(storageError("submit.request-id")),
+          (yield* secureRandom.uuidV4().pipe(
             Effect.flatMap((value) =>
               Schema.decodeUnknownEffect(DispatchRequestId)(value).pipe(
                 Effect.mapError(() =>
@@ -1224,10 +1211,11 @@ const makeOrchestrator: Effect.Effect<
   return service
 })
 
-const orchestratorLayer: Layer.Layer<Orchestrator, OrchestratorError, SqlClientService | Crypto.Crypto> = Layer.effect(
-  Orchestrator,
-  makeOrchestrator
-)
+const orchestratorLayer: Layer.Layer<Orchestrator, OrchestratorError, SqlClientService | SecureRandom.SecureRandom> =
+  Layer.effect(
+    Orchestrator,
+    makeOrchestrator
+  )
 
 /**
  * Node SQLite and Crypto services used by the durable coordinator layers.
@@ -1270,7 +1258,11 @@ export const sqliteLayer = (filename: string): Layer.Layer<Orchestrator, Orchest
         )
         const security = secureSqliteFiles(filename, fileSystem, paths)
         return Layer.mergeAll(
-          SqliteClient.layer({ filename }),
+          SqliteClient.layer({ filename }).pipe(
+            Layer.catch((cause) =>
+              Layer.effectContext(Effect.fail(new OrchestratorStorageError({ cause, operation: "sqlite.open" })))
+            )
+          ),
           NodeCrypto.layer,
           Layer.succeed(SqliteFileSecurity, { secure: security })
         ).pipe(Layer.tap(() => security))

@@ -1,8 +1,10 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import type { MarkdownConverter } from "@knpkv/confluence-to-markdown"
 import { Context, Deferred, Effect, Fiber, Layer, Option, Ref, Result, Schema, Stream } from "effect"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as TestClock from "effect/testing/TestClock"
 
@@ -234,13 +236,13 @@ const confluenceClient = (overrides: Partial<ConfluencePageClientContract> = {})
 
 const makeConfluenceConnection = Effect.fn("ManualPluginSynchronizationTest.makeConfluenceConnection")(
   function*(client: ConfluencePageClientContract) {
-    const cryptoService = yield* Crypto.Crypto
+    const digestService = yield* Digest.Digest
     const negotiated = yield* negotiatePluginDescriptorV1(confluencePagePluginDescriptor)
     return makeConfluencePageAdapter({
       client,
       configuration: confluenceConfiguration,
       converter: confluenceConverter,
-      cryptoService,
+      digestService,
       descriptor: negotiated
     }).connection
   }
@@ -258,14 +260,14 @@ const confluenceConnections = (
 })
 
 const withApplication = <Success, Failure>(
-  use: Effect.Effect<Success, Failure, Crypto.Crypto | Persistence | DomainEventWakeups>
+  use: Effect.Effect<Success, Failure, Digest.Digest | SecureRandom.SecureRandom | Persistence | DomainEventWakeups>
 ) =>
   Effect.gen(function*() {
     const config = yield* makePersistenceTestConfig("control-center-manual-sync-")
     const database = databaseLayer(config)
     const persistence = persistenceLayerFromDatabase(config).pipe(Layer.provideMerge(database))
     return yield* use.pipe(Effect.provide([persistence, DomainEventWakeups.layer]))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const setupFixture = Effect.fn("ManualPluginSynchronizationTest.setupFixture")(function*(
   fixture: typeof fixtures[number]
@@ -601,11 +603,11 @@ describe("manual plugin synchronization", () => {
         maximumPages: 1,
         operationTimeoutMillis: 5_000
       }, "cloud-acme")
-      const cryptoService = yield* Crypto.Crypto
+      const digestService = yield* Digest.Digest
       const connections: PluginConnectionMapV1 = {
         contextEffect: ({ pluginConnectionId }) =>
           pluginConnectionId === fixture.pluginConnectionId
-            ? Layer.build(runtime.layer.pipe(Layer.provide(Layer.succeed(Crypto.Crypto, cryptoService))))
+            ? Layer.build(runtime.layer.pipe(Layer.provide(Layer.succeed(Digest.Digest, digestService))))
             : Effect.die("fixture connection not found"),
         invalidate: () => Effect.void
       }

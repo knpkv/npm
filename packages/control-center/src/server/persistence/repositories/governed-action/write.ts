@@ -1,4 +1,4 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -79,9 +79,9 @@ interface RootHead {
 
 const makeGovernedActionTransactionWriter = Effect.gen(function*() {
   const database = yield* Database
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const sql = database.sql
-  const replay = makeGovernedActionReplay(cryptoService)
+  const replay = makeGovernedActionReplay(digestService)
 
   const decodeRootRows = Effect.fn("GovernedActionWriter.decodeRootRows")(function*(
     input: GovernedActionCommitInput,
@@ -103,7 +103,7 @@ const makeGovernedActionTransactionWriter = Effect.gen(function*() {
       Effect.mapError(() => persistedError(input, "governed-action", row.actionId, "governed-action-schema-invalid"))
     )
     yield* verifyGovernedActionEnvelope(envelope).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError(() => persistedError(input, "governed-action", row.actionId, "governed-action-digest-mismatch"))
     )
     const canonicalEnvelope = yield* encodeJson(
@@ -282,7 +282,7 @@ const makeGovernedActionTransactionWriter = Effect.gen(function*() {
       ).pipe(captureMalformedGovernedActionRow(authorizationRawRows))
     }
     const authorization = yield* decodeGovernedActionAuthorizationRow(authorizationRow).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       captureMalformedGovernedActionRow(authorizationRow)
     )
     const mismatches = governedActionAuthorityMismatches({
@@ -308,18 +308,18 @@ const makeGovernedActionTransactionWriter = Effect.gen(function*() {
       Effect.mapError(() => inputError("invalid-request"))
     )
     yield* verifyGovernedActionEnvelope(input.envelope).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError(() => inputError("conflicting-action-identity"))
     )
     const envelopeJson = yield* encodeJson("governed-action.encode-envelope", EnvelopeJson, input.envelope)
     const commandDigest = yield* digestGovernedActionTransitionCommand(input.command).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError(() => new PersistenceOperationError({ operation: "governed-action.digest-command" }))
     )
     const commandJson = yield* encodeJson("governed-action.encode-command", CommandJson, input.command)
     const causeJson = yield* encodeJson("governed-action.encode-cause", CauseJson, input.cause)
     const occurredAt = yield* encodeTimestamp("governed-action.encode-occurred-at", input.occurredAt)
-    const preparedCompanion = yield* prepareCompanion(cryptoService)(input.companion)
+    const preparedCompanion = yield* prepareCompanion(digestService)(input.companion)
     return yield* Effect.gen(function*() {
       // Exact replay must remain the first SQL statement and precede head validation.
       const replayRaw = yield* sql`SELECT
@@ -508,12 +508,12 @@ const makeGovernedActionTransactionWriter = Effect.gen(function*() {
         causationId: input.causationId,
         correlationId: input.correlationId
       }).pipe(
-        Effect.provideService(Crypto.Crypto, cryptoService),
+        Effect.provideService(Digest.Digest, digestService),
         Effect.mapError(() => inputError("illegal-transition"))
       )).transition
       const transitionJson = yield* encodeJson("governed-action.encode-transition", TransitionJson, transition)
       const transitionDigest = yield* digestGovernedActionTransition(transition).pipe(
-        Effect.provideService(Crypto.Crypto, cryptoService),
+        Effect.provideService(Digest.Digest, digestService),
         Effect.mapError(() => new PersistenceOperationError({ operation: "governed-action.digest-transition" }))
       )
       const lineageJson = yield* encodeJson("governed-action.encode-lineage", LineageJson, nextHead.lineage)

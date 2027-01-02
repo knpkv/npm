@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { NodeHttpClient, NodeRuntime, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeRuntime, NodeServices } from "@effect/platform-node"
 import { browserLaunch, type BrowserLaunchOutputError, BrowserOpener } from "@knpkv/browser-pairing/launch"
 import {
   codeCommitMockAwsClientConfig,
@@ -527,6 +527,7 @@ NodeRuntime.runMain(
     Effect.provide(
       Layer.mergeAll(
         NodeServices.layer,
+        NodeCrypto.layer,
         BrowserOpener.layer.pipe(Layer.provide(NodeServices.layer)),
         NodeHttpClient.layerFetch
       )

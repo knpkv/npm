@@ -50,8 +50,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@effect/platform-node": "4.0.0",
-    "@effect/platform-node-shared": "4.0.0",
+    "@effect/platform-node": "4.2.3",
+    "@effect/platform-node-shared": "4.2.3",
     "@knpkv/agent-usage": "workspace:^",
     "@knpkv/bounded-io": "workspace:^",
     "@knpkv/herdr-connect": "workspace:^",
@@ -60,18 +60,18 @@
   },
   "peerDependencies": {
     "@knpkv/rly": "workspace:^",
-    "effect": "4.0.0",
+    "effect": "4.2.3",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
-    "@effect/vitest": "4.0.0",
+    "@effect/vitest": "4.2.3",
     "@knpkv/browser-pairing": "workspace:^",
     "@knpkv/rly": "workspace:^",
     "@types/node": "^26.6.4",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "effect": "4.0.0",
+    "effect": "4.2.3",
     "esbuild": "0.28.2",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",

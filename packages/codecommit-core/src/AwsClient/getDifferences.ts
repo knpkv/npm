@@ -15,6 +15,7 @@ import { Effect } from "effect"
 import type { HttpClient } from "effect/http"
 import type { DiffStats, GetDifferencesParams } from "./internal.js"
 import { makeApiError, withAwsContext } from "./internal.js"
+import { retryReads } from "./readRetry.js"
 
 const paginate = (
   params: GetDifferencesParams,
@@ -50,6 +51,7 @@ export const getDifferences = (params: GetDifferencesParams) =>
     "getDifferences",
     params.account,
     callGetDifferences(params).pipe(
+      retryReads,
       Effect.mapError((cause) => makeApiError("getDifferences", params.account.profile, params.account.region, cause))
     )
   )

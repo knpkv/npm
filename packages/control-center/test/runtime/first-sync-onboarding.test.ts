@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, it } from "@effect/vitest"
 import { Context, Deferred, Effect, Layer, Option, Ref, Schema, Stream } from "effect"
@@ -163,4 +164,4 @@ it.effect("recovers queued first sync after restart over the same persistence an
         assert.deepEqual(Array.from((yield* Ref.get(counts)).entries()), [[previousId, 1], [queuedId, 1]])
       })).pipe(Effect.provide([serverLayer]))
     }).pipe(Effect.provide([persistenceLayer, DomainEventWakeups.layer]))
-  }).pipe(Effect.provide([NodeServices.layer]), Effect.scoped))
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))

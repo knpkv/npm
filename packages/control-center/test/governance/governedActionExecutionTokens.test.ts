@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -84,7 +85,7 @@ describe("governed action execution tokens", () => {
       )
       assert.strictEqual(yield* digestGovernedActionPermitToken(permit.token), permit.digest)
       assert.strictEqual(yield* digestGovernedActionRecoveryToken(recovery.token), recovery.digest)
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("domain-separates lookup digests for the same underlying secret", () =>
     Effect.gen(function*() {
@@ -99,7 +100,28 @@ describe("governed action execution tokens", () => {
       assert.notStrictEqual(`${preparationDigest}`, `${permitDigest}`)
       assert.notStrictEqual(`${preparationDigest}`, `${recoveryDigest}`)
       assert.notStrictEqual(`${permitDigest}`, `${recoveryDigest}`)
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
+
+  it.effect("keeps the digest already stored for a known capability", () =>
+    Effect.gen(function*() {
+      const encoded = "ab".repeat(32)
+      const preparation = yield* Schema.decodeEffect(GovernedActionPreparationToken)(encoded)
+      const permit = yield* Schema.decodeEffect(GovernedActionPermitToken)(encoded)
+      const recovery = yield* Schema.decodeEffect(GovernedActionRecoveryToken)(encoded)
+
+      assert.strictEqual(
+        yield* digestGovernedActionPreparationToken(preparation),
+        "c4cc5d51ae4ad4486de99ec6d06300530c5a8269bb6ece974b09146ac7887fe6"
+      )
+      assert.strictEqual(
+        yield* digestGovernedActionPermitToken(permit),
+        "4ada24d9de86ca65d3add3f8c3b026ef46cf63ad37ae79620157532fae0fa116"
+      )
+      assert.strictEqual(
+        yield* digestGovernedActionRecoveryToken(recovery),
+        "2bd28567d7947548fe79e0b9421462ba5395f74dff0298f183ea0a669de52095"
+      )
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it("rejects short, non-hex, and uppercase capabilities at every nominal boundary", () => {
     const invalid = ["1".repeat(63), "g".repeat(64), "A".repeat(64)]

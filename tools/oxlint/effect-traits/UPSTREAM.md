@@ -53,10 +53,10 @@ review the diff, and copy the updated bytes.
   `exports` (`AGENTS.md`, `docs/effect-static-checks.md`).
 - `import-modules-as-namespaces`: coupled to `#` folder barrels and conflicts
   with `docs/effect-idiom-refactor.md` import guidance.
-- `read-time-and-randomness-through-effect`: prescribes `SecureRandom` from
-  `effect/crypto`, which does not exist in pinned `effect@4.0.0` (this
-  repository uses `Crypto.Crypto` per `docs/effect-static-checks.md` and keeps
-  non-wall-clock `new Date(arg)` parsing/formatting as a documented non-goal).
+- `read-time-and-randomness-through-effect`: bans every `new Date(...)`, while
+  this repository keeps non-wall-clock `new Date(arg)` parsing/formatting as a
+  documented non-goal. Its `SecureRandom` guidance already applies here, see
+  `docs/effect-static-checks.md`.
 - `tag-each-failure-reason`: allows `Data.TaggedError` for new errors, whereas
   `AGENTS.md` and `docs/effect-idiom-refactor.md` classify `Data.TaggedError` as
   legacy and require `Schema.TaggedError` for new error declarations.

@@ -3,7 +3,7 @@
  * `confluence auth create` must list every scope `confluence auth login` requests: Atlassian rejects an
  * authorization request naming a scope the app lacks, so a shorter list is a setup that cannot log in.
  */
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, it } from "@effect/vitest"
 import { Command } from "effect/cli"
 import * as Console from "effect/Console"
@@ -20,6 +20,7 @@ const browserOpens = ChildProcessSpawner.make(() =>
   Effect.succeed(ChildProcessSpawner.makeHandle({
     all: Stream.empty,
     exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+    exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
     isRunning: Effect.succeed(false),
@@ -51,5 +52,7 @@ it.effect("auth create lists every scope ConfluenceAuth logs in with", () =>
   }).pipe(
     // The command's browser launch sees the fake; the auth layer is built over real platform services.
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, browserOpens),
-    Effect.provide(layer.pipe(Layer.provideMerge(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer))))
+    Effect.provide(
+      layer.pipe(Layer.provideMerge(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer)))
+    )
   ))

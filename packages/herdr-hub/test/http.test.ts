@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { afterAll, describe, expect, it, vi } from "@effect/vitest"
 import { makeDeterministicLanguageModel } from "@knpkv/ai-runtime"
 import {
@@ -111,7 +111,7 @@ import { makeRelayHubMount, type RelayHubBackends } from "../src/relay/mount.js"
 import { ApprovalAppStore } from "../src/store.js"
 
 // Each test effect is an application boundary; @effect/vitest scopes its Node services.
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 
 const config = (stateDirectory: string): HostConfiguration => ({
   allowedUsers: ["owner@example.com"],
@@ -3198,6 +3198,10 @@ esac
             return page.agents.find((agent) => agent.id === id)?.hue
           }, { timeout: 2_000 }).toBe(hue)
         )
+      // The hub's startup push pass also reads the peer directory. Its first optional hue
+      // allocation may still be in flight, so wait for the owned reservation before the
+      // canonical read; the later read then sees the assigned hues, not the busy response.
+      yield* expectPeerHue("agent-sec-cc", "rose")
       const initial = yield* get("/v1/connect/agents")
       expect(initial.status).toBe(200)
       const initialPage = Schema.decodeUnknownSync(Schema.fromJsonString(FleetConnectAgentPage))(initial.body)

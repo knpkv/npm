@@ -1,5 +1,6 @@
 import type { FleetService, HostConfiguration, JobRecord } from "@knpkv/herdr-fleet"
-import { Clock, Crypto, Effect, Result, Schema } from "effect"
+import { Clock, Effect, Result, Schema } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { ChatHistoryError } from "./errors.js"
 import { type ChatEntry, type ChatHistory, type ChatRequest, CoordinatorReply, type StoredChatTurn } from "./model.js"
 import type { ChatStoreService } from "./store.js"
@@ -70,9 +71,9 @@ const entryFor = Effect.fn("CoordinatorChat.entryFor")(function*(
 export const makeCoordinatorChat = Effect.fn("CoordinatorChat.make")(function*(
   options: CoordinatorChatOptions
 ) {
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const nextId = options.nextId ??
-    cryptoService.randomUUIDv4.pipe(Effect.mapError(historyError("chat.id")))
+    secureRandom.uuidV4()
   const now = options.now ?? Clock.currentTimeMillis
 
   const submit = Effect.fn("CoordinatorChat.submit")(function*(

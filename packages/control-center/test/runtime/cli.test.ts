@@ -1,4 +1,5 @@
 /** @effect-diagnostics strictEffectProvide:skip-file */
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import type { FileSystem as FileSystemType } from "effect"
@@ -273,7 +274,7 @@ describe("Control Center CLI", () => {
         if (Result.isFailure(prepared)) assert.instanceOf(prepared.failure, PersistenceConfigError)
         assert.strictEqual((yield* fileSystem.stat(root)).mode & 0o777, expectedMode)
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("creates a marked root and accepts it again without changing its identity", () =>
     Effect.gen(function*() {
@@ -294,7 +295,7 @@ describe("Control Center CLI", () => {
       assert.deepStrictEqual(after.ino, before.ino)
       assert.strictEqual(after.mode & 0o777, 0o700)
       assert.include(yield* fileSystem.readDirectory(root), ".control-center-root")
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("creates a fresh root when descriptor path aliases are unavailable", () =>
     Effect.gen(function*() {
@@ -324,7 +325,7 @@ describe("Control Center CLI", () => {
 
       assert.strictEqual(path.join(parent, yield* fileSystem.readLink(root)), prepared.dataRoot)
       assert.include(yield* fileSystem.readDirectory(root), ".control-center-root")
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("does not write initializer bytes through a substituted staging path", () =>
     Effect.gen(function*() {
@@ -382,7 +383,7 @@ describe("Control Center CLI", () => {
       assert.isTrue(yield* Ref.get(swapped))
       assert.isTrue(Result.isFailure(claimed))
       assert.deepStrictEqual(yield* Ref.get(outsideWrites), [])
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("publishes multiple initializer files through the constrained staging writer", () =>
     Effect.gen(function*() {
@@ -404,7 +405,7 @@ describe("Control Center CLI", () => {
       assert.strictEqual(yield* fileSystem.readFileString(path.join(claimed.dataRoot, "nested", "second")), "two")
       assert.strictEqual((yield* fileSystem.stat(path.join(claimed.dataRoot, "nested"))).mode & 0o777, 0o700)
       assert.strictEqual((yield* fileSystem.stat(path.join(claimed.dataRoot, "nested", "second"))).mode & 0o777, 0o600)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("does not replace an empty root that appears during atomic publication", () =>
     Effect.gen(function*() {
@@ -435,7 +436,7 @@ describe("Control Center CLI", () => {
         (yield* fileSystem.readDirectory(parent)).filter((entry) => entry.startsWith(".control-center-incoming-")),
         []
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects a protocol-only staged legacy claim without consuming pending evidence", () =>
     Effect.gen(function*() {
@@ -469,7 +470,7 @@ describe("Control Center CLI", () => {
       assert.deepStrictEqual((yield* fileSystem.readDirectory(stagingRoot)).sort(), entriesBefore)
       assert.strictEqual(yield* fileSystem.readFileString(stagingMarker), DATA_ROOT_MARKER_V1_CONTENT)
       assert.strictEqual(yield* fileSystem.readFileString(pendingMarker), DATA_ROOT_MARKER_V1_CONTENT)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("upgrades a legacy marker on a direct durable root", () =>
     Effect.gen(function*() {
@@ -493,7 +494,7 @@ describe("Control Center CLI", () => {
       )
       assert.isFalse(yield* fileSystem.exists(pendingMarker))
       assert.strictEqual(yield* fileSystem.readFileString(path.join(root, "durable-state")), "preserved")
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects a durable staged legacy root without mutating recovery evidence", () =>
     Effect.gen(function*() {
@@ -528,7 +529,7 @@ describe("Control Center CLI", () => {
       assert.deepStrictEqual((yield* fileSystem.readDirectory(stagingRoot)).sort(), entriesBefore)
       assert.strictEqual(yield* fileSystem.readFileString(markerPath), DATA_ROOT_MARKER_V1_CONTENT)
       assert.strictEqual(yield* fileSystem.readFileString(path.join(stagingRoot, "durable-state")), "preserved")
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("reopens a relative claim after its parent directory is moved", () =>
     Effect.gen(function*() {
@@ -560,7 +561,7 @@ describe("Control Center CLI", () => {
       assert.strictEqual(reopened.persistenceConfig.blobRoot, path.join(expectedOperationalRoot, "blobs"))
       assert.strictEqual(reopened.secretRoot, path.join(expectedOperationalRoot, "secrets"))
       assert.strictEqual(yield* fileSystem.readFileString(path.join(reopened.dataRoot, "durable-state")), "preserved")
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("validates all pending markers on a bound v2 root before cleaning them", () =>
     Effect.gen(function*() {
@@ -592,7 +593,7 @@ describe("Control Center CLI", () => {
       yield* prepareControlCenterDataRoot(dataPaths)
 
       assert.isFalse(yield* fileSystem.exists(validPending))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("accepts a pending marker removed concurrently after validation", () =>
     Effect.gen(function*() {
@@ -623,7 +624,7 @@ describe("Control Center CLI", () => {
 
       assert.strictEqual(reopened.dataRoot, prepared.dataRoot)
       assert.isFalse(yield* fileSystem.exists(pendingMarker))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("refuses to create a fresh root when a durable sibling has lost its claim", () =>
     Effect.gen(function*() {
@@ -658,7 +659,7 @@ describe("Control Center CLI", () => {
           .sort(),
         durableEntries
       )
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("allows a different claim beside an orphan bound to another basename", () =>
     Effect.gen(function*() {
@@ -679,7 +680,7 @@ describe("Control Center CLI", () => {
       assert.strictEqual(path.join(parent, yield* fileSystem.readLink(secondRoot)), second.dataRoot)
       assert.isTrue(Result.isFailure(firstRestart))
       if (Result.isFailure(firstRestart)) assert.instanceOf(firstRestart.failure, PersistenceConfigError)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("does not let an unrelated stale alias hide a lost claim", () =>
     Effect.gen(function*() {
@@ -700,7 +701,7 @@ describe("Control Center CLI", () => {
       if (Result.isFailure(restarted)) assert.instanceOf(restarted.failure, PersistenceConfigError)
       assert.isFalse(yield* fileSystem.exists(root))
       assert.strictEqual(yield* fileSystem.readFileString(path.join(prepared.dataRoot, "durable-state")), "preserved")
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects a configured alias whose basename does not match the bound claim", () =>
     Effect.gen(function*() {
@@ -718,7 +719,7 @@ describe("Control Center CLI", () => {
 
       assert.isTrue(Result.isFailure(aliased))
       if (Result.isFailure(aliased)) assert.instanceOf(aliased.failure, PersistenceConfigError)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("fails closed when a claimed root cannot be inspected as a symbolic link", () =>
     Effect.gen(function*() {
@@ -750,7 +751,7 @@ describe("Control Center CLI", () => {
 
       assert.isTrue(Result.isFailure(reopened))
       if (Result.isFailure(reopened)) assert.instanceOf(reopened.failure, PersistenceConfigError)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects a bound marker copied to a different staging target", () =>
     Effect.gen(function*() {
@@ -771,7 +772,7 @@ describe("Control Center CLI", () => {
 
       assert.isTrue(Result.isFailure(reopened))
       if (Result.isFailure(reopened)) assert.instanceOf(reopened.failure, PersistenceConfigError)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("blocks a durable orphan with a legacy unbound marker", () =>
     Effect.gen(function*() {
@@ -799,7 +800,7 @@ describe("Control Center CLI", () => {
       assert.isTrue(Result.isFailure(sibling))
       if (Result.isFailure(sibling)) assert.instanceOf(sibling.failure, PersistenceConfigError)
       assert.isFalse(yield* fileSystem.exists(root))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("does not mistake probe-shaped durable files for transient setup state", () =>
     Effect.gen(function*() {
@@ -819,7 +820,7 @@ describe("Control Center CLI", () => {
         if (Result.isFailure(restarted)) assert.instanceOf(restarted.failure, PersistenceConfigError)
         assert.isFalse(yield* fileSystem.exists(root))
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("blocks malformed protocol artifacts with exact random suffixes", () =>
     Effect.gen(function*() {
@@ -851,7 +852,7 @@ describe("Control Center CLI", () => {
         if (Result.isFailure(restarted)) assert.instanceOf(restarted.failure, PersistenceConfigError)
         assert.isFalse(yield* fileSystem.exists(root))
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("blocks malformed final marker objects even when no other staging entries exist", () =>
     Effect.gen(function*() {
@@ -889,7 +890,7 @@ describe("Control Center CLI", () => {
         if (Result.isFailure(prepared)) assert.instanceOf(prepared.failure, PersistenceConfigError)
         assert.isFalse(yield* fileSystem.exists(root))
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects noncanonical marker encodings without mutating staging state", () =>
     Effect.gen(function*() {
@@ -953,7 +954,7 @@ describe("Control Center CLI", () => {
         assert.strictEqual(yield* fileSystem.readFileString(markerPath), invalidMarker, invalidCase)
         assert.strictEqual((yield* fileSystem.stat(markerPath)).mode & 0o777, 0o600, invalidCase)
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("allows fresh publication past empty and valid marker-only staging roots", () =>
     Effect.gen(function*() {
@@ -985,7 +986,7 @@ describe("Control Center CLI", () => {
         assert.notStrictEqual(prepared.dataRoot, stagingRoot)
         assert.strictEqual(path.join(parent, yield* fileSystem.readLink(root)), prepared.dataRoot)
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("blocks empty reserved staging entries that are not canonical private directories", () =>
     Effect.gen(function*() {
@@ -1012,7 +1013,7 @@ describe("Control Center CLI", () => {
         if (Result.isFailure(prepared)) assert.instanceOf(prepared.failure, PersistenceConfigError)
         assert.isFalse(yield* fileSystem.exists(root), stagingType)
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("blocks complete marker-only artifacts copied from another staging target", () =>
     Effect.gen(function*() {
@@ -1048,7 +1049,7 @@ describe("Control Center CLI", () => {
         if (Result.isFailure(prepared)) assert.instanceOf(prepared.failure, PersistenceConfigError)
         assert.isFalse(yield* fileSystem.exists(root), artifactType)
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("reinspects transient publication and cleanup directory views", () =>
     Effect.gen(function*() {
@@ -1095,7 +1096,7 @@ describe("Control Center CLI", () => {
         assert.strictEqual(reads, 3, race)
         assert.strictEqual(path.join(parent, yield* fileSystem.readLink(root)), prepared.dataRoot, race)
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("blocks durable orphan staging roots with damaged directory metadata", () =>
     Effect.gen(function*() {
@@ -1114,7 +1115,7 @@ describe("Control Center CLI", () => {
       assert.isTrue(Result.isFailure(restarted))
       if (Result.isFailure(restarted)) assert.instanceOf(restarted.failure, PersistenceConfigError)
       assert.isFalse(yield* fileSystem.exists(root))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("blocks durable orphan staging roots with a damaged marker", () =>
     Effect.gen(function*() {
@@ -1142,7 +1143,7 @@ describe("Control Center CLI", () => {
         if (Result.isFailure(restarted)) assert.instanceOf(restarted.failure, PersistenceConfigError)
         assert.isFalse(yield* fileSystem.exists(root))
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("blocks a durable staging root that cannot be read", () =>
     Effect.gen(function*() {
@@ -1164,7 +1165,7 @@ describe("Control Center CLI", () => {
       assert.isTrue(Result.isFailure(restarted))
       if (Result.isFailure(restarted)) assert.instanceOf(restarted.failure, PersistenceConfigError)
       assert.isFalse(yield* fileSystem.exists(root))
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("creates multiple independent durable roots beneath the same parent", () =>
     Effect.gen(function*() {
@@ -1190,7 +1191,7 @@ describe("Control Center CLI", () => {
         secondPrepared.dataRoot
       )
       assert.strictEqual(yield* fileSystem.readFileString(path.join(firstPrepared.dataRoot, "durable-state")), "first")
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects malformed pending artifacts before deleting any valid pending marker", () =>
     Effect.gen(function*() {
@@ -1243,7 +1244,7 @@ describe("Control Center CLI", () => {
         assert.isTrue(yield* fileSystem.exists(validPending), damage)
         assert.isTrue(yield* fileSystem.exists(invalidPending), damage)
       }
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects a truncated final marker without deleting pending recovery evidence", () =>
     Effect.gen(function*() {
@@ -1270,7 +1271,7 @@ describe("Control Center CLI", () => {
       assert.deepStrictEqual((yield* fileSystem.readDirectory(root)).sort(), entriesBefore)
       assert.strictEqual(yield* fileSystem.readFileString(markerPath), "@knpkv/control-center:data-root:")
       assert.strictEqual(yield* fileSystem.readFileString(pendingMarkerPath), DATA_ROOT_MARKER_V1_CONTENT)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects a root when files created by this process have a different owner", () =>
     Effect.gen(function*() {
@@ -1295,7 +1296,7 @@ describe("Control Center CLI", () => {
 
       assert.isTrue(Result.isFailure(prepared))
       if (Result.isFailure(prepared)) assert.instanceOf(prepared.failure, PersistenceConfigError)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("adopts an existing private legacy Control Center root", () =>
     Effect.gen(function*() {
@@ -1313,7 +1314,7 @@ describe("Control Center CLI", () => {
 
       assert.strictEqual((yield* fileSystem.stat(root)).mode & 0o777, 0o700)
       assert.include(yield* fileSystem.readDirectory(root), ".control-center-root")
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("does not adopt a direct legacy database with a malformed pending marker", () =>
     Effect.gen(function*() {
@@ -1344,7 +1345,7 @@ describe("Control Center CLI", () => {
         const database = yield* Database
         yield* database.validateSchema
       }).pipe(Effect.provide(databaseLayer(dataPaths.persistenceConfig)), Effect.scoped)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("rejects a SQLite database without the exact Control Center schema", () =>
     Effect.gen(function*() {
@@ -1378,5 +1379,5 @@ describe("Control Center CLI", () => {
       assert.notInclude(yield* fileSystem.readDirectory(root), ".control-center-root")
       assert.deepStrictEqual((yield* fileSystem.readDirectory(root)).sort(), entriesBefore)
       assert.deepStrictEqual(yield* snapshotDatabaseFiles(fileSystem, path, root), databaseFilesBefore)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 })

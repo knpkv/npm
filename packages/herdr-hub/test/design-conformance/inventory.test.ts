@@ -1,6 +1,7 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { expect, it } from "@effect/vitest"
-import { Effect, FileSystem, Path } from "effect"
+import { Effect, FileSystem, Layer, Path } from "effect"
 import { loadReferences } from "../../../design-conformance/src/references.js"
 import { readReviewCapability, reviewInventory, reviewRoute } from "./inventory.js"
 
@@ -92,7 +93,7 @@ it("enumerates actual read routes independently of references, with dark-only re
   }
 })
 
-it.layer(NodeServices.layer)("Code frozen reference inputs", (it) => {
+it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("Code frozen reference inputs", (it) => {
   it.effect("declares the actual retry button for every combined history and comment fallback", () =>
     Effect.gen(function*() {
       const path = yield* Path.Path

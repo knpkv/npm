@@ -1,6 +1,6 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, FileSystem, Redacted } from "effect"
+import { Effect, FileSystem, Layer, Redacted } from "effect"
 import { tmpdir, userInfo } from "node:os"
 import process from "node:process"
 import { presentsCliToken, readCliToken, writeCliToken } from "../src/apps/cli-token.js"
@@ -15,7 +15,7 @@ const tempRoot = Effect.flatMap(
 )
 
 describe("CLI token", () => {
-  it.layer(NodeServices.layer, { excludeTestServices: true })((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer), { excludeTestServices: true })((it) => {
     // A token in a backup or a copied home must be dead after the next hub start.
     it.effect("writes a fresh token at every hub start, readable by the CLI and accepted only as written", () =>
       Effect.gen(function*() {

@@ -1,7 +1,8 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { expect, test } from "@playwright/test"
 import * as Clock from "effect/Clock"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
@@ -47,7 +48,7 @@ test("a scoped state preserves missing-route coverage from the authoritative liv
         if (routes.length === 0) expect(missing.every((finding) => finding.disposition === "required")).toBe(true)
         else expect(result.passed).toBe(true)
       }
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 })
 
@@ -81,7 +82,7 @@ test("hashed external SVG assets render with their intrinsic dimensions in refer
       )
       if (result === undefined) return yield* new RunnerFailure({ detail: "SVG check returned no verdict" })
       expect(result.passed).toBe(true)
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 })
 
@@ -132,7 +133,7 @@ test("hash-route navigation preserves query and fragment and waits for adapter s
       yield* runConformance(refs, { output, captureOnly: true }).pipe(Effect.provideService(LiveProduct, hashRouted))
       expect(yield* readJson(path.join(output, "captures.json"), Schema.Array(Identity)))
         .toEqual([{ screen: "toy", state: "passing", viewport: 390, theme: "light" }])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 })
 
@@ -260,7 +261,7 @@ test("toy refs prove required, waived, stale, coverage, legacy and touched decis
       )
       expect(accepted?.passed).toBe(true)
       expect(accepted?.findings).toEqual([])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 })
 
@@ -320,7 +321,7 @@ test("fully off-frame live regions retain metadata findings and obey legacy grac
       expect(grace?.shots.every((shot) => !shot.touched)).toBe(true)
       expect(yield* readJson(path.join(graceOutput, "result.json"), Result)).toEqual(grace)
       expect(yield* fs.exists(path.join(graceOutput, "index.html"))).toBe(true)
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 })
 
@@ -397,7 +398,7 @@ test("zero-height live regions retain membership findings and obey legacy grace 
       expect(grace?.shots.every((shot) => !shot.touched)).toBe(true)
       expect(yield* readJson(path.join(graceOutput, "result.json"), Result)).toEqual(grace)
       expect(yield* fs.exists(path.join(graceOutput, "index.html"))).toBe(true)
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 })
 
@@ -407,7 +408,7 @@ test("PNG refs reject a disabled pixel threshold, accept drift within 2% and req
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const cryptoService = yield* Crypto.Crypto
+      const digestService = yield* Digest.Digest
       const html = `<html data-design-ready=true><body>
         <style>body { margin: 0; } main { inline-size: 40px; block-size: 40px; background: rgb(255, 0, 0); }</style>
         <main data-region=content></main>
@@ -443,7 +444,7 @@ test("PNG refs reject a disabled pixel threshold, accept drift within 2% and req
           >
         ) {
           yield* fs.writeFile(path.join(initial.root, file), bytes)
-          const hash = yield* cryptoService.digest("SHA-256", bytes)
+          const hash = yield* digestService.digest(Digest.sha256, bytes)
           files[file] = Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("")
         }
         const encoded = yield* Schema.encodeEffect(Manifest)({ ...initial.manifest, files, states: [pngState] })
@@ -504,6 +505,6 @@ test("PNG refs reject a disabled pixel threshold, accept drift within 2% and req
       expect(artifacts?.["diff-frame"]).toBeDefined()
       expect(artifacts?.["diff-content"]).toBeDefined()
       expect(artifacts?.["diff-frame"]).not.toBe(artifacts?.["diff-content"])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 })

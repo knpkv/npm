@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Loopback executable boundary: no-arg/login reuse or start; serve stays foreground and print-only. */
-import { NodeRuntime, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeRuntime, NodeServices } from "@effect/platform-node"
 import { browserLaunch, BrowserOpener } from "@knpkv/browser-pairing/launch"
 import { Effect, Layer, Schema } from "effect"
 import { Command, Flag } from "effect/cli"
@@ -58,7 +58,7 @@ const services = Layer.mergeAll(
   BrowserOpener.layer,
   configuredPlanLayer.pipe(Layer.provide(FetchHttpClient.layer))
 ).pipe(
-  Layer.provideMerge(NodeServices.layer)
+  Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
 )
 const cli = readPackageVersion().pipe(Effect.flatMap((version) => Command.run(command, { version })))
 

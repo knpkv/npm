@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -111,7 +112,7 @@ describe("readiness canonical digests", () => {
         "sha256:3457c3cda1c632588f38717000b813965daa14534cdb886cce9c3b44fd74d8b2",
         "sha256:fe79bd5498d182b4c27a73322c3bb616e84326d9abb8a4808d7073f63fd79124"
       ])
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("is invariant to fact, observation, evidence, and environment ordering", () =>
     Effect.gen(function*() {
@@ -142,7 +143,7 @@ describe("readiness canonical digests", () => {
         yield* digestReadinessRule(decodeRule(rule)),
         yield* digestReadinessRule(decodeRule({ ...rule, definitions: [...rule.definitions].reverse() }))
       )
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("changes for every environment identity, policy, observation, and evidence dimension", () =>
     Effect.gen(function*() {
@@ -325,7 +326,7 @@ describe("readiness canonical digests", () => {
       )
       assert.isTrue(variantDigests.every((digest) => digest !== originalDigest))
       assert.strictEqual(new Set(variantDigests).size, variantDigests.length)
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("binds every release child and rule snapshot field", () =>
     Effect.gen(function*() {
@@ -394,7 +395,7 @@ describe("readiness canonical digests", () => {
         digestReadinessRule(decodeRule(variant)))
       assert.isTrue(releaseDigests.every((digest) => digest !== releaseDigest))
       assert.isTrue(ruleDigests.every((digest) => digest !== ruleDigest))
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it("serializes only digest-free normalized material", () => {
     const environment = decodeEnvironment(environmentRaw())
@@ -440,7 +441,7 @@ describe("readiness canonical digests", () => {
         evidenceOrder
       )
       assert.deepEqual(release.environments.map(({ environmentId }) => environmentId), environmentOrder)
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it("rejects ambiguous duplicate identities and incomplete V1 policy material", () => {
     const release = releaseRaw()

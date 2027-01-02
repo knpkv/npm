@@ -15,8 +15,9 @@
  * @since 0.1.0
  */
 import { AppsConfig, AppsConfigInvalid } from "@knpkv/hub-app"
-import { Clock, Crypto, Duration, Effect, FileSystem, Option, Path, Schedule, Schema } from "effect"
+import { Clock, Duration, Effect, FileSystem, Option, Path, Schedule, Schema } from "effect"
 import type { PlatformError, Scope } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { Hex } from "effect/encoding"
 
 /** `apps.json` is owned by nix (home-manager); the CLI may read it but never writes it. */
@@ -76,7 +77,7 @@ const isNotFound = (error: PlatformError.PlatformError) => error.reason._tag ===
 export const makeAppsStore = Effect.fn("AppsStore.make")(function*(options: AppsStoreOptions) {
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
 
   const read = fileSystem.readFileString(options.configPath).pipe(
     Effect.map(Option.some),
@@ -92,7 +93,7 @@ export const makeAppsStore = Effect.fn("AppsStore.make")(function*(options: Apps
     if ((yield* read).managedBy === "nix") return yield* new AppsConfigManaged({ managedBy: "nix" })
     const directory = path.dirname(options.configPath)
     yield* fileSystem.makeDirectory(directory, { recursive: true })
-    const tempId = yield* cryptoService.randomBytes(8)
+    const tempId = yield* secureRandom.randomBytes(8)
     const temp = path.join(directory, `.apps.json.${Hex.encode(tempId)}`)
     yield* fileSystem.writeFileString(temp, `${encodeConfig(next)}\n`, { flag: "wx" })
     // best-effort: a temp file left behind is a dot file the hub never reads.

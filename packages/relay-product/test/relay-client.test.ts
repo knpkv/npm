@@ -1,7 +1,8 @@
 import { describe, expect, it } from "@effect/vitest"
 import type { ObjectRef, RelayStreamFrame } from "@knpkv/relay/wire"
 import type { Schema } from "effect"
-import { Crypto, Effect, Exit, Fiber, Layer, ManagedRuntime, Stream } from "effect"
+import { Effect, Exit, Fiber, Layer, ManagedRuntime, Stream } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"
 
@@ -218,8 +219,8 @@ describe("Relay client writes", () => {
 
 describe("Relay conversations", () => {
   const testCrypto = Layer.succeed(
-    Crypto.Crypto,
-    Crypto.make({ randomBytes: (size) => new Uint8Array(size), digest: (_, data) => Effect.succeed(data) })
+    SecureRandom.SecureRandom,
+    SecureRandom.make((size) => new Uint8Array(size))
   )
   const runtimeFor = (server: FakeServer) =>
     ManagedRuntime.make(Layer.merge(Layer.succeed(HttpClient.HttpClient, server.client), testCrypto))

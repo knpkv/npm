@@ -1,5 +1,6 @@
-import type { Crypto, FileSystem, Path } from "effect"
+import type { FileSystem, Path } from "effect"
 import { Effect, Result } from "effect"
+import type { SecureRandom } from "effect/crypto"
 
 import { type BlobStoreError, blobStoreIoError } from "./BlobStoreError.js"
 import type { PinnedDirectory } from "./PinnedDirectory.js"
@@ -31,12 +32,10 @@ const linkResult = <A>(linked: A): LinkResult<A> => ({
 export const makeBlobPublisher = (
   fs: FileSystem.FileSystem,
   path: Path.Path,
-  cryptoService: Crypto.Crypto
+  secureRandom: SecureRandom.SecureRandom["Service"]
 ) => {
   const temporaryName = Effect.fn("BlobStore.temporaryName")(function*(directory: string) {
-    const random = yield* cryptoService.randomBytes(16).pipe(
-      Effect.mapError((cause) => blobStoreIoError("create temporary name", cause))
-    )
+    const random = yield* secureRandom.randomBytes(16)
     const suffix = Array.from(random, (byte) => byte.toString(16).padStart(2, "0")).join("")
     return path.join(directory, `.incoming-${suffix}`)
   })

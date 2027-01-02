@@ -1,5 +1,5 @@
 /** Assemble V1 readiness facts from persisted, exact delivery evidence. @module */
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -139,7 +139,7 @@ export const assembleReadinessFacts = Effect.fn("ReadinessEvaluation.assembleFac
   readonly evaluatedAt: UtcTimestamp
   readonly previousObservations: ReadonlyArray<ReadinessFactObservation>
 }) {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const { evaluatedAt, inspection, persistence, releaseId, workspaceId } = input
   const failure = (operation: ReadinessEvaluationFailure["operation"]) =>
     new ReadinessEvaluationFailure({
@@ -155,7 +155,7 @@ export const assembleReadinessFacts = Effect.fn("ReadinessEvaluation.assembleFac
         : "readiness-publication-failed"
     })
   const identity = (value: string) =>
-    stableUuid(cryptoService, `${workspaceId}\u0000readiness-v1\u0000${value}`, () => failure("evidence"))
+    stableUuid(digestService, `${workspaceId}\u0000readiness-v1\u0000${value}`, () => failure("evidence"))
   const byNode = new Map<GraphNodeId, FactContribution>()
   const projections = new Map(inspection.entityProjections.map(({ projection }) => [projection.entityId, projection]))
   for (const node of inspection.nodes) {

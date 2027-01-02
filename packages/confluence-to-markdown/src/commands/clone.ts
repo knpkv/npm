@@ -1,6 +1,7 @@
 /**
  * Clone command for Confluence CLI.
  */
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Command, Flag as Options, Prompt } from "effect/cli"
@@ -37,7 +38,7 @@ export const makeCloneOperationLayer = (
     Layer.provideMerge(ConverterPipeline),
     Layer.provideMerge(LocalFileSystemLayer),
     Layer.provideMerge(configLayer),
-    Layer.provideMerge(NodeServices.layer)
+    Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))
   )
 }
 

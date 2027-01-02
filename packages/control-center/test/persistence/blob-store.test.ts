@@ -1,7 +1,8 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { assert, describe, it } from "@effect/vitest"
 import type { Scope } from "effect"
-import { Crypto, Deferred, Effect, Fiber, FileSystem, Path, PlatformError, Ref, Result, Schema, Stream } from "effect"
+import { Deferred, Effect, Fiber, FileSystem, Path, PlatformError, Ref, Result, Schema, Stream } from "effect"
+import { Digest } from "effect/crypto"
 
 import { WorkspaceId } from "../../src/domain/identifiers.js"
 import { preserveNodeFileDescriptor } from "../../src/server/persistence/NodeFileDescriptor.js"
@@ -93,7 +94,7 @@ const withBlobStore = <A, E>(
     })
 
     return yield* use(store, root)
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+  }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
 
 describe("BlobDigest", () => {
   it("accepts only exact lowercase SHA-256 hex", () => {
@@ -126,7 +127,7 @@ describe("BlobStore", () => {
       if (Result.isFailure(result)) assert.instanceOf(result.failure, BlobContainmentError)
       assert.strictEqual((yield* fs.stat(outside)).mode & 0o777, modeBefore)
       assert.deepEqual(yield* fs.readDirectory(outside), [])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   descriptorIt.effect(
     "publishes synced owner-only bytes in the two-level content tree",
@@ -237,7 +238,7 @@ describe("BlobStore", () => {
         assert.lengthOf(results.filter(({ stored }) => stored), 1)
         assert.lengthOf(results.filter(({ stored }) => !stored), 1)
         assert.strictEqual(syncsBeforeWinnerContinues, 1)
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 
   descriptorIt.effect(
@@ -341,7 +342,7 @@ describe("BlobStore", () => {
         const reopened = yield* makeBlobStore({ blobRoot: root })
         assert.deepStrictEqual(yield* reopened.readAll(WORKSPACE_A, stored.ref.digest), bytes)
         assert.deepStrictEqual(yield* fs.readDirectory(derived.objectDirectory), [stored.ref.digest])
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 
   descriptorIt.effect(
@@ -386,7 +387,7 @@ describe("BlobStore", () => {
 
         assert.deepStrictEqual(yield* fs.readFile(derived.file), corrupt)
         assert.deepStrictEqual(yield* fs.readDirectory(derived.objectDirectory), [stored.ref.digest])
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 
   descriptorIt.effect(
@@ -539,7 +540,7 @@ describe("BlobStore", () => {
         if (Result.isFailure(result)) assert.instanceOf(result.failure, BlobContainmentError)
         assert.notInclude(JSON.stringify(result), decoder.decode(secret))
         assert.strictEqual(yield* fs.realPath(derived.file), secretPath)
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 
   descriptorIt.effect(
@@ -582,7 +583,7 @@ describe("BlobStore", () => {
         if (Result.isFailure(result)) assert.instanceOf(result.failure, BlobUnexpectedEofError)
         assert.isTrue(yield* Ref.get(truncated))
         assert.isTrue(yield* fs.exists(blobPath(path, root, WORKSPACE_A, stored.ref.digest).file))
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 
   descriptorIt.effect(
@@ -621,7 +622,7 @@ describe("BlobStore", () => {
         assert.isTrue(Result.isFailure(result))
         if (Result.isFailure(result)) assert.instanceOf(result.failure, BlobUnexpectedEofError)
         assert.isTrue(yield* Ref.get(truncated))
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 
   descriptorIt.effect(
@@ -654,15 +655,15 @@ describe("BlobStore", () => {
   it.effect("rejects oversized input before requesting a SHA-256 digest", () =>
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem
-      const cryptoService = yield* Crypto.Crypto
+      const digestService = yield* Digest.Digest
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "control-center-oversize-first-" })
       const root = Schema.decodeSync(BlobRoot)(directory)
       const digestCalls = yield* Ref.make(0)
-      const probingCrypto = Crypto.Crypto.of({
-        ...cryptoService,
+      const probingDigest = Digest.Digest.of({
+        ...digestService,
         digest: (algorithm, bytes) =>
           Ref.update(digestCalls, (count) => count + 1).pipe(
-            Effect.andThen(cryptoService.digest(algorithm, bytes))
+            Effect.andThen(digestService.digest(algorithm, bytes))
           )
       })
       const store = yield* makeBlobStore({
@@ -670,7 +671,7 @@ describe("BlobStore", () => {
         maximumBlobBytes: 64,
         maximumReadAllBytes: 64,
         maximumRangeBytes: 16
-      }).pipe(Effect.provideService(Crypto.Crypto, probingCrypto))
+      }).pipe(Effect.provideService(Digest.Digest, probingDigest))
       const result = yield* store.put(WORKSPACE_A, new Uint8Array(65), "durable").pipe(Effect.result)
 
       assert.isTrue(Result.isFailure(result))
@@ -679,7 +680,7 @@ describe("BlobStore", () => {
         assert.isNull(result.failure.digest)
       }
       assert.strictEqual(yield* Ref.get(digestCalls), 0)
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   descriptorIt.effect(
     "rejects oversized and out-of-bounds range reads",
@@ -783,7 +784,7 @@ describe("BlobStore", () => {
         assert.deepEqual(yield* fs.readDirectory(outside), [])
         assert.isFalse(yield* fs.exists(displacedShard))
         assert.deepEqual(yield* fs.readDirectory(derived.objectDirectory), [])
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 
   it.effect("fails closed when directory descriptor aliases are unavailable", () =>
@@ -816,7 +817,7 @@ describe("BlobStore", () => {
       assert.isTrue(Result.isFailure(result))
       if (Result.isFailure(result)) assert.instanceOf(result.failure, BlobContainmentError)
       assert.deepEqual(yield* fs.readDirectory(derived.objectDirectory), [])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   descriptorIt.effect(
     "closes file handles so the object root is removable after use",
@@ -831,7 +832,7 @@ describe("BlobStore", () => {
         yield* fs.remove(root, { recursive: true })
 
         assert.isFalse(yield* fs.exists(root))
-      }).pipe(Effect.provide(NodeServices.layer))
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]))
   )
 
   it.effect("redacts absolute paths from platform failure errors", () =>
@@ -845,7 +846,7 @@ describe("BlobStore", () => {
       if (Result.isFailure(result)) {
         assert.notInclude(JSON.stringify(result.failure), file)
       }
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 
   it.effect("fails initialization when the blob-root directory cannot be synced", () =>
     Effect.gen(function*() {
@@ -873,5 +874,5 @@ describe("BlobStore", () => {
         assert.instanceOf(result.failure, BlobStoreIoError)
         assert.strictEqual(result.failure.operation, "open directory for sync")
       }
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 })

@@ -77,9 +77,9 @@ const gateFixture = Effect.fn("ResourcesTest.gateFixture")(function*(fixture: Ga
   const descriptorFile = `${root}/descriptor`
   yield* original.writeFileString(descriptorFile, "")
   const base = yield* original.stat(root)
-  const device = 0x36
-  const minor = fixture.deviceMismatch === true ? 0x1d : device
-  const inode = (slot: number) => slot === 1 ? 98765 : 98766
+  const device = 0x36n
+  const minor = fixture.deviceMismatch === true ? 0x1dn : device
+  const inode = (slot: number) => slot === 1 ? 98765n : 98766n
   const file = (slot: number) => `/fixture/gate/${slot === 1 ? "heavy-gate.lock" : "heavy-gate-2.lock"}`
   const acquirers = fixture.acquirers ?? [42, 42]
   const holders = fixture.holders ?? [42]
@@ -93,8 +93,8 @@ const gateFixture = Effect.fn("ResourcesTest.gateFixture")(function*(fixture: Ga
     const slot = descriptor === null ? path.endsWith("heavy-gate-2.lock") ? 2 : 1 : Number(descriptor[2]) === 8 ? 2 : 1
     return {
       ...base,
-      dev: descriptor !== null && Number(descriptor[1]) === fixture.collisionPid ? 0x47 : device,
-      ino: Option.some(descriptor?.[2] === "0" && fixture.descriptorTarget !== undefined ? 123 : inode(slot))
+      dev: descriptor !== null && Number(descriptor[1]) === fixture.collisionPid ? 0x47n : device,
+      ino: Option.some(descriptor?.[2] === "0" && fixture.descriptorTarget !== undefined ? 123n : inode(slot))
     }
   }
   let inventoryReads = 0

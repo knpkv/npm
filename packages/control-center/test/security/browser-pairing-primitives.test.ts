@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Crypto, Effect, Result, Schema } from "effect"
+import { Effect, Result, Schema } from "effect"
+import { Digest } from "effect/crypto"
 import packageManifest from "../../package.json" with { type: "json" }
 import { CsrfToken, PairingCode, PairSessionRequest } from "../../src/api/session.js"
 import { hashCsrfToken, verifyCsrfToken } from "../../src/server/security/RequestSecurity.js"
@@ -28,10 +29,10 @@ describe("Control Center browser pairing seam", () => {
       const digest = yield* hashCsrfToken(pairingCode)
       yield* verifyCsrfToken(pairingCode, digest)
     }).pipe(Effect.provideService(
-      Crypto.Crypto,
-      Crypto.make({
-        randomBytes: (size) => new Uint8Array(size).fill(0xab),
-        digest: () => Effect.succeed(new Uint8Array(32).fill(0xab))
+      Digest.Digest,
+      Digest.Digest.of({
+        digest: () => Effect.succeed(new Uint8Array(32).fill(0xab)),
+        digestHex: () => Effect.die("not used")
       })
     )))
 })

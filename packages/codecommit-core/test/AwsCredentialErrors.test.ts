@@ -8,10 +8,11 @@ describe("isCredentialInvalidCause", () => {
     assert.isTrue(isCredentialInvalidCause(new AwsErrors.ExpiredTokenException({ message: "expired" })))
   })
 
-  it("recognises the wire tag of an error the provider client doesn't know", () => {
+  it("recognises the wire code of an error the provider client doesn't know", () => {
     const unknown = new AwsErrors.UnknownAwsError({
-      errorTag: "UnrecognizedClientException",
-      errorData: undefined,
+      status: 400,
+      code: "UnrecognizedClientException",
+      body: undefined,
       message: "The security token included in the request is invalid"
     })
     assert.isTrue(isCredentialInvalidCause(unknown))
@@ -19,7 +20,12 @@ describe("isCredentialInvalidCause", () => {
 
   it("keeps a missing grant out: the credentials work and the identity still holds", () => {
     assert.isFalse(isCredentialInvalidCause(new AwsErrors.AccessDeniedException({ message: "not authorized" })))
-    const optIn = new AwsErrors.UnknownAwsError({ errorTag: "OptInRequired", errorData: undefined, message: "opt in" })
+    const optIn = new AwsErrors.UnknownAwsError({
+      status: 400,
+      code: "OptInRequired",
+      body: undefined,
+      message: "opt in"
+    })
     assert.isFalse(isCredentialInvalidCause(optIn))
   })
 

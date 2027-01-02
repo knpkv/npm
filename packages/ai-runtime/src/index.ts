@@ -1,7 +1,6 @@
 /** Provider-neutral Effect protocol for durable local agents. @module */
 
 export {
-  AgentRuntimeMetadata,
   AgentRuntimeMetadataError,
   type LocalCliRuntimeMetadataOptions,
   readLocalCliRuntimeMetadata
@@ -38,6 +37,7 @@ export {
   layerAgentRuntime,
   makeAgentRuntime
 } from "./runtime.js"
+export { AgentRuntimeMetadata } from "./runtimeMetadata.js"
 export {
   MAXIMUM_MODEL_VISIBLE_TOOL_RESULT_BYTES,
   runToolAgent,

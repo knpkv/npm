@@ -1,7 +1,7 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, layer } from "@effect/vitest"
 import { HubPaths, JobStore, makeFleetService, standaloneDefaults } from "@knpkv/herdr-fleet"
-import { Effect, FileSystem, Path } from "effect"
+import { Effect, FileSystem, Layer, Path } from "effect"
 import { makeHostdOperations } from "../src/hostd.js"
 import { startHttpServer } from "../src/http.js"
 import { ownerTable } from "./fixtures/hub-paths.js"
@@ -15,7 +15,7 @@ const assets = {
   worker: ""
 }
 
-layer(NodeServices.layer)("standalone hostd serving", (it) => {
+layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("standalone hostd serving", (it) => {
   // A clean machine has no Herdr and its HOME is no repository: the hub must still answer, saying so.
   it.effect("serves the super-app with the real standalone operations on a machine without Herdr or a repository", () =>
     Effect.gen(function*() {

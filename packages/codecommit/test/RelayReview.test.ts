@@ -40,6 +40,7 @@ const patchSpawner = (chunks: ReadonlyArray<Uint8Array>) =>
     Effect.succeed(ChildProcessSpawner.makeHandle({
       all: Stream.empty,
       exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+      exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
       getInputFd: () => Sink.drain,
       getOutputFd: () => Stream.empty,
       isRunning: Effect.succeed(false),
@@ -256,6 +257,7 @@ describe("RelayReview", () => {
         return Effect.succeed(ChildProcessSpawner.makeHandle({
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+          exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
           isRunning: Effect.succeed(false),

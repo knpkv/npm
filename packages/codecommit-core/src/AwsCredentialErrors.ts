@@ -32,13 +32,13 @@ export const credentialInvalidTags: ReadonlySet<string> = new Set([
   "AuthFailure"
 ])
 
-const tagOf = <Value>(value: Value, key: "_tag" | "errorTag"): string =>
+const tagOf = <Value>(value: Value, key: "_tag" | "code"): string =>
   Predicate.hasProperty(value, key) && Predicate.isString(value[key]) ? value[key] : ""
 
 /**
  * Whether a provider error says the credentials are invalid: its tag, or, for an error the provider
- * client doesn't know (`UnknownAwsError`), its wire tag.
+ * client doesn't know (`UnknownAwsError`), its wire code.
  */
 export const isCredentialInvalidCause = <Cause>(cause: Cause): boolean =>
   credentialInvalidTags.has(tagOf(cause, "_tag")) ||
-  (tagOf(cause, "_tag") === "UnknownAwsError" && credentialInvalidTags.has(tagOf(cause, "errorTag")))
+  (tagOf(cause, "_tag") === "UnknownAwsError" && credentialInvalidTags.has(tagOf(cause, "code")))

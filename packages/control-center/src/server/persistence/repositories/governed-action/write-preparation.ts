@@ -1,4 +1,4 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 
@@ -117,7 +117,7 @@ export const encodeJson = <Value, Encoded, Requirements>(
 export const encodeTimestamp = (operation: string, value: typeof UtcTimestamp.Type) =>
   encodeJson(operation, UtcTimestamp, value)
 
-export const prepareCompanion = (cryptoService: Crypto.Crypto) =>
+export const prepareCompanion = (digestService: Digest.Digest["Service"]) =>
   Effect.fn("GovernedActionWriter.prepareCompanion")(function*(
     companion: GovernedActionCommitCompanion
   ): Effect.fn.Return<PreparedCompanion, GovernedActionInputError | PersistenceOperationError> {
@@ -129,7 +129,7 @@ export const prepareCompanion = (cryptoService: Crypto.Crypto) =>
           _tag: "authorization",
           value: companion,
           digest: yield* digestGovernedActionAuthorization(companion.authorization).pipe(
-            Effect.provideService(Crypto.Crypto, cryptoService),
+            Effect.provideService(Digest.Digest, digestService),
             Effect.mapError(() => new PersistenceOperationError({ operation: "governed-action.digest-authorization" }))
           ),
           json: yield* encodeJson(
@@ -149,7 +149,7 @@ export const prepareCompanion = (cryptoService: Crypto.Crypto) =>
       case "dispatch": {
         const attempt = companion.attempt
         const evaluationDigest = yield* digestGovernedActionPolicyEvaluation(companion.policyEvaluation).pipe(
-          Effect.provideService(Crypto.Crypto, cryptoService),
+          Effect.provideService(Digest.Digest, digestService),
           Effect.mapError(() => new PersistenceOperationError({ operation: "governed-action.digest-policy" }))
         )
         if (
@@ -172,7 +172,7 @@ export const prepareCompanion = (cryptoService: Crypto.Crypto) =>
             companion.policyEvaluation.evaluatedAt
           ),
           attemptDigest: yield* digestGovernedActionAttempt(attempt).pipe(
-            Effect.provideService(Crypto.Crypto, cryptoService),
+            Effect.provideService(Digest.Digest, digestService),
             Effect.mapError(() => new PersistenceOperationError({ operation: "governed-action.digest-attempt" }))
           ),
           attemptJson: yield* encodeJson("governed-action.encode-attempt", AttemptJson, attempt),
@@ -184,7 +184,7 @@ export const prepareCompanion = (cryptoService: Crypto.Crypto) =>
           _tag: "policyDenial",
           value: companion,
           evaluationDigest: yield* digestGovernedActionPolicyEvaluation(companion.policyEvaluation).pipe(
-            Effect.provideService(Crypto.Crypto, cryptoService),
+            Effect.provideService(Digest.Digest, digestService),
             Effect.mapError(() => new PersistenceOperationError({ operation: "governed-action.digest-policy" }))
           ),
           evaluationJson: yield* encodeJson(

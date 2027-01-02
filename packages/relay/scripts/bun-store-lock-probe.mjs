@@ -5,7 +5,7 @@
  *
  * Usage: bun scripts/bun-store-lock-probe.mjs <bundle> <directory>
  */
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { Effect, Layer } from "effect"
 import console from "node:console"
 import { join } from "node:path"
@@ -40,5 +40,5 @@ const program = Effect.gen(function* () {
   yield* Effect.scoped(make(options))
 })
 
-await Effect.runPromise(program.pipe(Effect.provide(NodeServices.layer)))
+await Effect.runPromise(program.pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])))
 console.log("Bun store lock: refused a second owner as RelayStoreLocked, reopened after close")

@@ -1,7 +1,7 @@
 import { isIP } from "node:net"
 
 import * as Cause from "effect/Cause"
-import * as Crypto from "effect/Crypto"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as HttpApiError from "effect/http-api/HttpApiError"
 import * as HttpEffect from "effect/http/HttpEffect"
@@ -186,7 +186,7 @@ const transformSchemaDefect = <A, E, R>(
 export const requestBoundaryLayer = HttpRouter.middleware(
   Effect.gen(function*() {
     const bindConfig = yield* ApiBindConfiguration
-    const cryptoService = yield* Crypto.Crypto
+    const secureRandom = yield* SecureRandom.SecureRandom
     const limiter = yield* RateLimiter.RateLimiter
     const policy = yield* RequestLimitPolicy
 
@@ -246,7 +246,7 @@ export const requestBoundaryLayer = HttpRouter.middleware(
         return yield* withCorrelationResponse(withOuterHeaders, context.correlationId)
       }).pipe(
         Effect.provideService(ApiBindConfiguration, bindConfig),
-        Effect.provideService(Crypto.Crypto, cryptoService),
+        Effect.provideService(SecureRandom.SecureRandom, secureRandom),
         Effect.provideService(RateLimiter.RateLimiter, limiter),
         Effect.provideService(RequestLimitPolicy, policy)
       )

@@ -1,4 +1,4 @@
-import { NodeHttpClient, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node"
 import { expect, layer } from "@effect/vitest"
 import { browserLaunch, BrowserOpener } from "@knpkv/browser-pairing/launch"
 import {
@@ -57,7 +57,9 @@ const launchLayer = Layer.effectContext(Effect.gen(function*() {
 const fixtures = Catalog.layer.pipe(
   Layer.provideMerge(fixtureSourceLayer),
   // Merge the capture last so live Node stdout cannot replace it in the retained platform context.
-  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeHttpClient.layerNodeHttp, launchLayer, disconnectedLayer))
+  Layer.provideMerge(
+    Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp, launchLayer, disconnectedLayer)
+  )
 )
 
 const optionsFor = Effect.gen(function*() {

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { ReadClient, ReviewClient } from "@knpkv/codecommit-core"
@@ -46,7 +47,7 @@ const THIRD_ID = PluginConnectionId.make("01890f6f-6d6a-7cc0-98d2-000000000093")
 const CREATED_AT = fixtureTimestamps.created
 
 describe("connection credentials", () => {
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     for (const providerId of ["codecommit", "codepipeline"] satisfies ReadonlyArray<"codecommit" | "codepipeline">) {
       it.effect(`${providerId} forwards each connection's AWS profile and region`, () =>
         Effect.gen(function*() {

@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { fleetResponseBodyMaxBytes } from "@knpkv/herdr-fleet"
 import { AgentWorkerIdentity } from "@knpkv/herdr-fleet/model"
@@ -44,7 +44,7 @@ const fixtureDatabase = (path: string): DatabaseSync => {
 }
 
 // Each test effect is an application boundary; @effect/vitest scopes its Node services.
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 
 const openScopedStore = (path: string) =>
   Effect.gen(function*() {

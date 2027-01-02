@@ -6,7 +6,7 @@
  * command in hints. The refresh rules themselves are covered once in
  * `@knpkv/atlassian-common`'s cli-auth tests.
  */
-import { NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { HomeDirectoryLive, loadOAuthConfig, saveOAuthConfig, saveProfileToken } from "@knpkv/atlassian-common/config"
 import { ConfigProvider } from "effect"
@@ -41,7 +41,9 @@ const rejectingClient = Layer.succeed(
 const withAuth = <A, E>(use: (auth: ConfluenceAuth["Service"]) => Effect.Effect<A, E>) =>
   ConfluenceAuth.pipe(
     Effect.flatMap(use),
-    Effect.provide(confluenceAuthLayer.pipe(Layer.provide(Layer.mergeAll(rejectingClient, NodeServices.layer))))
+    Effect.provide(
+      confluenceAuthLayer.pipe(Layer.provide(Layer.mergeAll(rejectingClient, NodeServices.layer, NodeCrypto.layer)))
+    )
   )
 
 const token = (expiresAt: number) => ({

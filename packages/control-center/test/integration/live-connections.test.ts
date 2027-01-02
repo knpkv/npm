@@ -1,12 +1,15 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import { HttpApiClient } from "effect/http-api"
+import * as Cookies from "effect/http/Cookies"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Redacted from "effect/Redacted"
 
@@ -194,7 +197,7 @@ const executeLiveJourney = Effect.fn("controlCenter.executeLiveConnectionJourney
         responseMode: "decoded-and-response"
       })
   )
-  const sessionCookie = pairResponse.cookies.cookies.cc_session
+  const sessionCookie = Option.getOrUndefined(Cookies.get(pairResponse.cookies, "cc_session"))
   if (sessionCookie === undefined) {
     return yield* Effect.die("live integration pairing did not issue a session cookie")
   }
@@ -477,5 +480,5 @@ describe("Control Center live provider integration", () => {
         bindings: evidence.bindings,
         identities: evidence.identities
       })
-    }).pipe(Effect.provide([FetchHttpClient.layer, NodeServices.layer])))
+    }).pipe(Effect.provide([FetchHttpClient.layer, NodeServices.layer, NodeCrypto.layer])))
 })

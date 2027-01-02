@@ -26,7 +26,8 @@ import {
   OAuthConfigSchema
 } from "@knpkv/atlassian-common/config"
 import * as Context from "effect/Context"
-import type * as Crypto from "effect/Crypto"
+import type * as Digest from "effect/crypto/Digest"
+import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import type { HttpClient } from "effect/http"
@@ -158,7 +159,7 @@ export const confluenceCliDescriptor: AtlassianCliDescriptor = {
 export const layer: Layer.Layer<
   ConfluenceAuth,
   never,
-  HttpClient.HttpClient | ChildProcessSpawner.ChildProcessSpawner | Crypto.Crypto
+  HttpClient.HttpClient | ChildProcessSpawner.ChildProcessSpawner | Digest.Digest | SecureRandom.SecureRandom
 > = Layer.effect(
   ConfluenceAuth,
   Effect.map(

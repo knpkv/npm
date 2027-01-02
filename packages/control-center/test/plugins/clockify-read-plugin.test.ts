@@ -2,7 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import { assert, describe, it } from "@effect/vitest"
 import { ClockifyApiClient, ClockifyApiConfig, type UpdateTimeEntryParams } from "@knpkv/clockify-api-client"
 import * as Cause from "effect/Cause"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as DateTime from "effect/DateTime"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
@@ -121,10 +121,14 @@ const withConnection = <Value, Error>(
   provider: ClockifyReadProvider,
   use: Effect.Effect<Value, Error, PluginConnection | AuthorizedPluginExecutor>,
   configured: Schema.Json = configuration,
-  cryptoLayer: Layer.Layer<Crypto.Crypto> = NodeCrypto.layer
+  digestLayer: Layer.Layer<Digest.Digest> = NodeCrypto.layer
 ): Effect.Effect<Value, Error | PluginFailure> => {
   const runtime = makeClockifyReadPluginRuntimeFromProvider(provider, configured)
-  return use.pipe(Effect.provide(runtime.layer.pipe(Layer.provide(cryptoLayer))), Effect.scoped)
+  return Effect.scoped(
+    Layer.build(runtime.layer.pipe(Layer.provide(digestLayer))).pipe(
+      Effect.flatMap((services) => Effect.provide(use, services))
+    )
+  )
 }
 
 const withActionRuntime = <Value, Error>(
@@ -618,12 +622,9 @@ describe("ClockifyReadPlugin", () => {
               )
           )
         )
-      const cryptoLayer = Layer.succeed(
-        Crypto.Crypto,
-        Crypto.make({
-          randomBytes: (size) => new Uint8Array(size),
-          digest
-        })
+      const digestLayer = Layer.succeed(
+        Digest.Digest,
+        Digest.Digest.of({ digest, digestHex: () => Effect.die("not used") })
       )
       const provider = baseProvider({
         getTimeEntries: (_workspaceId, userId) =>
@@ -639,7 +640,7 @@ describe("ClockifyReadPlugin", () => {
           maximumPages: 1,
           maximumConcurrency: 2
         },
-        cryptoLayer
+        digestLayer
       ).pipe(Effect.forkChild)
 
       yield* Deferred.await(twoEntered)

@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, layer } from "@effect/vitest"
 import { describeCall, invoke } from "@knpkv/capability"
 import { Effect, Exit, Layer, Option, Schema } from "effect"
@@ -123,7 +123,8 @@ const services = (options: {
           return new CodeCommitReviewReceipt({ operationId: "comment:c-1", summary: "Pull request comment posted" })
         }))
     }),
-    NodeServices.layer
+    NodeServices.layer,
+    NodeCrypto.layer
   )
 
 layer(services())("CodeCommit Relay capabilities", (it) => {
@@ -191,6 +192,7 @@ layer(services())("CodeCommit Relay capabilities", (it) => {
         target: { account: { profile: "work", region: "us-east-1" }, revisionId: "rev-7", sourceCommit: "a".repeat(40) }
       })
       const tokens = posted.map((action) => action.clientRequestToken)
+      expect(tokens[0]).toBe("fa80edf80fcb67e1c1df24cca9fb0157ed52d66a13d7a34954737fcac0dd959a")
       expect(tokens[0]).toBe(tokens[1])
       expect(tokens[2]).not.toBe(tokens[0])
     }))

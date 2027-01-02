@@ -1,4 +1,4 @@
-import * as Crypto from "effect/Crypto"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -7,7 +7,6 @@ import * as SqlSchema from "effect/sql/SqlSchema"
 import { EnvironmentId, ReleaseId, WorkspaceId } from "../../../../domain/identifiers.js"
 import { UtcTimestamp } from "../../../../domain/utcTimestamp.js"
 import { Database } from "../../Database.js"
-import { PersistenceOperationError } from "../../errors.js"
 import { readChanges } from "../internal.js"
 import {
   type AcknowledgeReadinessInvalidationRequest,
@@ -43,7 +42,7 @@ const AffectedEnvironmentRow = Schema.Struct({
 
 export const makeReadinessQueue = Effect.gen(function*() {
   const database = yield* Database
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const sql = database.sql
 
   const readEnvironmentQueue = SqlSchema.findOne({
@@ -163,8 +162,7 @@ export const makeReadinessQueue = Effect.gen(function*() {
     }
     const claimedAt = encodeTimestamp(claimedAtValue)
     const expiresAt = encodeTimestamp(request.leaseExpiresAt)
-    const token = yield* cryptoService.randomUUIDv7.pipe(
-      Effect.mapError(() => new PersistenceOperationError({ operation: "readiness.claim-token" })),
+    const token = yield* secureRandom.uuidV7().pipe(
       Effect.map(ReadinessLeaseToken.make)
     )
     if (request._tag === "environment") {

@@ -1,7 +1,7 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { expect, it } from "@effect/vitest"
 import { type ReviewRun } from "@knpkv/review"
-import { Effect, Exit, FileSystem, Option, Path, PlatformError } from "effect"
+import { Effect, Exit, FileSystem, Layer, Option, Path, PlatformError } from "effect"
 import { makeReviewRunReader } from "../src/server/review/ReviewRunReader.js"
 import { makeReviewRunStore } from "../src/server/review/ReviewRunStore.js"
 
@@ -25,7 +25,7 @@ const run: ReviewRun = {
   threads: []
 }
 
-it.layer(NodeServices.layer)("completed review persistence", (it) => {
+it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("completed review persistence", (it) => {
   it.effect("refuses symlinked or permissive history directories without reading or writing records", () =>
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem
@@ -91,7 +91,9 @@ it.layer(NodeServices.layer)("completed review persistence", (it) => {
       const reader = yield* makeReviewRunReader(root)
       expect(yield* reader.read({ ...run.identity, headRevision: "head-2" })).toEqual(run)
       expect(yield* reader.read({ ...run.identity, subjectId: "pr-36" })).toBeNull()
-      expect((yield* fs.readDirectory(root)).every((name) => /^[a-f0-9]{64}\.json$/u.test(name))).toBe(true)
+      expect(yield* fs.readDirectory(root)).toEqual([
+        "34b265d2917e958db4e4db2e8139a43e52e5437cd87762ad2833eaa1d6f03c21.json"
+      ])
     }))
 
   it.effect("a late result explicitly retains the newer completed run", () =>

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { DateTime, Effect, Ref, Result, Schema } from "effect"
@@ -116,7 +117,7 @@ const withPersistence = <Success, Failure>(use: Effect.Effect<Success, Failure, 
   Effect.gen(function*() {
     const config = yield* makePersistenceTestConfig("control-center-authorized-shares-")
     return yield* use.pipe(Effect.provide(persistenceLayer(config)))
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const makeTestService = Effect.fn("AuthorizedSharesTest.makeService")(function*(input?: {
   readonly grant?: AuthorizedShareGrant

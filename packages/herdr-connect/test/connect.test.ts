@@ -1,10 +1,9 @@
-import { NodeHttpClient, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import type { HerdrUnavailableReason, HostConfiguration, HostOperations } from "@knpkv/herdr-fleet"
 import { fleetResponseBodyMaxBytes, JobStore, makeFleetService } from "@knpkv/herdr-fleet"
 import {
   Clock,
-  Crypto,
   Deferred,
   Effect,
   Fiber,
@@ -17,6 +16,7 @@ import {
   Schema,
   Stream
 } from "effect"
+import * as Digest from "effect/crypto/Digest"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import { TestClock } from "effect/testing"
@@ -59,7 +59,7 @@ import { boundedTerminalLines, makeHerdrTerminalConnector, terminalEventMaxLineB
 import { calendarConnectAgents, connectLineageRows } from "../src/view.js"
 
 // Each test effect is an application boundary; @effect/vitest scopes its test layer.
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 // The HTTP integration case owns this client layer for the test lifetime.
 const provideNodeHttpClient = Effect.provide(NodeHttpClient.layerNodeHttp)
 // The scroll test installs a deterministic clock at its test boundary.
@@ -1220,13 +1220,13 @@ describe("Connect public seams", () => {
               }]
             })
         }
-        const cryptoService = yield* Crypto.Crypto
+        const digestService = yield* Digest.Digest
         // This client runs the real local inventory and the peer's bounded safe response decoder.
         const client = HttpClient.make((request) =>
           Effect.gen(function*() {
             const local = yield* Effect.result(
               localConnectAgents(hostConfiguration(root), source, activity, relationships, 1).pipe(
-                Effect.provideService(Crypto.Crypto, cryptoService)
+                Effect.provideService(Digest.Digest, digestService)
               )
             )
             if (Result.isSuccess(local)) {

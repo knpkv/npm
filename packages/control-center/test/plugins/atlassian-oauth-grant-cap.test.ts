@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { CONFLUENCE_SCOPES, JIRA_SCOPES } from "@knpkv/atlassian-common/auth"
@@ -114,5 +115,5 @@ describe("AtlassianOAuthGrants capacity", () => {
       yield* Deferred.succeed(releaseExchanges, undefined)
       assert.lengthOf(yield* Fiber.join(exchanges), MAXIMUM_PENDING_GRANTS)
       assert.strictEqual(yield* grants.pendingGrantCount, MAXIMUM_PENDING_GRANTS)
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 })

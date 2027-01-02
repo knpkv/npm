@@ -12,6 +12,7 @@ import { Context, Effect, Layer } from "effect"
 import { HttpClient } from "effect/http"
 
 import { makeApiError, withAwsContext } from "../AwsClient/internal.js"
+import { retryReads } from "../AwsClient/readRetry.js"
 import { AwsClientConfig } from "../AwsClientConfig.js"
 import type { AwsClientError } from "../Errors.js"
 import type { CodeCommitReviewAction, CodeCommitReviewTarget } from "./models.js"
@@ -268,7 +269,7 @@ export const CodeCommitReviewProviderLive = Layer.effect(
           codecommit.getPullRequestApprovalStates({
             pullRequestId: target.pullRequestId,
             revisionId: target.revisionId
-          })
+          }).pipe(retryReads)
         )),
       getCommentsPage: ({ nextToken, target }) =>
         provideRuntime(callProvider(
@@ -281,7 +282,7 @@ export const CodeCommitReviewProviderLive = Layer.effect(
             afterCommitId: target.sourceCommit,
             maxResults: 100,
             ...(!(nextToken === null) && { nextToken })
-          })
+          }).pipe(retryReads)
         ))
     } satisfies CodeCommitReviewProviderService
   })

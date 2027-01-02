@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { AgentContextFingerprint, AgentProviderId, MAXIMUM_AGENT_RUNTIME_EVENT_BYTES } from "@knpkv/ai-runtime"
@@ -328,7 +329,7 @@ const withRepository = <Success, Failure>(use: Effect.Effect<Success, Failure, A
     return yield* withRepositoryConfig(config, use)
   }).pipe(
     // @effect-diagnostics-next-line strictEffectProvide:off
-    Effect.provide(NodeServices.layer),
+    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Effect.scoped
   )
 
@@ -1211,7 +1212,7 @@ describe("agent job review results", () => {
       )
     }).pipe(
       // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       Effect.scoped
     ))
 

@@ -29,7 +29,8 @@ import {
   writeSecureFile
 } from "@knpkv/atlassian-common/config"
 import * as Clock from "effect/Clock"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import { Base64Url } from "effect/encoding"
 import * as FileSystem from "effect/FileSystem"
@@ -448,7 +449,8 @@ const restoreGrantAfterSaveFailure = Effect.fn("AtlassianOAuthGrants.restoreAfte
 
 /** Build one process-local grant manager over Effect platform services. */
 export const makeAtlassianOAuthGrants = Effect.fn("AtlassianOAuthGrants.make")(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const fileSystem = yield* FileSystem.FileSystem
   const httpClient = yield* HttpClient.HttpClient
   const path = yield* Path.Path
@@ -524,16 +526,16 @@ export const makeAtlassianOAuthGrants = Effect.fn("AtlassianOAuthGrants.make")(f
     )
     if (config === null) return { _tag: "configuration-required", callbackUrl: redirectUri }
 
-    const stateBytes = yield* cryptoService.randomBytes(32).pipe(Effect.mapError(unavailable))
+    const stateBytes = yield* secureRandom.randomBytes(32)
     const grantId = yield* Schema.decodeUnknownEffect(AtlassianOAuthGrantId)(Base64Url.encode(stateBytes)).pipe(
       Effect.mapError(unavailable)
     )
     const codeVerifier = yield* generateCodeVerifier().pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(SecureRandom.SecureRandom, secureRandom),
       Effect.mapError(unavailable)
     )
     const codeChallenge = yield* computeCodeChallenge(codeVerifier).pipe(
-      Effect.provideService(Crypto.Crypto, cryptoService),
+      Effect.provideService(Digest.Digest, digestService),
       Effect.mapError(unavailable)
     )
     const createdAtMilliseconds = yield* Clock.currentTimeMillis

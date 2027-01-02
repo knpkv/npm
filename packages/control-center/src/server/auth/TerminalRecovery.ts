@@ -3,7 +3,6 @@ import type { FileSystem as FileSystemType, Path as PathType } from "effect"
 import {
   Clock,
   Context,
-  Crypto,
   DateTime,
   Effect,
   FileSystem,
@@ -16,6 +15,7 @@ import {
   Stdio,
   Stream
 } from "effect"
+import { Digest, SecureRandom } from "effect/crypto"
 import { Hex } from "effect/encoding"
 
 import { Actor } from "../../domain/actors.js"
@@ -59,7 +59,8 @@ const makeTerminalRecovery = Effect.fn("TerminalRecovery.make")(function*(
   initialDirectoryInfo: FileSystemType.File.Info
 ) {
   const repository = yield* AuthRepository
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
 
@@ -116,9 +117,7 @@ const makeTerminalRecovery = Effect.fn("TerminalRecovery.make")(function*(
           })
 
           yield* assertIdentity
-          const random = yield* cryptoService.randomBytes(16).pipe(
-            Effect.mapError(() => new AuthCryptoError())
-          )
+          const random = yield* secureRandom.randomBytes(16)
           const probe = path.join(alias, `.recovery-owner-${Hex.encode(random)}`)
           const opened = yield* fileSystem.open(probe, { flag: "wx", mode: 0o600 }).pipe(
             Effect.mapError(() => new TerminalRecoveryRefusedError({ reason: "data-directory-unavailable" }))
@@ -185,23 +184,18 @@ const makeTerminalRecovery = Effect.fn("TerminalRecovery.make")(function*(
 
       const createdAtMillis = yield* Clock.currentTimeMillis
       const createdAt = DateTime.makeUnsafe(createdAtMillis)
-      const pairingCodeIdValue = yield* cryptoService.randomUUIDv7.pipe(
-        Effect.mapError(() => new AuthCryptoError()),
+      const pairingCodeIdValue = yield* secureRandom.uuidV7().pipe(
         Effect.flatMap((value) =>
           Schema.decodeUnknownEffect(PairingCodeId)(value).pipe(
             Effect.mapError(() => new AuthCryptoError())
           )
         )
       )
-      const bytes = yield* cryptoService.randomBytes(32).pipe(
-        Effect.mapError(() => new AuthCryptoError())
-      )
+      const bytes = yield* secureRandom.randomBytes(32)
       const pairingCode = yield* Schema.decodeUnknownEffect(PairingCode)(Hex.encode(bytes)).pipe(
         Effect.mapError(() => new AuthCryptoError())
       )
-      const digest = yield* cryptoService.digest("SHA-256", bytes).pipe(
-        Effect.mapError(() => new AuthCryptoError())
-      )
+      const digest = yield* digestService.digest(Digest.sha256, bytes)
       const summary = yield* repository.recoverOwner({
         workspaceId: request.workspaceId,
         pairingCodeId: pairingCodeIdValue,
@@ -230,7 +224,7 @@ export const terminalRecoveryLayer = <UnparsedInput>(
 ): Layer.Layer<
   TerminalRecovery,
   Layer.Error<ReturnType<typeof databaseLayer>> | TerminalRecoveryRefusedError,
-  Crypto.Crypto | FileSystemType.FileSystem | PathType.Path
+  Digest.Digest | SecureRandom.SecureRandom | FileSystemType.FileSystem | PathType.Path
 > => {
   const database = databaseLayer(persistenceConfigInput)
   const quarantine = QuarantineRepository.layer.pipe(Layer.provide(database))

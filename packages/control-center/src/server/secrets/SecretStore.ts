@@ -1,5 +1,6 @@
 import type { FileSystem as FileSystemType, Scope } from "effect"
-import { Cause, Context, Crypto, Effect, FileSystem, Layer, Option, Path, Predicate, Ref, Result, Schema } from "effect"
+import { Cause, Context, Effect, FileSystem, Layer, Option, Path, Predicate, Ref, Result, Schema } from "effect"
+import { SecureRandom } from "effect/crypto"
 
 import { SecretRef } from "./SecretRef.js"
 import {
@@ -86,7 +87,7 @@ export class SecretStore extends Context.Service<SecretStore, SecretStoreService
 ) {
   static readonly layer = (
     options: SecretStoreOptions
-  ): Layer.Layer<SecretStore, SecretStoreError, Crypto.Crypto | FileSystem.FileSystem | Path.Path> =>
+  ): Layer.Layer<SecretStore, SecretStoreError, SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path> =>
     Layer.effect(SecretStore, makeSecretStore(options))
 }
 
@@ -126,11 +127,11 @@ export const makeSecretStore: (
 ) => Effect.Effect<
   SecretStore["Service"],
   SecretStoreError,
-  Crypto.Crypto | FileSystem.FileSystem | Path.Path
+  SecureRandom.SecureRandom | FileSystem.FileSystem | Path.Path
 > = Effect.fn("SecretStore.make")(function*(options: SecretStoreOptions) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const cryptoService = yield* Crypto.Crypto
+  const secureRandom = yield* SecureRandom.SecureRandom
   const decodedRoot = yield* decodeInput("configure secretRoot", SecretRoot, options.secretRoot)
   const maximumSecretBytes = yield* decodeInput(
     "configure maximumSecretBytes",
@@ -210,9 +211,7 @@ export const makeSecretStore: (
   }
 
   const randomName = Effect.fn("SecretStore.randomName")(function*(prefix: string) {
-    const random = yield* cryptoService.randomBytes(32).pipe(
-      Effect.mapError((cause) => secretStoreIoError("generate opaque reference", cause))
-    )
+    const random = yield* secureRandom.randomBytes(32)
     return `${prefix}${hex(random)}`
   })
 

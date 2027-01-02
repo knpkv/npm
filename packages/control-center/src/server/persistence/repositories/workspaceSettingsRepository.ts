@@ -1,5 +1,5 @@
 import * as Context from "effect/Context"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Data from "effect/Data"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -150,16 +150,14 @@ const isMalformedWorkspaceSettingsRecord = <UnparsedInput>(
   Predicate.hasProperty(failure, "row")
 
 const makeWorkspaceSettingsRepository = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const database = yield* Database
   const quarantine = yield* QuarantineRepository
-  const quarantineRow = makePersistedRowQuarantine(cryptoService, quarantine)
+  const quarantineRow = makePersistedRowQuarantine(digestService, quarantine)
   const sql = database.sql
 
   const digestText = Effect.fn("WorkspaceSettingsRepository.digestText")(function*(value: string) {
-    const digest = yield* cryptoService.digest("SHA-256", utf8Encoder.encode(value)).pipe(
-      Effect.mapError(() => new PersistenceOperationError({ operation: "workspace-settings.digest" }))
-    )
+    const digest = yield* digestService.digest(Digest.sha256, utf8Encoder.encode(value))
     return ContentBlobDigest.make(Hex.encode(digest))
   })
 
@@ -463,7 +461,7 @@ const makeWorkspaceSettingsRepository = Effect.gen(function*() {
         actorPersonId: decodedInput.actorPersonId,
         sessionId: decodedInput.sessionId
       }).pipe(
-        Effect.provideService(Crypto.Crypto, cryptoService),
+        Effect.provideService(Digest.Digest, digestService),
         Effect.mapError(() => new PersistenceOperationError({ operation: "workspace-settings.digest-mutation" }))
       )
       const encodedUpdatedAt = encodeTimestamp(decodedInput.updatedAt)

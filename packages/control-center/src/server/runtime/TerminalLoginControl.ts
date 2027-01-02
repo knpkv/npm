@@ -1,5 +1,6 @@
-import { ControlFileError, loginControlRouterWithMint, makeWebControl } from "@knpkv/browser-pairing/control"
-import { Crypto, Effect, Layer, Path, Redacted, Schema } from "effect"
+import { loginControlRouterWithMint, makeWebControl } from "@knpkv/browser-pairing/control"
+import { Effect, Layer, Path, Redacted, Schema } from "effect"
+import { SecureRandom } from "effect/crypto"
 import { Hex } from "effect/encoding"
 import { HttpServerRequest } from "effect/http"
 import { AuthRepository } from "../auth/AuthRepository.js"
@@ -41,8 +42,8 @@ export const terminalWebControl = Effect.fn("TerminalLoginControl.paths")(functi
 
 /** Generate a redacted control bearer once per listener; it is distinct from all browser credentials. */
 export const makeTerminalControlToken = Effect.gen(function*() {
-  const cryptoService = yield* Crypto.Crypto
-  const bytes = yield* cryptoService.randomBytes(32).pipe(Effect.mapError(() => new ControlFileError({})))
+  const secureRandom = yield* SecureRandom.SecureRandom
+  const bytes = yield* secureRandom.randomBytes(32)
   return Redacted.make(Hex.encode(bytes))
 })
 

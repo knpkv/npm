@@ -343,6 +343,7 @@ describe("sandbox security boundary", () => {
             ChildProcessSpawner.makeHandle({
               all: output,
               exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+              exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
               getInputFd: () => Sink.drain,
               getOutputFd: () => Stream.empty,
               isRunning: Effect.succeed(false),
@@ -386,9 +387,12 @@ describe("sandbox security boundary", () => {
       const stdin = command.options.stdin
       expect(stdin).toBeTypeOf("object")
       // stdin is either the input itself or a config carrying it; the env file is a piped stream.
-      const input = stdin === undefined || Predicate.isString(stdin) || Stream.isStream(stdin) ? stdin : stdin.stream
+      const input =
+        stdin === undefined || Predicate.isString(stdin) || Predicate.isNumber(stdin) || Stream.isStream(stdin)
+          ? stdin
+          : stdin.stream
       // The secrets must arrive as a piped stream; anything else fails the test rather than skipping it.
-      if (input === undefined || Predicate.isString(input)) {
+      if (!Stream.isStream(input)) {
         return yield* Effect.die("the container environment was not piped through stdin")
       }
       const chunks = yield* Stream.runCollect(input)
@@ -408,6 +412,7 @@ describe("sandbox security boundary", () => {
             ChildProcessSpawner.makeHandle({
               all: output,
               exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
+              exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(1) }),
               getInputFd: () => Sink.drain,
               getOutputFd: () => Stream.empty,
               isRunning: Effect.succeed(false),
@@ -445,6 +450,7 @@ describe("sandbox security boundary", () => {
             ChildProcessSpawner.makeHandle({
               all: output,
               exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
+              exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(1) }),
               getInputFd: () => Sink.drain,
               getOutputFd: () => Stream.empty,
               isRunning: Effect.succeed(false),
@@ -484,6 +490,7 @@ describe("sandbox security boundary", () => {
             ChildProcessSpawner.makeHandle({
               all: output,
               exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
+              exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(1) }),
               getInputFd: () => Sink.drain,
               getOutputFd: () => Stream.empty,
               isRunning: Effect.succeed(false),

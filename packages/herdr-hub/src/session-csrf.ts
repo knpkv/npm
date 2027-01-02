@@ -68,10 +68,10 @@ const resolve = (url: string, origin: string) => Option.liftThrowable(() => new 
  * resolves it (`/\host/x` is another host), and not an app's (`/apps/<id>/…`).
  */
 const onHub = (url: string, origin: string): boolean =>
-  Option.match(resolve(url, origin), {
-    onNone: () => false,
-    onSome: (resolved) => resolved.origin === origin && !resolved.pathname.startsWith("/apps/")
-  })
+  Option.exists(
+    resolve(url, origin),
+    (resolved) => resolved.origin === origin && !resolved.pathname.startsWith("/apps/")
+  )
 
 /** Whether `request` is a write to the hub that the transport gives the store's token. */
 const takesToken = (request: HttpClientRequest.HttpClientRequest, origin: string): boolean =>

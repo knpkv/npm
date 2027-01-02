@@ -21,15 +21,15 @@
     "design:check": "tsx scripts/main.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "4.0.0",
-    "@effect/platform-node-shared": "4.0.0",
+    "@effect/platform-node": "4.2.3",
+    "@effect/platform-node-shared": "4.2.3",
     "@playwright/test": "1.63.0",
-    "effect": "4.0.0",
+    "effect": "4.2.3",
     "pixelmatch": "^7.2.0",
     "pngjs": "^7.0.0"
   },
   "devDependencies": {
-    "@effect/vitest": "4.0.0",
+    "@effect/vitest": "4.2.3",
     "@types/node": "^26.6.4",
     "@types/pngjs": "^6.0.5",
     "tsx": "^4.23.15",

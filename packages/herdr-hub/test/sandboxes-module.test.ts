@@ -1,4 +1,4 @@
-import { NodeHttpClient, NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node"
 import { describe, expect, it, layer } from "@effect/vitest"
 import { type HostOperations, JobStore, makeFleetService } from "@knpkv/herdr-fleet"
 import { FleetHostName, SandboxJobKind, type SandboxObservation } from "@knpkv/herdr-fleet/model"
@@ -1060,7 +1060,7 @@ describe("host-local Sandboxes module", () => {
   })
 })
 
-layer(NodeServices.layer)("host-local Sandboxes module through a real Fleet", (it) => {
+layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("host-local Sandboxes module through a real Fleet", (it) => {
   it.effect("a retry from the hub's own loopback still waits for approval, bound to the owner's record", () =>
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem

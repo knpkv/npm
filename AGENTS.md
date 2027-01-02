@@ -425,7 +425,7 @@ It listens at `http://127.0.0.1:4173` and prints a ten-minute single-use pairing
 
 ## Effect Source Reference
 
-The Effect source for the workspace's pinned release (`effect@4.0.0`) is available under `repos/effect`. Treat `repos/effect` as vendored reference material: read it for current APIs, tests, module structure, and local idioms, but do not import from it or edit it unless the task explicitly asks to update the subtree.
+The Effect source for the workspace's pinned release (`effect@4.2.3`) is available under `repos/effect`. Treat `repos/effect` as vendored reference material: read it for current APIs, tests, module structure, and local idioms, but do not import from it or edit it unless the task explicitly asks to update the subtree.
 
 Before writing Effect code, read `repos/effect/LLMS.md` and use `rg` in `repos/effect/packages` to verify current APIs. Import Effect modules from stable paths such as `effect/http`, `effect/sql`, and `effect/process`; the former `effect/unstable/*` paths no longer exist.
 
@@ -457,7 +457,7 @@ vendored verbatim from `devinjameson/effect-traits` (see
 and enforced Oxlint rules). Follow them when writing or reviewing code; where a
 repository-specific rule in `AGENTS.md`, `docs/effect-static-checks.md`, or
 `docs/effect-idiom-refactor.md` is stricter or differs (such as
-`Schema.TaggedError` for new errors, `Crypto.Crypto` on `effect@4.0.0`, and
+`Schema.TaggedError` for new errors, `SecureRandom` and `Digest` from `effect/crypto`, and
 `no-global-this`), the repository rule takes precedence.
 
 When writing Effect code:

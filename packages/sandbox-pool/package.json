@@ -44,15 +44,15 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@distilled.cloud/aws": "1.0.0-rc.13"
+    "@distilled.cloud/aws": "1.0.0-rc.24"
   },
   "peerDependencies": {
-    "effect": "4.0.0"
+    "effect": "4.2.3"
   },
   "devDependencies": {
-    "@effect/vitest": "4.0.0",
+    "@effect/vitest": "4.2.3",
     "@types/node": "^26.6.4",
-    "effect": "4.0.0",
+    "effect": "4.2.3",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "catalog:"
   }

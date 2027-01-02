@@ -1,4 +1,5 @@
-import { Crypto, Effect, Redacted, Ref, Result, Schema } from "effect"
+import { Effect, Redacted, Ref, Result, Schema } from "effect"
+import { Digest, SecureRandom } from "effect/crypto"
 import { Hex } from "effect/encoding"
 
 const pairingCodePattern = /^[0-9a-f]{64}$/u
@@ -146,44 +147,25 @@ const decodeGeneratedSession = Effect.fn("LanWork.decodeGeneratedSession")(funct
   )
 })
 
-const makeDigest = Effect.fn("LanWork.makeDigest")(function*(cryptoService: Crypto.Crypto, value: string) {
-  return yield* cryptoService.digest("SHA-256", new TextEncoder().encode(value)).pipe(
-    Effect.map(Hex.encode),
-    Effect.mapError(
-      (cause) =>
-        new LanWorkCryptoError({
-          cause,
-          operation: "lan_work.digest"
-        })
-    )
+const makeDigest = Effect.fn("LanWork.makeDigest")(function*(digestService: Digest.Digest["Service"], value: string) {
+  return yield* digestService.digest(Digest.sha256, new TextEncoder().encode(value)).pipe(
+    Effect.map(Hex.encode)
   )
 })
 
-const randomPairingCode = Effect.fn("LanWork.randomPairingCode")(function*(cryptoService: Crypto.Crypto) {
-  const bytes = yield* cryptoService.randomBytes(32).pipe(
-    Effect.mapError(
-      (cause) =>
-        new LanWorkCryptoError({
-          cause,
-          operation: "lan_work.random_token"
-        })
-    )
-  )
-  return yield* decodeGeneratedCode(Hex.encode(bytes))
-})
+const randomPairingCode = Effect.fn("LanWork.randomPairingCode")(
+  function*(secureRandom: SecureRandom.SecureRandom["Service"]) {
+    const bytes = yield* secureRandom.randomBytes(32)
+    return yield* decodeGeneratedCode(Hex.encode(bytes))
+  }
+)
 
-const randomSessionToken = Effect.fn("LanWork.randomSessionToken")(function*(cryptoService: Crypto.Crypto) {
-  const bytes = yield* cryptoService.randomBytes(32).pipe(
-    Effect.mapError(
-      (cause) =>
-        new LanWorkCryptoError({
-          cause,
-          operation: "lan_work.random_token"
-        })
-    )
-  )
-  return yield* decodeGeneratedSession(Hex.encode(bytes))
-})
+const randomSessionToken = Effect.fn("LanWork.randomSessionToken")(
+  function*(secureRandom: SecureRandom.SecureRandom["Service"]) {
+    const bytes = yield* secureRandom.randomBytes(32)
+    return yield* decodeGeneratedSession(Hex.encode(bytes))
+  }
+)
 
 export type LanWorkPairing = {
   readonly pairingCode: Redacted.Redacted<string>
@@ -200,20 +182,21 @@ export type LanWorkPairing = {
 }
 
 export const makeLanWorkPairing = Effect.fn("LanWork.makePairing")(function*(now: () => number) {
-  const cryptoService = yield* Crypto.Crypto
-  const pairingCode = yield* randomPairingCode(cryptoService)
+  const digestService = yield* Digest.Digest
+  const secureRandom = yield* SecureRandom.SecureRandom
+  const pairingCode = yield* randomPairingCode(secureRandom)
   const pairingValue: string = pairingCode
-  const pairingDigest = yield* makeDigest(cryptoService, pairingValue)
+  const pairingDigest = yield* makeDigest(digestService, pairingValue)
   const expiresAt = now() + lanWorkPairingLifetimeMs
   const state = yield* Ref.make<PairingState>({ consumed: false, sessionDigest: null })
 
   const consume = Effect.fn("LanWorkPairing.consume")(function*(code: LanWorkPairingCode) {
-    const candidateDigest = yield* makeDigest(cryptoService, code)
+    const candidateDigest = yield* makeDigest(digestService, code)
     const current = yield* Ref.get(state)
     const preflight = decidePairing(current, candidateDigest, pairingDigest, now(), expiresAt)
     if (preflight !== "accepted") return yield* pairingFailure(preflight)
-    const session = yield* randomSessionToken(cryptoService)
-    const sessionDigest = yield* makeDigest(cryptoService, session)
+    const session = yield* randomSessionToken(secureRandom)
+    const sessionDigest = yield* makeDigest(digestService, session)
     const decision = yield* Ref.modify<PairingState, PairingDecision>(state, (current) => {
       const decision = decidePairing(current, candidateDigest, pairingDigest, now(), expiresAt)
       return decision === "accepted"
@@ -232,7 +215,7 @@ export const makeLanWorkPairing = Effect.fn("LanWork.makePairing")(function*(now
     if (Result.isFailure(decoded)) {
       return yield* new LanWorkSessionRejectedError({ detail: "LAN Work browser session rejected" })
     }
-    const digest = yield* makeDigest(cryptoService, decoded.success)
+    const digest = yield* makeDigest(digestService, decoded.success)
     const current = yield* Ref.get(state)
     if (current.sessionDigest === null || !equalDigest(digest, current.sessionDigest)) {
       return yield* new LanWorkSessionRejectedError({ detail: "LAN Work browser session rejected" })

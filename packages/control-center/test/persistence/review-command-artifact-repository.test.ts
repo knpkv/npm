@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { assert, describe, it } from "@effect/vitest"
 import { DateTime, Effect, Layer, Logger, Option, Ref, Result, Schema, Tracer } from "effect"
@@ -65,7 +66,7 @@ const withPersistence = <Success, Failure>(
   Effect.gen(function*() {
     const config = yield* makePersistenceTestConfig("control-center-review-artifact-")
     return yield* runWithPersistence(config, use)
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped)
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped)
 
 const seedActiveReviewAttempt = Effect.gen(function*() {
   const database = yield* Database
@@ -160,7 +161,7 @@ describe("ReviewCommandArtifactRepository", () => {
       )
 
       assert.deepStrictEqual(page, { complete: true, nextOffset: 14, text: "durable output" })
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped))
+    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]), Effect.scoped))
 
   it.effect("persists scoped raw output, exposes redacted metadata, and expires it without semantic cascades", () =>
     withPersistence(

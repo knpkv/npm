@@ -7,7 +7,7 @@ import * as ReviewClient from "@knpkv/codecommit-core/ReviewClient.js"
 import { createTwoFilesPatch, parsePatch } from "diff"
 import { Cache, Cause, Data, Effect, Exit, Option, Predicate, Queue, Schema, Stream } from "effect"
 import { LanguageModel } from "effect/ai"
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as FileSystem from "effect/FileSystem"
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import type * as Semaphore from "effect/Semaphore"
@@ -1093,10 +1093,8 @@ export const streamRelayReviewEventsFrom = <E, R>(
           : { type: "complete", review, reply }
         return Queue.offer(queue, event)
       }),
-      Effect.onExit((exit) =>
-        Exit.isFailure(exit)
-          ? Queue.offer(queue, { type: "error", message: relayWorkerErrorMessage(exit.cause) }).pipe(Effect.asVoid)
-          : Effect.void
+      Effect.onError((cause) =>
+        Queue.offer(queue, { type: "error", message: relayWorkerErrorMessage(cause) }).pipe(Effect.asVoid)
       ),
       Effect.ensuring(Queue.end(queue))
     )
@@ -1228,9 +1226,9 @@ export const postPullRequestLineComment = Effect.fn("PullRequestReview.postPullR
       `${location.filePath} line ${location.line} (${location.side}) is not part of this pull request's changes`
     )
   }
-  const cryptoService = yield* Crypto.Crypto
-  const digest = yield* cryptoService.digest(
-    "SHA-256",
+  const digestService = yield* Digest.Digest
+  const digest = yield* digestService.digest(
+    Digest.sha256,
     textEncoder.encode(JSON.stringify([
       "relay-web-line-comment-v1",
       scope.account.region,
@@ -1244,7 +1242,7 @@ export const postPullRequestLineComment = Effect.fn("PullRequestReview.postPullR
       location.side,
       content
     ]))
-  ).pipe(Effect.mapError((cause) => reviewError("line-comment-token", "Unable to derive the comment token", cause)))
+  )
   const receipt = yield* publisher.post({
     _tag: "comment",
     target: {
@@ -1280,11 +1278,11 @@ export const postPullRequestRelayFinding = Effect.fn("PullRequestReview.postPull
   const files = yield* loadChangedFiles(client, scope, changedFiles)
   const evidence = yield* collectRelayPatchEvidence(client, scope, files)
   yield* validateRelayReviewAnchors({ findings: [finding], verdict: "Provider post preflight" }, evidence)
-  const cryptoService = yield* Crypto.Crypto
-  const digest = yield* cryptoService.digest(
-    "SHA-256",
+  const digestService = yield* Digest.Digest
+  const digest = yield* digestService.digest(
+    Digest.sha256,
     textEncoder.encode(relayFindingCanonicalIdentity(scope, finding))
-  ).pipe(Effect.mapError((cause) => reviewError("post-finding-token", "Unable to derive the finding token", cause)))
+  )
   const clientRequestToken = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")
   const location = finding.publicationTarget === "line-comment" && finding.location.scope === "line"
     ? new ReviewClient.CodeCommitReviewLocation({

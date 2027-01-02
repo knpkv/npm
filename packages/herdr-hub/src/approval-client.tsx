@@ -1,11 +1,11 @@
 import { dashboardRefreshView } from "./internal/dashboard-refresh.js"
 import { RegistryProvider, useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react"
-import { BrowserCrypto } from "@effect/platform-browser"
 import { makeRelayClient, makeRelayConversations } from "@knpkv/relay-product/client"
 import { makeConnectAtoms } from "@knpkv/herdr-connect/surface"
 import { makeConnectModuleViews } from "./connect-module-view.js"
 import { makeUsageAtoms, onLoopback, UsageSurface } from "@knpkv/herdr-connect/usage"
 import { Cause, Effect, Exit, Layer, ManagedRuntime, Option, Result, Schema } from "effect"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as Atom from "effect/reactivity/Atom"
 import * as HttpClient from "effect/http/HttpClient"
@@ -842,7 +842,7 @@ const DashboardApp = ({
  * Relay's one conversation, on any listener that serves the super-app (the only ones that serve `/v1/relay`): one
  * stream for the page, closed when the page goes away for good.
  */
-const applicationRuntime = ManagedRuntime.make(Layer.merge(sessionCsrfLayer, BrowserCrypto.layer))
+const applicationRuntime = ManagedRuntime.make(Layer.merge(sessionCsrfLayer, SecureRandom.layerWebCrypto))
 const readToday = Effect.callback<typeof NeedsYouResult.Type, TodayReadFailed>((resume, signal) => {
   applicationRuntime.runCallback(loadToday, {
     signal,

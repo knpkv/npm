@@ -26,8 +26,12 @@ const Manifest = Schema.fromJsonString(Schema.Struct({
  * The production install's budget: 82 packages and 398,512 KiB measured once codecommit-web's client
  * libraries and build tooling became devDependencies, plus about 10%. Raise it in review, for a
  * dependency the CLI runs.
+ *
+ * Effect 4.2.1 took the install from 89 packages and 434,936 KiB to 91 packages and 425,720 KiB.
+ * `@distilled.cloud/aws` 1.0.0-rc.24 adds `@distilled.cloud/aws4signer`, `@distilled.cloud/s3` and
+ * `@distilled.cloud/upload`; `graphql` is gone.
  */
-const maxPackages = 90
+const maxPackages = 92
 const maxKib = 440_000
 
 /**

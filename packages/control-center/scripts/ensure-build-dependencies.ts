@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import * as Config from "effect/Config"
@@ -184,7 +185,7 @@ NodeRuntime.runMain(
         `[control-center dependencies] ${error._tag === "WorkspaceArtifactError" ? error.reason : String(error)}`
       )
     ),
-    Effect.provide(NodeServices.layer)
+    Effect.provide([NodeServices.layer, NodeCrypto.layer])
   ),
   { disableErrorReporting: true }
 )

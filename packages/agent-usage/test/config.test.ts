@@ -1,6 +1,6 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
-import { ConfigProvider, Effect } from "effect"
+import { ConfigProvider, Effect, Layer } from "effect"
 import { loadConfig, machineName } from "../src/server/Config.js"
 
 const load = (env: Record<string, string>, osUser = "a") =>
@@ -21,7 +21,7 @@ describe("configuration", () => {
     expect(machineName("")).toBe("localhost")
   })
 
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     it.effect("defaults every root under the home directory", () =>
       Effect.gen(function*() {
         const config = yield* load({})

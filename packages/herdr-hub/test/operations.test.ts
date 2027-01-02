@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node"
+import { NodeCrypto, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import {
   type CoreJobPayload,
@@ -14,7 +14,7 @@ import {
   type WorkerStarted
 } from "@knpkv/herdr-fleet"
 import { WorkPullRequestObservation, WorkStoreError } from "@knpkv/herdr-work"
-import { ConfigProvider, Effect, FileSystem, Path, Result, Schema } from "effect"
+import { ConfigProvider, Effect, FileSystem, Layer, Path, Result, Schema } from "effect"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
@@ -29,7 +29,7 @@ import { makeHostCommand } from "../src/internal/host-command.js"
 import { commandOutputMaxBytes, commandOutputTailBytes, makeHostOperations } from "../src/operations.js"
 
 // Each test effect is an application boundary; @effect/vitest scopes its Node services.
-const provideNodeServices = Effect.provide(NodeServices.layer)
+const provideNodeServices = Effect.provide([NodeServices.layer, NodeCrypto.layer])
 
 const config = (
   repository: string,
@@ -889,7 +889,7 @@ printf '%s\\n' '{"result":{"agents":[{"launch_pending":false,"agent_status":"wor
 })
 
 describe("host task signal producer", () => {
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     it.effect("publishes decoded lifecycle kinds without inferring missing tool or Work/CI evidence", () =>
       Effect.gen(function*() {
         const fs = yield* FileSystem.FileSystem
@@ -930,7 +930,7 @@ describe("host task signal producer", () => {
 })
 
 describe("live host session producer", () => {
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     const providers: ReadonlyArray<"claude" | "codex"> = ["claude", "codex"]
     for (const provider of providers) {
       it.effect(`reads an explicit ${provider} root without HOME and leaves missing/relative roots unknown`, () =>
@@ -1075,7 +1075,7 @@ describe("live host session producer", () => {
 })
 
 describe("host branch Work task producer", () => {
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))((it) => {
     it.effect("isolates fixture and production Git from a hook repository while retaining the exact branch PR reader", () =>
       Effect.gen(function*() {
         const fs = yield* FileSystem.FileSystem

@@ -1,4 +1,4 @@
-import * as Crypto from "effect/Crypto"
+import * as Digest from "effect/crypto/Digest"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
@@ -145,7 +145,7 @@ const isExcludedExternalBuildInput = (candidate: string): boolean =>
 export const resolveWorkspaceArtifactFingerprints = Effect.fn(
   "controlCenter.resolveWorkspaceArtifactFingerprints"
 )(function*(nodes: ReadonlyArray<WorkspaceArtifactFingerprintNode>) {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const nodesByName = new Map<string, WorkspaceArtifactFingerprintNode>()
   for (const node of nodes) {
     if (nodesByName.has(node.name)) {
@@ -190,11 +190,7 @@ export const resolveWorkspaceArtifactFingerprints = Effect.fn(
       }
       const dependencyMaterial = encodedDependencies.join("")
       const material = `${node.ownFingerprint.length}:${node.ownFingerprint}${dependencyMaterial}`
-      const digest = yield* cryptoService.digest("SHA-256", new TextEncoder().encode(material)).pipe(
-        Effect.mapError(
-          () => new WorkspaceArtifactError({ reason: `could not fingerprint workspace package ${node.name}` })
-        )
-      )
+      const digest = yield* digestService.digest(Digest.sha256, new TextEncoder().encode(material))
       resolved.set(
         node.name,
         Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")
@@ -209,7 +205,7 @@ export const resolveWorkspaceArtifactFingerprints = Effect.fn(
 export const workspaceArtifactInputFingerprint = Effect.fn(
   "controlCenter.workspaceArtifactInputFingerprint"
 )(function*(packageRoot: string) {
-  const cryptoService = yield* Crypto.Crypto
+  const digestService = yield* Digest.Digest
   const fileSystem = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const inputPaths = new Set<string>()
@@ -394,11 +390,7 @@ export const workspaceArtifactInputFingerprint = Effect.fn(
       ))
     encodedInputs.push(`${relativePath.length}:${relativePath}${source.length}:${source}`)
   }
-  const digest = yield* cryptoService.digest("SHA-256", new TextEncoder().encode(encodedInputs.join(""))).pipe(
-    Effect.mapError(
-      () => new WorkspaceArtifactError({ reason: `could not fingerprint build inputs for ${packageRoot}` })
-    )
-  )
+  const digest = yield* digestService.digest(Digest.sha256, new TextEncoder().encode(encodedInputs.join("")))
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")
 })
 

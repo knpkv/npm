@@ -12,6 +12,7 @@ import {
   Layer,
   Logger,
   Path,
+  Predicate,
   Schema,
   Sink,
   Stream
@@ -43,6 +44,7 @@ const fakeProcessLayer = (
       const handle = ChildProcessSpawner.makeHandle({
         all: stdout,
         exitCode,
+        exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
         isRunning: Effect.sync(() => options?.running?.value ?? false),
@@ -158,7 +160,7 @@ describe("streamEvents", () => {
         expect(schemaIndex).toBeGreaterThan(-1)
         const schemaFile = command.args[schemaIndex + 1]
         expect(schemaFile).toMatch(/ai-codex-output-.*\.json$/u)
-        if (schemaFile !== undefined) {
+        if (Predicate.isString(schemaFile)) {
           expect(yield* fileSystem.exists(schemaFile)).toBe(false)
           expect(yield* fileSystem.exists(path.dirname(schemaFile))).toBe(false)
         }

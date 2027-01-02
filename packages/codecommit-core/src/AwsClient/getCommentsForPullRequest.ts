@@ -8,6 +8,7 @@ import { Effect, Option, Schema, SchemaGetter, Stream } from "effect"
 import type { HttpClient } from "effect/http"
 import { type CommentThread, PRComment, type PRCommentLocation, RelativeFileVersion } from "../Domain.js"
 import { type GetCommentsForPullRequestParams, makeApiError, normalizeAuthor, withAwsContext } from "./internal.js"
+import { retryReads } from "./readRetry.js"
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -177,6 +178,7 @@ export const getCommentsForPullRequest = (
     "getCommentsForPullRequest",
     params.account,
     runCommentPages(params.pullRequestId).pipe(
+      retryReads,
       Effect.mapError((cause) =>
         makeApiError("getCommentsForPullRequest", params.account.profile, params.account.region, cause)
       )

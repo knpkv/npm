@@ -41,7 +41,7 @@ install the harness.
 
 ```ts
 const relay = makeRelayClient({ base: "/v1/relay", origin: window.location.href })
-const runtime = ManagedRuntime.make(Layer.merge(FetchHttpClient.layer, BrowserCrypto.layer))
+const runtime = ManagedRuntime.make(Layer.merge(FetchHttpClient.layer, SecureRandom.layerWebCrypto))
 const conversations = makeRelayConversations(relay, runtime)
 // In a component:
 const state = useRelayConversation(conversations, { product: "herdr", kind: "fleet", id: host })
