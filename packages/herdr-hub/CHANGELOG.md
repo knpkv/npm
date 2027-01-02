@@ -2,6 +2,60 @@
 
 Released as `@knpkv/herdr-approvals` up to 0.18.0; the headings below are that package's history.
 
+## 0.68.0
+
+### Minor Changes
+
+- [#1253](https://github.com/knpkv/npm/pull/1253) [`dbe1bb6`](https://github.com/knpkv/npm/commit/dbe1bb6fdbc094668157b466edc32d95ca88e425) Thanks [@konopkov](https://github.com/konopkov)! - Upgrade to Effect 4.2.3. `effect` and every `@effect/*` dependency or peer dependency released with it now require `4.2.3`.
+
+  Effect 4.1 removed the `effect/Crypto` service, so every public Effect or Layer that required `Crypto.Crypto` now requires `SecureRandom.SecureRandom`, `Digest.Digest`, or both, from `effect/crypto`. `NodeServices.layer` and `BunServices.layer` no longer include them: provide `NodeCrypto.layer` or `BunCrypto.layer` next to them. In a browser that only needs random ids, `SecureRandom.layerWebCrypto` is enough and much smaller than `BrowserCrypto.layer`. Stored hashes, tokens and ids keep the same format.
+
+  `@knpkv/control-center-sql` now depends directly on `effect-qb` `0.26.1` instead of shipping a patched vendored copy of `effect-qb` `0.22.0`.
+
+  `@knpkv/ai-runtime` separates `AgentRuntimeMetadata` into its own module so browser bundles importing the schema omit process code; public exports are unchanged.
+
+  `@knpkv/codecommit-core`, `@knpkv/control-center`, `@knpkv/herdr-hub`, `@knpkv/alchemy-console` and `@knpkv/sandbox-pool` move to `@distilled.cloud/aws` `1.0.0-rc.24`, the first release that loads under Effect 4.2. CodeCommit reads still retry a transient failure up to 8 times; writes are sent at most 3 times instead of 9.
+
+  SQL trace spans from `@knpkv/agent-usage`, `@knpkv/codecommit-core`, `@knpkv/control-center`, `@knpkv/herdr-coordinator` and `@knpkv/herdr-work` are now named after the database system, such as `sqlite`, instead of `sql.execute`.
+
+  Behaviour that changes with Effect itself:
+
+  - Command line tools refuse a single-value flag given twice, such as `--verbose --no-verbose`. The first one used to win.
+  - An HTTP API whose own response cannot be encoded answers 500 instead of 400.
+  - HTTP client trace spans carry no headers unless you set `HttpClient.TracerHeaderFilter`.
+  - `@knpkv/bounded-io` turns a truncated UTF-8 sequence at the very end into U+FFFD, as `Stream.decodeText` now does. It used to drop it.
+
+### Patch Changes
+
+- [#1235](https://github.com/knpkv/npm/pull/1235) [`a509b2c`](https://github.com/knpkv/npm/commit/a509b2c07dd58241231846c62f5210dd8fd08ec9) Thanks [@konopkov](https://github.com/konopkov)! - Write `flatMap` callbacks that only drop elements as `filter`, or `map` then `filter`. Behaviour is unchanged.
+
+- [#1230](https://github.com/knpkv/npm/pull/1230) [`cc37c60`](https://github.com/knpkv/npm/commit/cc37c609c9f97dbc946fef1df38a89dcec818df7) Thanks [@konopkov](https://github.com/konopkov)! - Build a fleet peer's URLs together from its one tailnet address, so a peer has every URL or none. Behaviour is unchanged.
+
+- [#1237](https://github.com/knpkv/npm/pull/1237) [`cc76b38`](https://github.com/knpkv/npm/commit/cc76b38c1e67dee26575c152f7faf42212cdfa9a) Thanks [@konopkov](https://github.com/konopkov)! - The apps CLI now reads app states only from a successful hub answer. An error answer counts as no states, even when its body would decode as app states.
+
+- [#1233](https://github.com/knpkv/npm/pull/1233) [`9427b51`](https://github.com/knpkv/npm/commit/9427b51399651f0c9ce0ccf78254c286d0d77021) Thanks [@konopkov](https://github.com/konopkov)! - Name every case of a closed union in each switch instead of absorbing the rest in a default. Behaviour is unchanged.
+
+- [#1240](https://github.com/knpkv/npm/pull/1240) [`a59dfa1`](https://github.com/knpkv/npm/commit/a59dfa1ed78e5896dc4cd7081de6368c102e18d7) Thanks [@konopkov](https://github.com/konopkov)! - Bind each `yield*` result to a const before passing it to a call. Behaviour is unchanged.
+- Updated dependencies [[`024d12a`](https://github.com/knpkv/npm/commit/024d12aa5a1982cc3476160e8f71e5ef6394882b), [`dbe1bb6`](https://github.com/knpkv/npm/commit/dbe1bb6fdbc094668157b466edc32d95ca88e425), [`7e82339`](https://github.com/knpkv/npm/commit/7e823396e103d3db37736ee26bfeed12b1cc7a26), [`db21b3d`](https://github.com/knpkv/npm/commit/db21b3d1615c572d200d3b68f71481043ccef6b1), [`8b2755c`](https://github.com/knpkv/npm/commit/8b2755ca96d18c9ca1775818b66fe5ca4a678f2e), [`5d69ec2`](https://github.com/knpkv/npm/commit/5d69ec2e320dda72047edfa69d600a5fbdd1b1c7), [`f396c3d`](https://github.com/knpkv/npm/commit/f396c3d95068f09b83b924b5870af7609341c170)]:
+  - @knpkv/codecommit-web@0.42.0
+  - @knpkv/agent-usage@0.13.0
+  - @knpkv/alchemy-console@0.7.0
+  - @knpkv/bounded-io@0.4.0
+  - @knpkv/browser-pairing@0.9.0
+  - @knpkv/capability@0.2.0
+  - @knpkv/herdr-connect@0.32.0
+  - @knpkv/herdr-coordinator@0.5.0
+  - @knpkv/herdr-fleet@0.25.0
+  - @knpkv/herdr-tailscale@0.5.0
+  - @knpkv/herdr-usage@0.3.0
+  - @knpkv/herdr-work@0.14.0
+  - @knpkv/hub-app@0.6.0
+  - @knpkv/relay@0.3.0
+  - @knpkv/relay-product@0.7.0
+  - @knpkv/review@0.8.0
+  - @knpkv/rly@0.26.0
+  - @knpkv/sandbox-pool@0.12.0
+
 ## 0.67.2
 
 ### Patch Changes
