@@ -22,7 +22,10 @@
       "x-displayName": "Entity changes (Experimental)",
       "description": "For use case see [Entity Changes Use Cases](#tag/Entity-Changes:-Use-cases)"
     },
-    { "name": "Expense", "x-displayName": "Expense" },
+    {
+      "name": "status does not match approval-request status=exception.bad.request.validation.approval.bulk.edit.nonmatch.parameter.expenses.status",
+      "x-displayName": "status does not match approval-request status=exception.bad.request.validation.approval.bulk.edit.nonmatch.parameter.expenses.status"
+    },
     { "name": "Holiday", "x-displayName": "Holiday" },
     { "name": "Invoice", "x-displayName": "Invoice" },
     { "name": "Project", "x-displayName": "Project" },
@@ -733,6 +736,7 @@
     "/v1/workspaces/{workspaceId}/clients": {
       "servers": [{ "url": "https://api.clockify.me/api" }],
       "get": {
+        "description": "Users who can't manage projects and clients get only clients of projects they can see. If they see no projects, the response is empty and the total count is 0.",
         "operationId": "getClients",
         "parameters": [
           {
@@ -949,6 +953,7 @@
         "security": [{ "ApiKeyAuth": [] }, { "AddonKeyAuth": [] }]
       },
       "put": {
+        "description": "Requires the 'Create projects and clients' permission. Only admins can archive or restore a client and its projects.",
         "operationId": "updateClient",
         "parameters": [
           {
@@ -1514,7 +1519,9 @@
           }
         },
         "summary": "Get all expenses on a workspace",
-        "tags": ["Expense"],
+        "tags": [
+          "status does not match approval-request status=exception.bad.request.validation.approval.bulk.edit.nonmatch.parameter.expenses.status"
+        ],
         "security": [{ "ApiKeyAuth": [] }, { "AddonKeyAuth": [] }]
       },
       "post": {
@@ -1544,7 +1551,9 @@
           }
         },
         "summary": "Create an expense",
-        "tags": ["Expense"],
+        "tags": [
+          "status does not match approval-request status=exception.bad.request.validation.approval.bulk.edit.nonmatch.parameter.expenses.status"
+        ],
         "security": [{ "ApiKeyAuth": [] }, { "AddonKeyAuth": [] }]
       }
     },
@@ -1647,7 +1656,9 @@
           }
         },
         "summary": "Get all expense categories",
-        "tags": ["Expense"],
+        "tags": [
+          "status does not match approval-request status=exception.bad.request.validation.approval.bulk.edit.nonmatch.parameter.expenses.status"
+        ],
         "security": [{ "ApiKeyAuth": [] }, { "AddonKeyAuth": [] }]
       },
       "post": {
@@ -1678,7 +1689,9 @@
           }
         },
         "summary": "Add an expense category",
-        "tags": ["Expense"],
+        "tags": [
+          "status does not match approval-request status=exception.bad.request.validation.approval.bulk.edit.nonmatch.parameter.expenses.status"
+        ],
         "security": [{ "ApiKeyAuth": [] }, { "AddonKeyAuth": [] }]
       }
     },
@@ -1716,7 +1729,9 @@
         ],
         "responses": { "204": { "description": "No Content" } },
         "summary": "Delete an expense category",
-        "tags": ["Expense"],
+        "tags": [
+          "status does not match approval-request status=exception.bad.request.validation.approval.bulk.edit.nonmatch.parameter.expenses.status"
+        ],
         "security": [{ "ApiKeyAuth": [] }, { "AddonKeyAuth": [] }]
       },
       "put": {
@@ -1760,7 +1775,9 @@
           }
         },
         "summary": "Update an expense category",
-        "tags": ["Expense"],
+        "tags": [
+          "status does not match approval-request status=exception.bad.request.validation.approval.bulk.edit.nonmatch.parameter.expenses.status"
+        ],
         "security": [{ "ApiKeyAuth": [] }, { "AddonKeyAuth": [] }]
       }
     },
@@ -1809,7 +1826,9 @@
           }
         },
         "summary": "Archive an expense category",
-        "tags": ["Expense"],
+        "tags": [
+          "status does not match approval-request status=exception.bad.request.validation.approval.bulk.edit.nonmatch.parameter.expenses.status"
+        ],
         "security": [{ "ApiKeyAuth": [] }, { "AddonKeyAuth": [] }]
       }
     },
@@ -1847,7 +1866,9 @@
         ],
         "responses": { "200": { "description": "OK" } },
         "summary": "Delete an expense",
-        "tags": ["Expense"],
+        "tags": [
+          "status does not match approval-request status=exception.bad.request.validation.approval.bulk.edit.nonmatch.parameter.expenses.status"
+        ],
         "security": [{ "ApiKeyAuth": [] }, { "AddonKeyAuth": [] }]
       },
       "get": {
@@ -1887,7 +1908,9 @@
           }
         },
         "summary": "Get an expense by ID",
-        "tags": ["Expense"],
+        "tags": [
+          "status does not match approval-request status=exception.bad.request.validation.approval.bulk.edit.nonmatch.parameter.expenses.status"
+        ],
         "security": [{ "ApiKeyAuth": [] }, { "AddonKeyAuth": [] }]
       },
       "put": {
@@ -1930,7 +1953,9 @@
           }
         },
         "summary": "Update an expense",
-        "tags": ["Expense"],
+        "tags": [
+          "status does not match approval-request status=exception.bad.request.validation.approval.bulk.edit.nonmatch.parameter.expenses.status"
+        ],
         "security": [{ "ApiKeyAuth": [] }, { "AddonKeyAuth": [] }]
       }
     },
@@ -1983,7 +2008,9 @@
           "200": { "content": { "*/*": { "schema": { "type": "string", "format": "byte" } } }, "description": "OK" }
         },
         "summary": "Download a receipt",
-        "tags": ["Expense"],
+        "tags": [
+          "status does not match approval-request status=exception.bad.request.validation.approval.bulk.edit.nonmatch.parameter.expenses.status"
+        ],
         "security": [{ "ApiKeyAuth": [] }, { "AddonKeyAuth": [] }]
       }
     },
@@ -5049,6 +5076,7 @@
     "/v1/workspaces/{workspaceId}/scheduling/assignments/recurring": {
       "servers": [{ "url": "https://api.clockify.me/api" }],
       "post": {
+        "description": "Team managers (custom roles included) with assignment creation enabled can create assignments for users they manage.",
         "operationId": "createRecurring",
         "parameters": [
           {
@@ -5087,6 +5115,7 @@
     "/v1/workspaces/{workspaceId}/scheduling/assignments/recurring/{assignmentId}": {
       "servers": [{ "url": "https://api.clockify.me/api" }],
       "delete": {
+        "description": "Team managers (custom roles included) with assignment creation enabled can delete assignments of users they manage.",
         "operationId": "deleteRRecurringAssignment",
         "parameters": [
           {
@@ -5139,6 +5168,7 @@
         "security": [{ "ApiKeyAuth": [] }, { "AddonKeyAuth": [] }]
       },
       "patch": {
+        "description": "Team managers (custom roles included) with assignment creation enabled can update assignments of users they manage.",
         "operationId": "editRecurring",
         "parameters": [
           {
@@ -5190,6 +5220,7 @@
     "/v1/workspaces/{workspaceId}/scheduling/assignments/series/{assignmentId}": {
       "servers": [{ "url": "https://api.clockify.me/api" }],
       "put": {
+        "description": "Team managers (custom roles included) with assignment creation enabled can change the recurring period of assignments of users they manage.",
         "operationId": "editRecurringPeriod",
         "parameters": [
           {
@@ -5281,6 +5312,7 @@
     "/v1/workspaces/{workspaceId}/scheduling/assignments/users/{userId}/totals": {
       "servers": [{ "url": "https://api.clockify.me/api" }],
       "get": {
+        "description": "Team managers (custom roles included) can get totals of users they manage.",
         "operationId": "getUserTotalsForSingleUser",
         "parameters": [
           {
@@ -5381,6 +5413,7 @@
     "/v1/workspaces/{workspaceId}/scheduling/assignments/{assignmentId}/copy": {
       "servers": [{ "url": "https://api.clockify.me/api" }],
       "post": {
+        "description": "Team managers (custom roles included) with assignment creation enabled can copy assignments of users they manage to users they manage.",
         "operationId": "copyAssignment",
         "parameters": [
           {
@@ -11037,6 +11070,20 @@
           }
         }
       },
+      "CostRateDtoV1": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "description": "Represents an amount as integer.",
+            "format": "int32",
+            "example": 10500
+          },
+          "currency": { "type": "string", "description": "Represents a currency.", "example": "USD", "default": "" }
+        },
+        "description": "Represents a cost rate object.",
+        "default": null
+      },
       "CostRateRequest": {
         "type": "object",
         "properties": {
@@ -12234,14 +12281,14 @@
         "properties": {
           "end": {
             "type": "string",
-            "description": "Provide end date in YYYY-MM-DD format.",
-            "example": "2021-12-25",
+            "description": "Provide end date in YYYY-MM-DD format. Must be today or a later date.",
+            "example": "2030-12-25",
             "default": ""
           },
           "start": {
             "type": "string",
             "description": "Provide start date in YYYY-MM-DD format.",
-            "example": "2021-12-23",
+            "example": "2030-12-23",
             "default": ""
           }
         },
@@ -12295,7 +12342,7 @@
         "type": "object",
         "default": null,
         "description": "Represents an entity creation permission enum.",
-        "example": "EVERYONE",
+        "example": "ADMINS",
         "oneOf": [{ "type": "string", "enum": ["ADMINS", "ADMINS_AND_PROJECT_MANAGERS", "EVERYONE"] }],
         "properties": {
           "ADMINS": { "type": "string", "enum": ["ADMINS", "ADMINS_AND_PROJECT_MANAGERS", "EVERYONE"] },
@@ -12320,7 +12367,7 @@
       "EntityIdNameDto": {
         "type": "object",
         "properties": { "id": { "type": "string" }, "name": { "type": "string" } },
-        "description": "Contains names of user groups that are assigned to holiday.",
+        "description": "Contains names of users that are assigned to holiday.",
         "default": null
       },
       "EstimateDtoV1": {
@@ -13042,6 +13089,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -13138,6 +13186,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -13232,6 +13281,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -13326,6 +13376,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -13420,6 +13471,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -13514,6 +13566,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -13608,6 +13661,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -13702,6 +13756,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -13796,6 +13851,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -13890,6 +13946,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -13984,6 +14041,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -14078,6 +14136,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -14172,6 +14231,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -14266,6 +14326,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -14360,6 +14421,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -14454,6 +14516,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -14548,6 +14611,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -14642,6 +14706,102 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
+              "CUSTOM_SUBDOMAIN",
+              "CREATION_PERMISSIONS",
+              "DECIMAL_FORMAT",
+              "DISABLE_MANUAL_MODE",
+              "EDIT_MEMBER_PROFILE",
+              "EXCLUDE_NON_BILLABLE_FROM_ESTIMATE",
+              "EXPENSES",
+              "FILE_IMPORT",
+              "TIMESHEET_IMPORT",
+              "USER_IMPORT",
+              "HIDE_PAGES",
+              "HISTORIC_RATES",
+              "INVOICING",
+              "INVOICE_EMAILS",
+              "INVOICE_REMINDERS",
+              "LABOR_COST",
+              "LOCATIONS",
+              "MANAGER_ROLE",
+              "MULTI_FACTOR_AUTHENTICATION",
+              "PROJECT_BUDGET",
+              "PROJECT_TEMPLATES",
+              "GRANT_PROJECT_MANAGER_ROLE",
+              "PRIVATE_PROJECT_ACCESS",
+              "DEFAULT_BILLABLE_PROJECT",
+              "QUICKBOOKS_INTEGRATION",
+              "RECURRING_ESTIMATES",
+              "RECURRING_INVOICES",
+              "REQUIRED_FIELDS",
+              "SCHEDULED_REPORTS",
+              "SCHEDULING",
+              "SCHEDULING_BILLABLE_AND_COST_AMOUNT",
+              "SCREENSHOTS",
+              "SSO",
+              "SUMMARY_ESTIMATE",
+              "TARGETS_AND_REMINDERS",
+              "TASK_RATES",
+              "TASK_COST_RATES",
+              "TASK_HOURLY_RATES",
+              "TIME_OFF",
+              "TOIL",
+              "UNLIMITED_REPORTS",
+              "USER_CUSTOM_FIELDS",
+              "WHO_CAN_CHANGE_TIMEENTRY_BILLABILITY",
+              "BREAKS",
+              "KIOSK_SESSION_DURATION",
+              "KIOSK_PIN_REQUIRED",
+              "WHO_CAN_SEE_ALL_TIME_ENTRIES",
+              "WHO_CAN_SEE_PROJECT_STATUS",
+              "WHO_CAN_SEE_PUBLIC_PROJECTS_ENTRIES",
+              "WHO_CAN_SEE_TEAMS_DASHBOARD",
+              "WORKSPACE_LOCK_TIMEENTRIES",
+              "WORKSPACE_TIME_AUDIT",
+              "WORKSPACE_TIME_ROUNDING",
+              "KIOSK",
+              "KIOSK_SIX_DIGIT_PIN",
+              "KIOSK_QR_CODE",
+              "KIOSK_PHOTO_CAPTURE",
+              "LIMITED_USERS",
+              "FORECASTING",
+              "TIME_TRACKING",
+              "ATTENDANCE_REPORT",
+              "WEEKLY_OVERTIME_CALCULATION_PERIOD",
+              "MONTHLY_OVERTIME_CALCULATION_PERIOD",
+              "WORKSPACE_TRANSFER",
+              "FAVORITE_ENTRIES",
+              "SPLIT_TIME_ENTRY",
+              "CLIENT_CURRENCY",
+              "SCHEDULING_FORECASTING",
+              "SCIM",
+              "UNLIMITED_USER_SEATS",
+              "BILLABLE_HOURS",
+              "PROJECT_ESTIMATE",
+              "CSV_EXPORT",
+              "XLSX_EXPORT",
+              "ONE_MONTH_RANGE_REPORTS",
+              "ONE_YEAR_RANGE_REPORTS",
+              "SHARED_REPORTS",
+              "TIME_ENTRY_ROUNDING"
+            ]
+          },
+          "CUSTOM_ROLES": {
+            "type": "string",
+            "enum": [
+              "ACTIVITY_MONITORING",
+              "ADD_TIME_FOR_OTHERS",
+              "ADMIN_PANEL",
+              "ALERTS",
+              "APPROVAL",
+              "AUDIT_LOG",
+              "AUTOMATIC_LOCK",
+              "BRANDED_REPORTS",
+              "BULK_EDIT",
+              "CUSTOM_FIELDS",
+              "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -14736,6 +14896,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -14830,6 +14991,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -14924,6 +15086,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -15018,6 +15181,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -15112,6 +15276,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -15206,6 +15371,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -15300,6 +15466,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -15394,6 +15561,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -15488,6 +15656,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -15582,6 +15751,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -15676,6 +15846,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -15770,6 +15941,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -15864,6 +16036,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -15958,6 +16131,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -16052,6 +16226,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -16146,6 +16321,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -16240,6 +16416,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -16334,6 +16511,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -16428,6 +16606,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -16522,6 +16701,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -16616,6 +16796,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -16710,6 +16891,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -16804,6 +16986,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -16898,6 +17081,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -16992,6 +17176,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -17086,6 +17271,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -17180,6 +17366,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -17274,6 +17461,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -17368,6 +17556,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -17462,6 +17651,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -17556,6 +17746,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -17650,6 +17841,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -17744,6 +17936,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -17838,6 +18031,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -17932,6 +18126,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -18026,6 +18221,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -18120,6 +18316,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -18214,6 +18411,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -18308,6 +18506,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -18402,6 +18601,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -18496,6 +18696,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -18590,6 +18791,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -18684,6 +18886,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -18778,6 +18981,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -18872,6 +19076,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -18966,6 +19171,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -19060,6 +19266,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -19154,6 +19361,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -19248,6 +19456,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -19342,6 +19551,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -19436,6 +19646,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -19530,6 +19741,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -19624,6 +19836,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -19718,6 +19931,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -19812,6 +20026,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -19906,6 +20121,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -20000,6 +20216,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -20094,6 +20311,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -20188,6 +20406,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -20282,6 +20501,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -20376,6 +20596,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -20470,6 +20691,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -20564,6 +20786,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -20658,6 +20881,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -20752,6 +20976,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -20846,6 +21071,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -20940,6 +21166,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -21034,6 +21261,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -21128,6 +21356,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -21222,6 +21451,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -21316,6 +21546,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -21410,6 +21641,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -21517,6 +21749,7 @@
                 "BULK_EDIT",
                 "CUSTOM_FIELDS",
                 "CUSTOM_REPORTING",
+                "CUSTOM_ROLES",
                 "CUSTOM_SUBDOMAIN",
                 "CREATION_PERMISSIONS",
                 "DECIMAL_FORMAT",
@@ -21670,7 +21903,7 @@
               "type": "string",
               "description": "Filters time off requests by status.",
               "example": "[\"APPROVED\",\"PENDING\"]",
-              "enum": ["PENDING", "APPROVED", "REJECTED", "ALL"],
+              "enum": ["PENDING", "APPROVED", "REJECTED", "PENDING_CANCELLATION", "CANCELLED", "ALL"],
               "default": ""
             },
             "default": null
@@ -23315,7 +23548,7 @@
       "MembershipDtoV1": {
         "type": "object",
         "properties": {
-          "costRate": { "$ref": "#/components/schemas/RateDtoV1" },
+          "costRate": { "$ref": "#/components/schemas/CostRateDtoV1" },
           "hourlyRate": { "$ref": "#/components/schemas/HourlyRateDtoV1" },
           "membershipStatus": {
             "type": "string",
@@ -23688,7 +23921,7 @@
             "example": "#000000",
             "default": ""
           },
-          "costRate": { "$ref": "#/components/schemas/RateDtoV1" },
+          "costRate": { "$ref": "#/components/schemas/CostRateDtoV1" },
           "duration": {
             "type": "string",
             "description": "Represents project duration in milliseconds.",
@@ -23697,7 +23930,7 @@
           },
           "estimate": { "$ref": "#/components/schemas/EstimateDtoV1" },
           "estimateReset": { "$ref": "#/components/schemas/EstimateResetDto" },
-          "hourlyRate": { "$ref": "#/components/schemas/RateDtoV1" },
+          "hourlyRate": { "$ref": "#/components/schemas/HourlyRateDtoV1" },
           "id": {
             "type": "string",
             "description": "Represents project identifier across the system.",
@@ -23763,7 +23996,7 @@
             "example": "#000000",
             "default": ""
           },
-          "costRate": { "$ref": "#/components/schemas/RateDtoV1" },
+          "costRate": { "$ref": "#/components/schemas/CostRateDtoV1" },
           "duration": {
             "type": "string",
             "description": "Represents project duration in milliseconds.",
@@ -23771,7 +24004,7 @@
             "default": ""
           },
           "estimate": { "$ref": "#/components/schemas/EstimateDtoV1" },
-          "hourlyRate": { "$ref": "#/components/schemas/RateDtoV1" },
+          "hourlyRate": { "$ref": "#/components/schemas/HourlyRateDtoV1" },
           "id": {
             "type": "string",
             "description": "Represents project identifier across the system.",
@@ -24056,7 +24289,7 @@
           },
           "currency": { "type": "string", "description": "Represents a currency.", "example": "USD", "default": "" }
         },
-        "description": "Represents cost rate object.",
+        "description": "Represents hourly rate object.",
         "default": null
       },
       "RateDtoV1": {
@@ -24070,7 +24303,7 @@
           },
           "currency": { "type": "string", "description": "Represents a currency.", "example": "USD", "default": "" }
         },
-        "description": "Represents cost rate object.",
+        "description": "Represents a cost rate object.",
         "default": null
       },
       "RateWithCurrencyRequestV1": {
@@ -24602,7 +24835,7 @@
             "format": "int64",
             "example": 10000
           },
-          "costRate": { "$ref": "#/components/schemas/RateDtoV1" },
+          "costRate": { "$ref": "#/components/schemas/CostRateDtoV1" },
           "duration": {
             "type": "string",
             "description": "Represents a task duration.",
@@ -24615,7 +24848,7 @@
             "example": "PT1H30M",
             "default": ""
           },
-          "hourlyRate": { "$ref": "#/components/schemas/RateDtoV1" },
+          "hourlyRate": { "$ref": "#/components/schemas/HourlyRateDtoV1" },
           "id": {
             "type": "string",
             "description": "Represents task identifier across the system.",
@@ -24971,10 +25204,33 @@
       "TimeEntryDtoImplV1": {
         "type": "object",
         "properties": {
+          "approvalStatus": {
+            "type": "string",
+            "description": "Represents the grouped approval status of the time entry. Rejected and withdrawn statuses are grouped as UNSUBMITTED.",
+            "example": "PENDING",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "UNSUBMITTED",
+              "REJECTED",
+              "WITHDRAWN_APPROVAL",
+              "WITHDRAWN_SUBMISSION",
+              "PENDING",
+              "APPROVED",
+              "UNSUBMITTED"
+            ],
+            "default": ""
+          },
           "billable": {
             "type": "boolean",
             "description": "Indicates whether a time entry is billable.",
             "default": false
+          },
+          "currentApprovalLevel": {
+            "type": "integer",
+            "description": "Represents the current approval level of the time entry in a multi-level approval flow.",
+            "format": "int32",
+            "example": 1
           },
           "customFieldValues": {
             "type": "array",
@@ -24986,6 +25242,13 @@
             "type": "string",
             "description": "Represents time entry description.",
             "example": "This is a sample time entry description.",
+            "default": ""
+          },
+          "detailedApprovalStatus": {
+            "type": "string",
+            "description": "Represents the detailed approval status of the time entry.",
+            "example": "WITHDRAWN_APPROVAL",
+            "enum": ["PENDING", "APPROVED", "UNSUBMITTED", "REJECTED", "WITHDRAWN_APPROVAL", "WITHDRAWN_SUBMISSION"],
             "default": ""
           },
           "id": {
@@ -25283,7 +25546,7 @@
             "description": "Indicates whether a time entry is billable.",
             "default": false
           },
-          "costRate": { "$ref": "#/components/schemas/RateDtoV1" },
+          "costRate": { "$ref": "#/components/schemas/CostRateDtoV1" },
           "customFieldValues": {
             "type": "array",
             "description": "Represents a list of custom field value objects.",
@@ -25296,7 +25559,7 @@
             "example": "This is a sample time entry description.",
             "default": ""
           },
-          "hourlyRate": { "$ref": "#/components/schemas/RateDtoV1" },
+          "hourlyRate": { "$ref": "#/components/schemas/HourlyRateDtoV1" },
           "id": {
             "type": "string",
             "description": "Represents time entry identifier across the system.",
@@ -25663,7 +25926,10 @@
           "changedByUserName": { "type": "string" },
           "changedForUserName": { "type": "string" },
           "note": { "type": "string" },
-          "statusType": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "ALL"] }
+          "statusType": {
+            "type": "string",
+            "enum": ["PENDING", "APPROVED", "REJECTED", "PENDING_CANCELLATION", "CANCELLED", "ALL"]
+          }
         },
         "description": "Represents the status of the time off request.",
         "example": {
@@ -30321,6 +30587,7 @@
               "BULK_EDIT",
               "CUSTOM_FIELDS",
               "CUSTOM_REPORTING",
+              "CUSTOM_ROLES",
               "CUSTOM_SUBDOMAIN",
               "CREATION_PERMISSIONS",
               "DECIMAL_FORMAT",
@@ -33066,7 +33333,7 @@
         "Approval",
         "Client",
         "Custom fields",
-        "Expense",
+        "status does not match approval-request status=exception.bad.request.validation.approval.bulk.edit.nonmatch.parameter.expenses.status",
         "Holiday",
         "Invoice",
         "Project",
